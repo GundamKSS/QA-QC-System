@@ -17,6 +17,7 @@ import type {
   SubmitReworkInput,
   UnitAction,
   UnitResult,
+  UnitWalkaroundPhoto,
 } from "./types";
 
 export type { InspectionTemplateData, StoredInspection };
@@ -69,6 +70,7 @@ export type CompletedInspectionInput = {
   action: UnitAction | null;
   suggestedAction: UnitAction | null;
   inspectorId: string;
+  unitPhotos?: UnitWalkaroundPhoto[];
 };
 
 export type SubmitInspectionOutcome =
@@ -484,6 +486,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       item.action = input.action;
       item.suggestedAction = input.suggestedAction;
       item.answers = input.answers;
+      item.unitPhotos = input.unitPhotos ?? [];
 
       const wo = workOrders.get(input.workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
       wo.qtyDone += 1;
@@ -653,6 +656,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
         suggestedAction: action,
         parentInspectionId: parent.id,
         status: "COMPLETED",
+        unitPhotos: allPassed ? (input.unitPhotos ?? []) : [],
         answers: Object.fromEntries(
           Object.entries(input.answers).map(([k, v]) => [
             Number(k),

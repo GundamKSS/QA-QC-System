@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { WorkOrderFormView } from "@/components/plans/WorkOrderFormView";
@@ -7,7 +8,7 @@ export const metadata = { title: "เปิดใบงาน" };
 
 export default function NewWorkOrderPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <NewWorkOrder params={params} />
     </Suspense>
   );

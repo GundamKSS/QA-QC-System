@@ -1,5 +1,6 @@
 "use client";
 
+import { MasterFormDialog } from "@/components/master/MasterFormDialog";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
@@ -14,23 +15,35 @@ import {
   ANIMATION_TYPES,
   type AnimationType,
   type InputType,
-  type InspectionRole,
   type PhotoRule,
+  type TemplateRole,
   type VideoRule,
 } from "@/lib/inspections/types";
-import type {
-  ChecklistTemplateSummary,
-  ModelChecklistHistoryPayload,
-  ModelChecklistItemInput,
-  ModelChecklistPayload,
+import {
+  TEMPLATE_ROLE_LABELS,
+  type ChecklistItemDefectInput,
+  type ChecklistTemplateSummary,
+  type MasterDefectCatalogItem,
+  type ModelChecklistHistoryPayload,
+  type ModelChecklistItemInput,
+  type ModelChecklistPayload,
 } from "@/lib/master/model-checklist-types";
+import {
+  EditMasterDefectModal,
+  ModalPortal,
+  TopicDefectPickerModal,
+  TopicInspectGuideModal,
+} from "./TemplateDefectModals";
 import { useModelChecklists } from "./useModelChecklists";
 
 type Props = {
   canEdit: boolean;
   initialTemplateId?: number;
+  dialogReturnHref?: string;
+  creating?: boolean;
+  onPublished?: (id: number) => void;
   initialModelId?: number;
-  initialRole?: InspectionRole;
+  initialRole?: TemplateRole;
   onBack?: () => void;
 };
 
@@ -56,7 +69,10 @@ export function ModelChecklistConfiguratorView({
   canEdit,
   initialTemplateId,
   initialModelId,
+  dialogReturnHref,
   initialRole = "QC",
+  creating = false,
+  onPublished,
   onBack,
 }: Props) {
   const { data, loading, error, reload } = useModelChecklists(
@@ -65,9 +81,10 @@ export function ModelChecklistConfiguratorView({
     initialModelId,
   );
 
-  return (
+  const [isSaving, setIsSaving] = useState(false);
+  const content = (
     <div className="min-w-0 w-full space-y-6 p-4 sm:p-6 lg:p-8 2xl:p-10 max-w-6xl mx-auto">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {!dialogReturnHref && <div className="flex flex-wrap items-center justify-between gap-3">
         {onBack ? (
           <button
             type="button"
@@ -101,18 +118,24 @@ export function ModelChecklistConfiguratorView({
           <span>ไปหน้ารุ่นปั๊ม (Master Model) เพื่อเลือก Template</span>
           <span>→</span>
         </Link>
-      </div>
+      </div>}
 
       {error && <LoadError message={error} onRetry={reload} />}
 
       {!data ? (
         !error && <CardsSkeleton label="กำลังโหลดข้อมูลการจัดลำดับเช็คลิสต์ของ Template" />
+      ) : initialTemplateId && data.selectedTemplateId !== initialTemplateId ? (
+        <p role="alert">ไม่พบเทมเพลตที่เลือก</p>
       ) : (
         <TemplateChecklistEditor
           key={`tpl-${data.selectedTemplateId}-${data.role}-${data.activeVersionNo}`}
+          isSaving={isSaving}
+          setIsSaving={setIsSaving}
+          creating={creating}
           data={data}
           canEdit={canEdit}
           loading={loading}
+          onPublished={onPublished}
           onSaved={() => {
             reload();
           }}
@@ -120,27 +143,40 @@ export function ModelChecklistConfiguratorView({
       )}
     </div>
   );
+  if (!dialogReturnHref) return content;
+  return (
+    <MasterFormDialog wide title={creating ? "เพิ่มเทมเพลตเช็คลิสต์" : "แก้ไขเทมเพลตเช็คลิสต์"}
+      cancelHref={dialogReturnHref} pending={isSaving} ready={Boolean(data)} failed={Boolean(error)}>
+      <div className="min-h-0 overflow-y-auto overscroll-contain">{content}</div>
+    </MasterFormDialog>
+  );
 }
 
 function TemplateChecklistEditor({
+  isSaving, setIsSaving,
+  creating,
+  onPublished,
   data,
   canEdit,
   loading,
   onSaved,
 }: {
+  isSaving: boolean;
+  setIsSaving: (saving: boolean) => void;
+  creating: boolean;
+  onPublished?: (id: number) => void;
   data: ModelChecklistPayload;
   canEdit: boolean;
   loading: boolean;
   onSaved: (savedTemplateId?: number) => void;
 }) {
   const currentTemplate: ChecklistTemplateSummary | undefined =
-    data.templates.find((t) => t.templateId === data.selectedTemplateId) ??
-    data.templates[0];
+    creating ? undefined : data.templates.find((t) => t.templateId === data.selectedTemplateId);
 
   const [activeMainTab, setActiveMainTab] = useState<"steps" | "history">("steps");
 
   const [templateCode, setTemplateCode] = useState<string>(
-    () => currentTemplate?.templateCode ?? `TPL-${data.role}-01`,
+    () => currentTemplate?.templateCode ?? "",
   );
   const [templateName, setTemplateName] = useState<string>(
     () => currentTemplate?.templateName ?? "",
@@ -148,8 +184,26 @@ function TemplateChecklistEditor({
   const [scope, setScope] = useState<string>(
     () => currentTemplate?.scope ?? "",
   );
+  const initialRole: TemplateRole = currentTemplate?.role ?? data.role;
+  const [hasQcRole, setHasQcRole] = useState<boolean>(
+    () => initialRole === "QC" || initialRole === "BOTH",
+  );
+  const [hasQaRole, setHasQaRole] = useState<boolean>(
+    () => initialRole === "QA" || initialRole === "BOTH",
+  );
+  const templateRole: TemplateRole =
+    hasQcRole && hasQaRole ? "BOTH" : hasQaRole ? "QA" : "QC";
+
+  const [catalog, setCatalog] = useState<MasterDefectCatalogItem[]>(
+    () => data.defectCatalog ?? [],
+  );
+  const catalogById = useMemo(
+    () => new Map(catalog.map((d) => [d.defectId, d])),
+    [catalog],
+  );
 
   const [items, setItems] = useState<ModelChecklistItemInput[]>(() => {
+    if (creating) return [];
     const sourceItems: ModelChecklistItemInput[] =
       data.items.length > 0
         ? data.items.map((it): ModelChecklistItemInput => ({
@@ -164,24 +218,72 @@ function TemplateChecklistEditor({
             videoRule: it.videoRule,
             animationType: inferItemAnimationType(it),
             helpText: it.helpText ?? null,
+            defects: (data.itemDefects?.[it.id] ?? []).map((d) => ({
+              defectId: d.defectId,
+              part: d.part ?? null,
+            })),
           }))
-        : data.masterPool.slice(0, 5);
+        : [];
     return sourceItems.map((it, i) => ({
       ...it,
       topicCode: it.topicCode ?? `CHK-${String(i + 1).padStart(2, "0")}`,
+      defects: it.defects ?? [],
     }));
   });
 
   const [quickModelId, setQuickModelId] = useState<string>("");
+  const [assignSide, setAssignSide] = useState<TemplateRole>(initialRole);
   const [isAssigningModel, setIsAssigningModel] = useState(false);
 
   const [previewStepIdx, setPreviewStepIdx] = useState<number | null>(0);
-  const [isSaving, setIsSaving] = useState(false);
+  const [defectPickerStepIdx, setDefectPickerStepIdx] = useState<number | null>(null);
+  const [inspectGuideStepIdx, setInspectGuideStepIdx] = useState<number | null>(null);
+  const [editingMasterDefect, setEditingMasterDefect] = useState<MasterDefectCatalogItem | null>(
+    null,
+  );
+
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [saveBanner, setSaveBanner] = useState<{
     tone: "pass" | "fail";
     message: string;
   } | null>(null);
+
+  function toggleRoleSide(side: "QC" | "QA", checked: boolean) {
+    const nextQc = side === "QC" ? checked : hasQcRole;
+    const nextQa = side === "QA" ? checked : hasQaRole;
+    if (!nextQc && !nextQa) {
+      setSaveBanner({
+        tone: "fail",
+        message: "ต้องเลือกฝั่งตรวจอย่างน้อย 1 ฝั่ง (QC หรือ QA)",
+      });
+      return;
+    }
+    setHasQcRole(nextQc);
+    setHasQaRole(nextQa);
+    const nextRole: TemplateRole = nextQc && nextQa ? "BOTH" : nextQa ? "QA" : "QC";
+    setAssignSide(nextRole);
+    setSaveBanner(null);
+  }
+
+  function handleUpdateItemDefects(index: number, nextDefects: ChecklistItemDefectInput[]) {
+    handleUpdateItem(index, { defects: nextDefects });
+  }
+
+  function handleRemoveItemDefect(index: number, defectId: number) {
+    const cur = items[index]?.defects ?? [];
+    handleUpdateItem(index, {
+      defects: cur.filter((d) => d.defectId !== defectId),
+    });
+  }
+
+  function resolveDefectsForItem(item: ModelChecklistItemInput): MasterDefectCatalogItem[] {
+    const out: MasterDefectCatalogItem[] = [];
+    for (const ref of item.defects ?? []) {
+      const found = catalogById.get(ref.defectId);
+      if (found) out.push(found);
+    }
+    return out;
+  }
 
   function handleUpdateItem(index: number, patch: Partial<ModelChecklistItemInput>) {
     setItems((prev) =>
@@ -222,6 +324,7 @@ function TemplateChecklistEditor({
       {
         ...poolItem,
         topicCode: `CHK-${String(prev.length + 1).padStart(2, "0")}`,
+        defects: [],
       },
     ]);
     setPreviewStepIdx(items.length);
@@ -240,6 +343,7 @@ function TemplateChecklistEditor({
         videoRule: "NONE",
         animationType: "GENERAL_CHECK",
         helpText: "",
+        defects: [],
       },
     ]);
     setPreviewStepIdx(items.length);
@@ -255,12 +359,12 @@ function TemplateChecklistEditor({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          isNewTemplate: false,
+          isNewTemplate: creating,
           templateId: currentTemplate?.templateId,
           templateCode: templateCode.trim(),
           templateName: templateName.trim(),
           scope: scope.trim() || null,
-          role: data.role,
+          role: templateRole,
           items,
         }),
       });
@@ -278,7 +382,8 @@ function TemplateChecklistEditor({
             "บันทึกและเผยแพร่เทมเพลตเช็คลิสต์เรียบร้อยแล้ว",
         });
         invalidateApiReads();
-        onSaved(json.templateId);
+        if (onPublished && json.templateId) onPublished(json.templateId);
+        else onSaved(json.templateId);
       } else {
         setSaveBanner({
           tone: "fail",
@@ -295,7 +400,11 @@ function TemplateChecklistEditor({
     }
   }
 
-  async function handleAssignModelToTemplate(targetModelId: number, assignTplId: number | null) {
+  async function handleAssignModelToTemplate(
+    targetModelId: number,
+    assignTplId: number | null,
+    targetRole: TemplateRole = assignSide,
+  ) {
     setIsAssigningModel(true);
     setSaveBanner(null);
     try {
@@ -305,7 +414,7 @@ function TemplateChecklistEditor({
         body: JSON.stringify({
           action: "assign_model_template",
           modelId: targetModelId,
-          role: data.role,
+          role: targetRole,
           templateId: assignTplId,
         }),
       });
@@ -339,9 +448,17 @@ function TemplateChecklistEditor({
 
   const unlinkedModels = useMemo(() => {
     if (!currentTemplate) return data.models;
-    const linkedIds = new Set(currentTemplate.linkedModels.map((m) => m.modelId));
-    return data.models.filter((m) => !linkedIds.has(m.modelId));
-  }, [data.models, currentTemplate]);
+    const tplId = currentTemplate.templateId;
+    return data.models.filter((m) => {
+      if (assignSide === "BOTH") {
+        return m.qcTemplateId !== tplId || m.qaTemplateId !== tplId;
+      }
+      if (assignSide === "QA") {
+        return m.qaTemplateId !== tplId;
+      }
+      return m.qcTemplateId !== tplId;
+    });
+  }, [data.models, currentTemplate, assignSide]);
 
   return (
     <div className="space-y-5" aria-busy={loading || isSaving || isAssigningModel}>
@@ -354,9 +471,9 @@ function TemplateChecklistEditor({
                 {currentTemplate?.templateCode ?? templateCode}
               </span>
               <span className="rounded bg-carbon-700 px-2 py-0.5 text-xs font-semibold text-ti-200">
-                ฝั่ง {data.role}
+                {TEMPLATE_ROLE_LABELS[templateRole]}
               </span>
-              <span className="rounded bg-carbon-700 px-2 py-0.5 font-mono text-xs text-ti-200">
+              {!creating && <><span className="rounded bg-carbon-700 px-2 py-0.5 font-mono text-xs text-ti-200">
                 เวอร์ชันปัจจุบัน v{data.activeVersionNo}
               </span>
               <button
@@ -366,7 +483,7 @@ function TemplateChecklistEditor({
                 title="กดเพื่อดูประวัติและเลือกสลับกลับไปใช้เวอร์ชันเดิม"
               >
                 (สลับเวอร์ชันอื่น)
-              </button>
+              </button></>}
               <span className="rounded bg-pass/15 border border-pass/30 px-2 py-0.5 font-mono text-xs text-pass">
                 {items.length} ขั้นตอน
               </span>
@@ -387,7 +504,7 @@ function TemplateChecklistEditor({
               )}
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-ti-50">
-              {currentTemplate?.templateName || templateName}
+              {currentTemplate?.templateName || templateName || "สร้างเทมเพลตเช็คลิสต์"}
             </h1>
             <p className="text-xs text-ti-400">
               จัดลำดับขั้นตอนการตรวจเช็คลิสต์ เพิ่ม ลบ แก้ไข และดูประวัติเวอร์ชันของรหัส{" "}
@@ -398,7 +515,7 @@ function TemplateChecklistEditor({
           </div>
 
           {/* 2 Tab Icon Buttons (Steps Ordering vs Version History) */}
-          <div
+          {!creating && <div
             role="tablist"
             aria-label="สลับมุมมองการจัดลำดับเช็คลิสต์และประวัติเวอร์ชัน"
             className="inline-flex items-center gap-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-1"
@@ -460,27 +577,28 @@ function TemplateChecklistEditor({
               </svg>
               <span>ประวัติเวอร์ชัน</span>
             </button>
-          </div>
+          </div>}
         </div>
 
         {/* Editable Template Metadata & Publish Button when on Steps tab */}
         {activeMainTab === "steps" && (
           <>
             <div className="grid gap-3 sm:grid-cols-12 border-t border-carbon-700/70 pt-3.5 items-end">
-              <div className="sm:col-span-3 space-y-1">
+              <div className="sm:col-span-2 space-y-1">
                 <label className="block text-[11px] text-ti-400">
                   รหัส Template (Code)
                 </label>
                 <input
                   type="text"
-                  disabled
+                  disabled={!canEdit}
+                  maxLength={64}
                   value={templateCode}
                   onChange={(e) => setTemplateCode(e.target.value)}
                   className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 font-mono text-xs sm:text-sm text-ti-50 disabled:opacity-60"
                 />
               </div>
 
-              <div className="sm:col-span-4 space-y-1">
+              <div className="sm:col-span-3 space-y-1">
                 <label className="block text-[11px] text-ti-400">
                   ชื่อ Template เช็คลิสต์ *
                 </label>
@@ -508,17 +626,55 @@ function TemplateChecklistEditor({
                 />
               </div>
 
+              <fieldset className="sm:col-span-2 space-y-1">
+                <legend className="block text-[11px] text-ti-400">ฝั่งตรวจ *</legend>
+                <div className="flex h-10 items-center gap-1.5 rounded-control border border-carbon-600 bg-carbon-900 px-1.5">
+                  <label
+                    className={`flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded text-xs font-semibold transition-colors ${
+                      hasQcRole
+                        ? "bg-ember-500/20 text-ember-300 border border-ember-500/50"
+                        : "text-ti-400 hover:text-ti-200"
+                    } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canEdit}
+                      checked={hasQcRole}
+                      onChange={(e) => toggleRoleSide("QC", e.target.checked)}
+                      className="size-3.5 accent-ember-500"
+                    />
+                    <span>QC</span>
+                  </label>
+                  <label
+                    className={`flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded text-xs font-semibold transition-colors ${
+                      hasQaRole
+                        ? "bg-ember-500/20 text-ember-300 border border-ember-500/50"
+                        : "text-ti-400 hover:text-ti-200"
+                    } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={!canEdit}
+                      checked={hasQaRole}
+                      onChange={(e) => toggleRoleSide("QA", e.target.checked)}
+                      className="size-3.5 accent-ember-500"
+                    />
+                    <span>QA</span>
+                  </label>
+                </div>
+              </fieldset>
+
               {canEdit && (
                 <div className="sm:col-span-3">
                   <button
                     type="button"
-                    disabled={isSaving}
+                    disabled={isSaving || !templateName.trim() || !templateCode.trim() || !items.length}
                     onClick={handlePublishVersion}
                     className="h-10 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-carbon-900 shadow-sm disabled:opacity-50"
                   >
                     {isSaving
                       ? "กำลังบันทึก..."
-                      : `บันทึกและเผยแพร่เป็น v${data.activeVersionNo + 1}`}
+                      : `บันทึกและเผยแพร่เป็น v${creating ? 1 : data.activeVersionNo + 1}`}
                   </button>
                 </div>
               )}
@@ -548,31 +704,56 @@ function TemplateChecklistEditor({
                   </p>
                 ) : (
                   <div className="flex flex-wrap gap-1.5">
-                    {currentTemplate.linkedModels.map((m) => (
-                      <span
-                        key={m.modelId}
-                        className="inline-flex items-center gap-1.5 rounded bg-carbon-800 border border-carbon-600 px-2.5 py-1 text-xs text-ti-100"
-                      >
-                        <strong className="font-mono text-ember-300">{m.modelCode}</strong>
-                        <span className="text-ti-400 text-[11px]">({m.brandName})</span>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            disabled={isAssigningModel}
-                            onClick={() => handleAssignModelToTemplate(m.modelId, null)}
-                            className="ml-0.5 text-ti-400 hover:text-fail"
-                            title={`ยกเลิกการผูก ${m.modelCode} กับ Template นี้`}
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </span>
-                    ))}
+                    {currentTemplate.linkedModels.map((m) => {
+                      const sideLabel =
+                        m.roles && m.roles.length === 2
+                          ? "QC + QA"
+                          : m.roles?.[0] ?? (currentTemplate.role === "BOTH" ? "QC + QA" : currentTemplate.role);
+                      const unassignRole: TemplateRole =
+                        m.roles && m.roles.length === 2
+                          ? "BOTH"
+                          : m.roles?.[0] ?? currentTemplate.role;
+                      return (
+                        <span
+                          key={m.modelId}
+                          className="inline-flex items-center gap-1.5 rounded bg-carbon-800 border border-carbon-600 px-2.5 py-1 text-xs text-ti-100"
+                        >
+                          <strong className="font-mono text-ember-300">{m.modelCode}</strong>
+                          <span className="text-ti-400 text-[11px]">({m.brandName})</span>
+                          <span className="rounded bg-carbon-700 px-1.5 py-0.2 font-mono text-[10px] text-ti-200">
+                            {sideLabel}
+                          </span>
+                          {canEdit && (
+                            <button
+                              type="button"
+                              disabled={isAssigningModel}
+                              onClick={() => handleAssignModelToTemplate(m.modelId, null, unassignRole)}
+                              className="ml-0.5 text-ti-400 hover:text-fail"
+                              title={`ยกเลิกการผูก ${m.modelCode} (${sideLabel}) กับ Template นี้`}
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
 
                 {canEdit && unlinkedModels.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {currentTemplate.role === "BOTH" && (
+                      <select
+                        value={assignSide}
+                        onChange={(e) => setAssignSide(e.target.value as TemplateRole)}
+                        aria-label="เลือกฝั่งที่ต้องการผูกรุ่นปั๊ม"
+                        className="h-9 rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
+                      >
+                        <option value="BOTH">ผูกทั้ง 2 ฝั่ง (QC + QA)</option>
+                        <option value="QC">ผูกเฉพาะฝั่ง QC</option>
+                        <option value="QA">ผูกเฉพาะฝั่ง QA</option>
+                      </select>
+                    )}
                     <div className="min-w-56 flex-1 max-w-md">
                       <SearchSelect
                         value={quickModelId}
@@ -582,9 +763,7 @@ function TemplateChecklistEditor({
                           { value: "", label: "— เลือกรุ่นปั๊ม (Master Model) เพื่อผูกเข้ากับ Template นี้ —" },
                           ...unlinkedModels.map((m) => ({
                             value: String(m.modelId),
-                            label: `${m.modelCode} — ${m.modelDescription ?? m.brandName} (${
-                              m.templateId ? `ปัจจุบัน: ${m.templateCode}` : "ยังไม่ผูก Template"
-                            })`,
+                            label: `${m.modelCode} — ${m.modelDescription ?? m.brandName}`,
                           })),
                         ]}
                       />
@@ -596,6 +775,7 @@ function TemplateChecklistEditor({
                         handleAssignModelToTemplate(
                           Number(quickModelId),
                           currentTemplate.templateId,
+                          currentTemplate.role === "BOTH" ? assignSide : currentTemplate.role,
                         )
                       }
                       className="h-9 rounded-control border border-ember-500/60 bg-ember-500/20 hover:bg-ember-500 hover:text-carbon-900 px-3.5 text-xs font-semibold text-ember-300 transition-colors disabled:opacity-40"
@@ -630,7 +810,7 @@ function TemplateChecklistEditor({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
               <h2 className="text-sm font-semibold text-ti-100">
-                การจัดลำดับเช็คลิสต์ของ {currentTemplate?.templateCode ?? templateCode} (ลำดับที่ 1 → {items.length})
+                การจัดลำดับเช็คลิสต์ของ {currentTemplate?.templateCode ?? templateCode} ({items.length} ขั้นตอน)
               </h2>
               <p className="text-[11px] text-ti-400">
                 กดปุ่ม ▲ / ▼ เพื่อสลับลำดับ เพิ่มข้อใหม่ แก้ไขรายละเอียด หรือลบข้อตรวจ แล้วกดบันทึกเผยแพร่เวอร์ชัน
@@ -662,6 +842,14 @@ function TemplateChecklistEditor({
 
           {items.map((item, idx) => {
             const isPreviewOpen = previewStepIdx === idx;
+            const boundDefects = resolveDefectsForItem(item);
+            const defectsByCategory = new Map<string, typeof boundDefects>();
+            for (const defect of boundDefects) {
+              const category = defect.category?.trim() || "ไม่ระบุหมวดหมู่";
+              const group = defectsByCategory.get(category);
+              if (group) group.push(defect);
+              else defectsByCategory.set(category, [defect]);
+            }
             return (
               <div
                 key={idx}
@@ -669,16 +857,36 @@ function TemplateChecklistEditor({
               >
                 {/* Step Row Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex h-7 min-w-8 items-center justify-center rounded bg-ember-500/20 border border-ember-500/40 px-2 font-mono text-xs font-bold text-ember-300">
                       ขั้นตอนที่ {idx + 1}
                     </span>
-                    <span className="font-mono text-xs text-ti-400">
-                      {ANIMATION_TYPE_LABELS[item.animationType]}
+                    <span className="min-w-0 break-words text-sm font-medium text-ti-100">
+                      {item.title.trim() || "ยังไม่ได้ระบุชื่อหัวข้อตรวจ"}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setInspectGuideStepIdx(idx)}
+                      className="rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                      title="ดูรายการตรวจของหัวข้อนี้"
+                    >
+                      ตรวจอะไรบ้าง ({boundDefects.length})
+                    </button>
+
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setDefectPickerStepIdx(idx)}
+                        className="rounded border border-ember-500/60 bg-ember-500/20 px-2.5 py-1 text-[11px] font-semibold text-ember-300 hover:bg-ember-500 hover:text-carbon-900 transition-colors"
+                        title="เพิ่มหรือเลือก Defect เฉพาะสำหรับหัวข้อนี้"
+                      >
+                        + Defect
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => setPreviewStepIdx(isPreviewOpen ? null : idx)}
@@ -815,6 +1023,75 @@ function TemplateChecklistEditor({
                     />
                   </div>
                 </div>
+
+                {/* Bound Defects for this Topic (เจาะจง Defect เฉพาะหัวข้อนี้) */}
+                <div className="rounded-control border border-carbon-700/80 bg-carbon-900/50 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ti-200">
+                      Defect ประจำหัวข้อนี้ ({boundDefects.length} รายการ)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setDefectPickerStepIdx(idx)}
+                          className="rounded border border-ember-500/50 bg-ember-500/15 px-2.5 py-1 text-[11px] font-semibold text-ember-300 hover:bg-ember-500 hover:text-carbon-900 transition-colors"
+                        >
+                          + Defect
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {boundDefects.length === 0 ? (
+                    <p className="text-[11px] text-ti-400">
+                      ยังไม่ผูก Defect — กด <strong className="text-ember-300">+ Defect</strong> เพื่อเลือก (หากไม่ผูกจะใช้อาการทั่วไป)
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {Array.from(defectsByCategory, ([category, defects]) => (
+                        <div key={category} className="space-y-1.5">
+                          <h3 className="text-xs font-medium text-ti-400">{category}</h3>
+                          <ul aria-label={category} className="flex flex-wrap gap-2">
+                            {defects.map((defect, bIdx) => (
+                              <li
+                                key={`${defect.defectId}-${bIdx}`}
+                                className="inline-flex min-h-9 max-w-full items-center gap-1 rounded-xl border border-carbon-600 bg-carbon-800 px-2"
+                              >
+                                <span className="min-w-0 break-words px-1 py-1 text-xs font-semibold text-ti-100">
+                                  {defect.nameTh}
+                                </span>
+                                {canEdit && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingMasterDefect(defect)}
+                                      className="grid size-8 shrink-0 place-items-center rounded-md text-ember-300 hover:bg-ember-500/15"
+                                      title="แก้ไขค่าของ Defect นี้ (จะอัปเดตไปที่ Master Defect ด้วย)"
+                                      aria-label={`แก้ไขค่า ${defect.nameTh}`}
+                                    >
+                                      <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="m14 5 5 5M4 20l4.5-1 12-12a1.4 1.4 0 0 0 0-2l-3.5-3.5-13 13z" />
+                                      </svg>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveItemDefect(idx, defect.defectId)}
+                                      className="grid size-8 shrink-0 place-items-center rounded-md text-sm text-fail hover:bg-fail/15"
+                                      aria-label={`นำ ${defect.nameTh} ออกจากหัวข้อนี้`}
+                                    >
+                                      <span aria-hidden="true">×</span>
+                                    </button>
+                                  </>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -854,21 +1131,49 @@ function TemplateChecklistEditor({
         />
       )}
 
+      {/* Topic "+ Defect" Picker Modal */}
+      {defectPickerStepIdx !== null && items[defectPickerStepIdx] && (
+        <TopicDefectPickerModal
+          stepNumber={defectPickerStepIdx + 1}
+          stepTitle={items[defectPickerStepIdx].title}
+          catalog={catalog}
+          selectedDefects={items[defectPickerStepIdx].defects ?? []}
+          onConfirm={(next) => handleUpdateItemDefects(defectPickerStepIdx, next)}
+          onClose={() => setDefectPickerStepIdx(null)}
+        />
+      )}
+
+      {/* Topic "ตรวจอะไรบ้าง" Guide Modal */}
+      {inspectGuideStepIdx !== null && items[inspectGuideStepIdx] && (
+        <TopicInspectGuideModal
+          stepNumber={inspectGuideStepIdx + 1}
+          title={items[inspectGuideStepIdx].title}
+          helpText={items[inspectGuideStepIdx].helpText}
+          defects={resolveDefectsForItem(items[inspectGuideStepIdx])}
+          onClose={() => setInspectGuideStepIdx(null)}
+        />
+      )}
+
+      {/* Inline Master Defect Edit Modal (Two-Way Sync back to dbo.defects) */}
+      {editingMasterDefect && (
+        <EditMasterDefectModal
+          defect={editingMasterDefect}
+          onUpdated={(updated, message) => {
+            setCatalog((prev) =>
+              prev.map((d) => (d.defectId === updated.defectId ? updated : d)),
+            );
+            setSaveBanner({ tone: "pass", message });
+          }}
+          onClose={() => setEditingMasterDefect(null)}
+        />
+      )}
+
       {/* Common Master Checklist Pool Picker Modal */}
       {isTemplateModalOpen && (
-        <div
-          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-center justify-center"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="template-modal-title"
+        <ModalPortal
+          ariaLabelledBy="template-modal-title"
+          onBackdropClick={() => setIsTemplateModalOpen(false)}
         >
-          {/* Backdrop */}
-          <div
-            className="fixed inset-0 bg-carbon-950/80 backdrop-blur-sm transition-opacity"
-            onClick={() => setIsTemplateModalOpen(false)}
-            aria-hidden="true"
-          />
-
           {/* Modal Container */}
           <div className="relative w-full max-w-2xl lg:max-w-4xl 2xl:max-w-5xl bg-carbon-850 border border-carbon-700 rounded-panel shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
             {/* Header */}
@@ -974,7 +1279,7 @@ function TemplateChecklistEditor({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );
@@ -989,7 +1294,7 @@ function InlineTemplateHistoryPanel({
   onSwitchedVersion,
 }: {
   templateId: number;
-  role: InspectionRole;
+  role: TemplateRole;
   templateCode: string;
   currentVersionNo: number;
   canEdit: boolean;
@@ -1189,7 +1494,7 @@ function InlineTemplateHistoryPanel({
 
                         <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-ti-300">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-ti-400">📅 เผยแพร่เมื่อ: </span>
+                            <span className="text-ti-400">เผยแพร่เมื่อ: </span>
                             <span className="font-mono text-ti-100 font-medium">
                               {ver.publishedAt
                                 ? new Date(ver.publishedAt).toLocaleString("th-TH", {
@@ -1204,7 +1509,7 @@ function InlineTemplateHistoryPanel({
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <span className="text-ti-400">👤 ผู้เผยแพร่: </span>
+                            <span className="text-ti-400">ผู้เผยแพร่: </span>
                             <span className="text-ti-100 font-medium">
                               {ver.publishedByName
                                 ? `${ver.publishedByName} (${ver.publishedByCode ?? ""})`
@@ -1239,7 +1544,29 @@ function InlineTemplateHistoryPanel({
                                     {item.isRequired && <span className="text-ember-400">· บังคับตรวจ</span>}
                                     {item.photoRule !== "NONE" && <span>· รูป: {item.photoRule}</span>}
                                     {item.videoRule !== "NONE" && <span>· วิดีโอ: {item.videoRule}</span>}
+                                    {item.defects && item.defects.length > 0 && (
+                                      <span className="text-cyan-300">
+                                        · {item.defects.length} Defect
+                                      </span>
+                                    )}
                                   </div>
+                                  {item.defects && item.defects.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 pt-1">
+                                      {item.defects.slice(0, 6).map((d, dIdx) => (
+                                        <span
+                                          key={`${d.defectId}-${dIdx}`}
+                                          className="rounded border border-carbon-700 bg-carbon-900 px-1.5 py-0.5 text-[10px] text-ti-300"
+                                        >
+                                          {d.nameTh}
+                                        </span>
+                                      ))}
+                                      {item.defects.length > 6 && (
+                                        <span className="text-[10px] text-ti-400">
+                                          +{item.defects.length - 6} รายการ
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </li>
                             ))}
@@ -1285,10 +1612,10 @@ function InlineTemplateHistoryPanel({
                               }`}
                             >
                               {isSwitch
-                                ? "🔄 สลับเวอร์ชันใช้งาน"
+                                ? "สลับเวอร์ชันใช้งาน"
                                 : isCreate
-                                ? "✨ สร้างเทมเพลตใหม่"
-                                : "📝 บันทึกแก้ไขเวอร์ชัน"}
+                                ? "สร้างเทมเพลตใหม่"
+                                : "บันทึกแก้ไขเวอร์ชัน"}
                             </span>
                             {log.versionNo && (
                               <span className="rounded bg-carbon-800 border border-carbon-700 px-1.5 py-0.5 font-mono text-[11px] text-ti-200">
@@ -1296,19 +1623,16 @@ function InlineTemplateHistoryPanel({
                               </span>
                             )}
                           </div>
-                          <span className="font-mono text-[11px] text-ti-300 flex items-center gap-1.5">
-                            <span>📅</span>
-                            <span>
-                              {new Date(log.at).toLocaleString("th-TH", {
-                                year: "numeric",
-                                month: "short",
-                                day: "numeric",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                second: "2-digit",
-                              })}{" "}
-                              น.
-                            </span>
+                          <span className="font-mono text-[11px] text-ti-300">
+                            {new Date(log.at).toLocaleString("th-TH", {
+                              year: "numeric",
+                              month: "short",
+                              day: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit",
+                            })}{" "}
+                            น.
                           </span>
                         </div>
 
@@ -1320,7 +1644,7 @@ function InlineTemplateHistoryPanel({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-ti-300 pt-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-ti-400">👤 ผู้ดำเนินการ: </span>
+                            <span className="text-ti-400">ผู้ดำเนินการ: </span>
                             <span className="font-medium text-ti-100">
                               {log.actorName
                                 ? `${log.actorName} (${log.actorCode ?? ""})`
@@ -1329,13 +1653,13 @@ function InlineTemplateHistoryPanel({
                           </div>
                           {log.ip && (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-ti-400">🌐 IP แอดเดรส: </span>
+                              <span className="text-ti-400">IP: </span>
                               <span className="font-mono text-ti-300">{log.ip}</span>
                             </div>
                           )}
                           {log.itemCount && (
                             <div className="flex items-center gap-1.5">
-                              <span className="text-ti-400">📋 จำนวนขั้นตอน: </span>
+                              <span className="text-ti-400">จำนวนขั้นตอน: </span>
                               <span className="text-ti-200">{log.itemCount} ข้อ</span>
                             </div>
                           )}
@@ -1352,16 +1676,9 @@ function InlineTemplateHistoryPanel({
 
       {/* Confirm Switch Version Modal */}
       {confirmSwitchVer && (
-        <div
-          className="fixed inset-0 z-50 overflow-y-auto p-4 sm:p-6 flex items-center justify-center"
-          role="dialog"
-          aria-modal="true"
+        <ModalPortal
+          onBackdropClick={() => !isSwitching && setConfirmSwitchVer(null)}
         >
-          <div
-            className="fixed inset-0 bg-carbon-950/80 backdrop-blur-sm transition-opacity"
-            onClick={() => !isSwitching && setConfirmSwitchVer(null)}
-            aria-hidden="true"
-          />
           <div className="relative w-full max-w-md bg-carbon-850 border border-carbon-700 rounded-panel p-5 shadow-2xl space-y-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-full bg-ember-500/20 border border-ember-500/40 flex items-center justify-center text-ember-300 shrink-0">
@@ -1379,7 +1696,7 @@ function InlineTemplateHistoryPanel({
                   ({confirmSwitchVer.itemCount} ขั้นตอน) ใช่หรือไม่?
                 </p>
                 <p className="text-[11px] text-ti-400 mt-1 bg-carbon-900/60 p-2.5 rounded border border-carbon-700">
-                  ⚠️ แผนการตรวจที่กำลังดำเนินการ (Open / In Progress) ของทุกรุ่นที่ใช้ Template นี้ จะเปลี่ยนมาใช้ข้อตรวจเวอร์ชันนี้ทันที
+                  แผนตรวจที่กำลังดำเนินการ (Open / In Progress) จะเปลี่ยนมาใช้เวอร์ชันนี้ทันที
                 </p>
               </div>
             </div>
@@ -1409,7 +1726,7 @@ function InlineTemplateHistoryPanel({
               </button>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

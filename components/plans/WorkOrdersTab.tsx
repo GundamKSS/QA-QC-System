@@ -82,7 +82,7 @@ export function WorkOrdersTab({ plan, canManage, opened }: Props) {
         <div role="alert" className="flex items-center gap-3 rounded-panel border border-fail/40 bg-fail/10 px-4 py-3 text-sm text-fail">
           <span className="inline-block w-2.5 h-2.5 rounded-full bg-fail animate-pulse shrink-0" />
           <p>
-            มีเครื่องค้าง <span className="font-semibold text-fail">Rework {totalReworks} เครื่อง</span> ในใบงานของแผนนี้ — ต้องให้ QC ผู้รับผิดชอบตรวจแก้ไขให้ผ่านก่อน จึงจะสามารถส่งปิดใบงานได้ (ตามกฎ BR-07)
+            ค้าง <span className="font-semibold text-fail">Rework {totalReworks} เครื่อง</span> — ต้องแก้ไขและตรวจผ่านก่อนปิดใบงาน
           </p>
         </div>
       )}

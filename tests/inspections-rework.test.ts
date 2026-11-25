@@ -202,6 +202,12 @@ describe("POST /api/inspections/[id]/rework", () => {
             photos: [{ uri: "data:image/jpeg;base64,after-photo", timestamp: "2026-10-20T09:00:00Z" }],
           },
         },
+        unitPhotos: [
+          { slot: "FRONT", label: "ด้านหน้า", uri: "data:image/jpeg;base64,f1", timestamp: "2026-10-20T09:01:00Z" },
+          { slot: "BACK", label: "ด้านหลัง", uri: "data:image/jpeg;base64,b1", timestamp: "2026-10-20T09:02:00Z" },
+          { slot: "LEFT", label: "ด้านซ้าย", uri: "data:image/jpeg;base64,l1", timestamp: "2026-10-20T09:03:00Z" },
+          { slot: "RIGHT", label: "ด้านขวา", uri: "data:image/jpeg;base64,r1", timestamp: "2026-10-20T09:04:00Z" },
+        ],
       }),
     });
 
@@ -220,5 +226,80 @@ describe("POST /api/inspections/[id]/rework", () => {
       }),
       expect.anything(),
     );
+  });
+
+  it("rejects QC rework PASS with 422 when walkaround photos are missing", async () => {
+    const req = new Request("http://localhost:3000/api/inspections/insp-rework-1/rework", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        answers: {
+          1: {
+            status: "NORMAL",
+            fixes: [{ defectId: 101, fixMethod: "พ่นสี" }],
+            photos: [{ uri: "data:image/jpeg;base64,after-photo", timestamp: "2026-10-20T09:00:00Z" }],
+          },
+        },
+      }),
+    });
+
+    const res = await postRework(req, { params: Promise.resolve({ id: "insp-rework-1" }) });
+    expect(res.status).toBe(422);
+    const err = await res.json();
+    expect(err.missingSlots).toEqual(["FRONT", "BACK", "LEFT", "RIGHT"]);
+  });
+
+  it("allows rework FAIL submission without walkaround photos", async () => {
+    const customStore = {
+      ...memStore,
+      async submitRework(input: SubmitReworkInput, inspectorId: string) {
+        return {
+          kind: "saved" as const,
+          inspection: {
+            id: "insp-child-fail-2",
+            planId: 10,
+            workOrderId: "wo-1",
+            role: "QC" as const,
+            cycleNo: 1,
+            roundNo: 2,
+            inspectionNo: 1,
+            serialPump: "SN-PUMP-99",
+            serialMotor: null,
+            serialSupplier: null,
+            serialEntryMode: "MANUAL" as const,
+            entryMode: "LIVE" as const,
+            inspectorId,
+            startedAt: new Date(),
+            submittedAt: new Date(),
+            result: "NOT_PASSED" as const,
+            action: "REWORK" as const,
+            suggestedAction: "REWORK" as const,
+            parentInspectionId: input.parentInspectionId,
+            status: "COMPLETED" as const,
+          },
+          qtyDone: 1,
+          qtyNeed: 10,
+        };
+      },
+    };
+    setInspectionStoreForTesting(customStore);
+
+    const req = new Request("http://localhost:3000/api/inspections/insp-rework-1/rework", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        answers: {
+          1: {
+            status: "FAIL",
+            fixes: [{ defectId: 101, fixMethod: "พ่นสี" }],
+            photos: [{ uri: "data:image/jpeg;base64,after-photo", timestamp: "2026-10-20T09:00:00Z" }],
+          },
+        },
+        decision: "REWORK",
+      }),
+    });
+
+    const res = await postRework(req, { params: Promise.resolve({ id: "insp-rework-1" }) });
+    expect(res.status).toBe(200);
   });
 });

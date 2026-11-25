@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import {
+  SEVERITY_LABELS,
   formatStepMeasurements,
   getStepMeasurementConfig,
   missingEvidenceForItem,
@@ -53,6 +56,7 @@ export function ChecklistItemCard({
   modelCode,
   pressureSpecs,
 }: Props) {
+  const [showInspectGuide, setShowInspectGuide] = useState(false);
   const status = answer.status;
   const isNormal = status === "NORMAL";
   const isFail = status === "FAIL";
@@ -124,8 +128,8 @@ export function ChecklistItemCard({
         totalSteps={totalSteps}
       />
 
-      {/* 2. Step Title & Help Text */}
-      <div className="space-y-1 text-center px-1">
+      {/* 2. Step Title & Help Text + "ต้องตรวจอะไรบ้าง" Button */}
+      <div className="space-y-1.5 text-center px-1">
         <h2 className="text-sm sm:text-base font-bold text-ti-50 leading-snug">
           {item.title}
         </h2>
@@ -134,13 +138,28 @@ export function ChecklistItemCard({
             {item.helpText}
           </p>
         )}
+        <div className="pt-1 flex justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic("tap");
+              setShowInspectGuide(true);
+            }}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-cyan-500/45 bg-cyan-500/10 px-3.5 py-1 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20 transition-colors cursor-pointer touch-manipulation"
+          >
+            <span>
+              ต้องตรวจอะไรบ้าง
+              {availableDefects.length > 0 ? ` (${availableDefects.length} จุด)` : ""}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Target Pressure Benchmark Pill (เมื่อเป็นขั้นตอนตรวจแรงดัน และมีสเปกของรุ่นนั้น) */}
       {isPressureStep && (pressureSpecs?.start != null || pressureSpecs?.stop != null) && (
         <div className="flex items-center justify-center gap-2 pt-0.5 animate-fade-in">
           <div className="inline-flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 rounded-2xl border border-ember-500/40 bg-ember-500/10 px-3.5 py-1.5 text-xs font-mono text-ember-300 shadow-xs">
-            <span className="font-semibold text-ti-200">🎯 สเปก {modelCode ? `(${modelCode})` : ""}:</span>
+            <span className="font-semibold text-ti-200">สเปก {modelCode ? `(${modelCode})` : ""}:</span>
             <span>Start <strong className="text-ti-50">{pressureSpecs.start ?? "—"}</strong> bar</span>
             <span className="text-ti-500">/</span>
             <span>Stop <strong className="text-ti-50">{pressureSpecs.stop ?? "—"}</strong> bar</span>
@@ -150,6 +169,49 @@ export function ChecklistItemCard({
               </span>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 2.1 Topic Defect Checklist Preview (visible immediately on the check screen before Pass/NG/N/A) */}
+      {status === null && availableDefects.length > 0 && (
+        <div className="rounded-2xl border border-carbon-700/80 bg-carbon-900/50 p-3.5 space-y-2 text-left">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-ti-200">รายการ Defect ที่ต้องตรวจ</span>
+            <span className="font-mono text-[11px] text-ti-400">{availableDefects.length} จุด</span>
+          </div>
+          <ul className="max-h-60 overflow-y-auto divide-y divide-carbon-700/50 pr-1 text-xs">
+            {availableDefects.map((defect, idx) => (
+              <li
+                key={`${defect.itemDefectId ?? defect.defectId}-${idx}`}
+                className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-carbon-700 font-mono text-[10px] font-bold text-ti-200">
+                    {idx + 1}
+                  </span>
+                  <span className="font-medium text-ti-100 truncate">{defect.nameTh}</span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1 text-[10px]">
+                  {defect.part && (
+                    <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
+                      {defect.part}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-semibold ${
+                      defect.severity === "CRITICAL"
+                        ? "border-fail/50 bg-fail/15 text-fail"
+                        : defect.severity === "MAJOR"
+                          ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          : "border-carbon-600 bg-carbon-800 text-ti-300"
+                    }`}
+                  >
+                    {SEVERITY_LABELS[defect.severity]}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -331,10 +393,10 @@ export function ChecklistItemCard({
           </span>
           <div className="min-w-0 flex-1 space-y-0.5">
             <span className="block text-xs sm:text-sm font-bold text-pass tracking-wide">
-              ผ่านการตรวจสอบแล้ว (PASS)
+              ผ่าน (PASS)
             </span>
             <span className="block text-xs text-ti-200 leading-snug">
-              บันทึกผลปกติแล้ว · แตะปุ่มด้านล่างหากต้องการเปลี่ยนผลตรวจ
+              บันทึกผลปกติแล้ว
             </span>
           </div>
         </div>
@@ -357,7 +419,7 @@ export function ChecklistItemCard({
               ไม่มีในรุ่นนี้ (N/A)
             </span>
             <span className="block text-xs sm:text-sm font-semibold text-ti-50 leading-snug">
-              ข้ามหัวข้อนี้เนื่องจากไม่มีอุปกรณ์หรือชิ้นส่วนดังกล่าว
+              ข้ามหัวข้อนี้
             </span>
           </div>
         </div>
@@ -386,6 +448,132 @@ export function ChecklistItemCard({
           )}
         </div>
       )}
+      {/* 7. "ต้องตรวจอะไรบ้าง" Checklist Guide Modal (portaled to body so animations never trap fixed positioning) */}
+      {showInspectGuide &&
+        (() => {
+          const modal = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`inspect-guide-title-${item.id}`}
+              className="app-theme-sand !bg-none fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-[#15271f]/55 p-3 sm:p-5 backdrop-blur-xs"
+              onClick={() => setShowInspectGuide(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-carbon-700 bg-carbon-800 shadow-2xl"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-carbon-700 bg-carbon-850 p-4">
+                  <div className="min-w-0 space-y-1 text-left">
+                    <span className="inline-flex items-center gap-1 rounded border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-700 dark:text-cyan-300">
+                      ขั้นตอนที่ {item.seq} · ต้องตรวจอะไรบ้าง
+                    </span>
+                    <h3
+                      id={`inspect-guide-title-${item.id}`}
+                      className="text-sm sm:text-base font-bold text-ti-50 leading-snug"
+                    >
+                      {item.title}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowInspectGuide(false)}
+                    aria-label="ปิดหน้าต่างรายการที่ต้องตรวจ"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-carbon-700/80 text-ti-200 hover:bg-carbon-600 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="flex-1 space-y-3 overflow-y-auto p-4 text-left">
+                  {item.helpText && (
+                    <div className="rounded-xl border border-carbon-700 bg-carbon-900/70 p-3 text-xs text-ti-200 leading-relaxed">
+                      <p className="mb-1 text-[11px] font-semibold text-ti-400">วิธีตรวจ / เกณฑ์มาตรฐาน</p>
+                      <p>{item.helpText}</p>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-ti-200">
+                      รายการที่ต้องเช็กในหัวข้อนี้ ({availableDefects.length} รายการ)
+                    </p>
+
+                    {availableDefects.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-carbon-600 bg-carbon-900/40 p-4 text-center text-xs text-ti-400">
+                        หัวข้อนี้ยังไม่ได้กำหนดรายการ Defect เจาะจงในเทมเพลต — ใช้เกณฑ์ด้านบนในการตรวจสอบ
+                      </div>
+                    ) : (
+                      <ul className="space-y-2">
+                        {availableDefects.map((defect, idx) => {
+                          const isConcession = defect.isConcession || defect.disposition === "CONCESSION";
+                          return (
+                            <li
+                              key={`${defect.itemDefectId ?? defect.defectId}-${idx}`}
+                              className="rounded-xl border border-carbon-700 bg-carbon-900/80 p-3 space-y-1.5"
+                            >
+                              <div className="flex items-start gap-2">
+                                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-carbon-700 font-mono text-[10px] font-bold text-ti-200">
+                                  {idx + 1}
+                                </span>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-xs sm:text-sm font-semibold text-ti-50">
+                                      {defect.nameTh}
+                                    </span>
+                                    {defect.part && (
+                                      <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                        จุด: {defect.part}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                    <span className="font-mono text-ti-400">{defect.code}</span>
+                                    <span
+                                      className={`rounded border px-1.5 py-0.5 font-semibold ${
+                                        defect.severity === "CRITICAL"
+                                          ? "border-fail/50 bg-fail/15 text-fail"
+                                          : defect.severity === "MAJOR"
+                                            ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                            : "border-carbon-600 bg-carbon-800 text-ti-300"
+                                      }`}
+                                    >
+                                      {SEVERITY_LABELS[defect.severity]}
+                                    </span>
+                                    {isConcession && (
+                                      <span className="rounded border border-pass/40 bg-pass/15 px-1.5 py-0.5 font-semibold text-pass">
+                                        เคสอนุโลม
+                                      </span>
+                                    )}
+                                    {defect.requiresValue && (
+                                      <span className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 font-semibold text-cyan-700 dark:text-cyan-300">
+                                        ต้องใส่ค่า{defect.valueHint ? `: ${defect.valueHint}` : ""}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                <div className="border-t border-carbon-700 bg-carbon-850 p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowInspectGuide(false)}
+                    className="min-h-11 w-full rounded-xl bg-ember-500 text-sm font-bold text-white hover:bg-ember-400 cursor-pointer"
+                  >
+                    รับทราบ / กลับไปตรวจ
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+          return typeof document === "undefined" ? modal : createPortal(modal, document.body);
+        })()}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -14,7 +15,7 @@ export default function PlanReportPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <PlanReportContent params={params} />
     </Suspense>
   );

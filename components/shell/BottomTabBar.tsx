@@ -8,7 +8,7 @@ import { NavIcon } from "./NavIcon";
 import { useKeyboardOpen } from "@/lib/hooks/useBrowserState";
 import { NotificationBadge } from "@/components/notifications/NotificationBadge";
 
-/** Mobile (< 768 px) compact bottom tab bar (up to 6 tabs). */
+/** Mobile (< 640 px) compact bottom tab bar (up to 6 tabs). */
 export function BottomTabBar({ roles, programRole }: { roles: Role[]; programRole?: ProgramRole }) {
   const pathname = usePathname();
   const keyboardOpen = useKeyboardOpen();
@@ -18,7 +18,7 @@ export function BottomTabBar({ roles, programRole }: { roles: Role[]; programRol
   return (
     <nav
       aria-label="เมนูหลัก"
-      className="app-navigation app-mobile-tabs md:hidden fixed bottom-0 inset-x-0 z-40 bg-carbon-900 backdrop-blur-md border-t border-carbon-700/80 pb-[env(safe-area-inset-bottom)] select-none shadow-lg"
+      className="app-navigation app-mobile-tabs sm:hidden fixed bottom-0 inset-x-0 z-40 bg-carbon-900 backdrop-blur-md border-t border-carbon-700/80 pb-[env(safe-area-inset-bottom)] select-none shadow-lg"
     >
       <ul className="flex h-12 items-stretch px-0.5">
         {bottomTabs(roles, programRole).map((tab) => {

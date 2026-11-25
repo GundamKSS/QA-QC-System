@@ -314,17 +314,17 @@ type WorkOrderRow = {
   id: string; plan_id: string; seq: number; wo_no: string; type: WorkOrderType; called_qty: number; called_date: string; qty_need: number;
   qty_done: number; status: WorkOrderStatus; remarks: string | null; cancel_reason: string | null; created_at: Date;
 };
-type AssigneeRow = { wo: string; slot: number; user_id: string; name: string; code: string; target_qty?: number | null };
+type AssigneeRow = { wo: string; slot: number; user_id: string; name: string; code: string; target_qty?: number | null; assigned_at?: Date };
 
 const ASSIGNEE_SELECT = `
-  SELECT CAST(a.work_order_id AS VARCHAR(36)) AS wo, a.slot, CAST(u.id AS VARCHAR(20)) AS user_id, u.full_name AS name, u.employee_code AS code, a.target_qty
+  SELECT CAST(a.work_order_id AS VARCHAR(36)) AS wo, a.slot, CAST(u.id AS VARCHAR(20)) AS user_id, u.full_name AS name, u.employee_code AS code, a.target_qty, a.assigned_at
     FROM dbo.work_order_assignees a JOIN dbo.users u ON u.id = a.user_id`;
 
 function toWorkOrders(rows: WorkOrderRow[], assignees: AssigneeRow[]): WorkOrder[] {
   const byWorkOrder = new Map<string, WorkOrderAssignee[]>();
   for (const row of assignees) {
     const list = byWorkOrder.get(row.wo) ?? [];
-    list.push({ slot: row.slot, userId: row.user_id, name: row.name, code: row.code, targetQty: row.target_qty ?? null });
+    list.push({ slot: row.slot, userId: row.user_id, name: row.name, code: row.code, targetQty: row.target_qty ?? null, ...(row.assigned_at ? { assignedAt: row.assigned_at.toISOString() } : {}) });
     byWorkOrder.set(row.wo, list);
   }
   return rows.map((row) => ({

@@ -15,6 +15,7 @@ import {
 } from "@/lib/inspections/store";
 import type {
   BrandGroup,
+  BrandSeverity,
   CauseTag,
   Disposition,
   FailedItemFinding,
@@ -30,10 +31,58 @@ import type {
   SelectedDefect,
   Severity,
   SubmitReworkInput,
+  UnitWalkaroundPhoto,
   VideoRule,
 } from "@/lib/inspections/types";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function insertUnitPhotos(
+  transaction: sql.Transaction,
+  inspectionId: string,
+  unitPhotos: readonly UnitWalkaroundPhoto[] | undefined,
+  inspectorId: string,
+): Promise<void> {
+  if (!unitPhotos || unitPhotos.length === 0) return;
+
+  const slotColCheck = await new sql.Request(transaction).query(`
+    SELECT COL_LENGTH(N'dbo.media', N'photo_slot') AS has_slot
+  `);
+  const hasSlotCols = slotColCheck.recordset[0]?.has_slot != null;
+  if (!hasSlotCols) return;
+
+  for (const photo of unitPhotos) {
+    const uri = photo.uri?.trim();
+    if (!uri) continue;
+    const capturedAt =
+      photo.timestamp && !Number.isNaN(Date.parse(photo.timestamp))
+        ? new Date(photo.timestamp)
+        : new Date();
+    const bytes =
+      typeof photo.bytes === "number" && Number.isFinite(photo.bytes) && photo.bytes >= 0
+        ? Math.round(photo.bytes)
+        : 0;
+
+    await new sql.Request(transaction)
+      .input("ownerId", sql.UniqueIdentifier, inspectionId)
+      .input("storageKey", sql.NVarChar(sql.MAX), uri)
+      .input("bytes", sql.BigInt, bytes)
+      .input("photoSlot", sql.VarChar(32), photo.slot)
+      .input("caption", sql.NVarChar(200), (photo.label || photo.slot).slice(0, 200))
+      .input("capturedAt", sql.DateTime2(0), capturedAt)
+      .input("inspectorId", sql.BigInt, Number(inspectorId))
+      .query(`
+        INSERT INTO dbo.media (
+          owner_type, owner_id, kind, storage_key, mime, bytes,
+          photo_slot, caption, captured_at, created_by, updated_by
+        )
+        VALUES (
+          'UNIT_INSPECTION', @ownerId, 'PHOTO', @storageKey, 'image/jpeg', @bytes,
+          @photoSlot, @caption, @capturedAt, @inspectorId, @inspectorId
+        )
+      `);
+  }
+}
 
 export function createSqlInspectionStore(): InspectionStore {
   return {
@@ -62,20 +111,20 @@ export function createSqlInspectionStore(): InspectionStore {
                 JOIN dbo.checklist_templates t ON t.id = v.template_id
                WHERE v.id = (CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END)
                   OR t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END)
-                  OR (t.role = @role AND (
+                  OR (t.role IN (@role, 'BOTH') AND (
                        (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
                        OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
                      ))
-                  OR (t.role = @role AND t.code NOT LIKE 'MDL-%')
+                  OR (t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%')
                ORDER BY
                  CASE
                    WHEN t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END) THEN 0
                    WHEN v.id = (CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END) THEN 1
-                   WHEN t.role = @role AND (
+                   WHEN t.role IN (@role, 'BOTH') AND (
                         (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
                         OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
                    ) THEN 2
-                   WHEN t.role = @role AND t.code NOT LIKE 'MDL-%' THEN 3
+                   WHEN t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%' THEN 3
                    ELSE 4
                  END,
                  v.version_no DESC,
@@ -141,23 +190,65 @@ export function createSqlInspectionStore(): InspectionStore {
       const itemDefects: Record<number, SelectedDefect[]> = {};
       for (const it of items) itemDefects[it.id] = [];
 
+      const excelColCheck = await pool.request().query(`
+        SELECT COL_LENGTH(N'dbo.defects', N'severity_puma') AS has_excel_cols
+      `);
+      const hasExcelCols = excelColCheck.recordset[0]?.has_excel_cols != null;
+
       const defectsRes = await pool
         .request()
         .input("versionId", sql.Int, versionId)
         .input("brandGroup", sql.VarChar(8), brandGroup)
-        .query(`
-          SELECT idf.id AS item_defect_id, idf.item_id, idf.part, idf.severity,
-                 d.id AS defect_id, d.code, d.name_th, d.requires_video, d.cause_type_default,
-                 idd.disposition
-            FROM dbo.item_defects idf
-            JOIN dbo.checklist_items ci ON ci.id = idf.item_id
-            JOIN dbo.defects d ON d.id = idf.defect_id
-            JOIN dbo.item_defect_dispositions idd ON idd.item_defect_id = idf.id AND idd.brand_group = @brandGroup AND idd.is_active = 1
-           WHERE ci.version_id = @versionId AND d.is_active = 1 AND idf.is_active = 1
-           ORDER BY idf.item_id ASC, idf.seq ASC
-        `);
+        .query(
+          hasExcelCols
+            ? `
+              SELECT idf.id AS item_defect_id, idf.item_id, idf.part, idf.severity,
+                     d.id AS defect_id, d.code, d.name_th, d.requires_video, d.cause_type_default,
+                     d.severity_puma, d.severity_other, d.is_concession, d.requires_value, d.value_hint,
+                     idd.disposition, idd.is_active AS disp_active
+                FROM dbo.item_defects idf
+                JOIN dbo.checklist_items ci ON ci.id = idf.item_id
+                JOIN dbo.defects d ON d.id = idf.defect_id
+                LEFT JOIN dbo.item_defect_dispositions idd
+                  ON idd.item_defect_id = idf.id AND idd.brand_group = @brandGroup
+               WHERE ci.version_id = @versionId AND d.is_active = 1 AND idf.is_active = 1
+               ORDER BY idf.item_id ASC, ISNULL(idf.seq, idf.id) ASC
+            `
+            : `
+              SELECT idf.id AS item_defect_id, idf.item_id, idf.part, idf.severity,
+                     d.id AS defect_id, d.code, d.name_th, d.requires_video, d.cause_type_default,
+                     idd.disposition, idd.is_active AS disp_active
+                FROM dbo.item_defects idf
+                JOIN dbo.checklist_items ci ON ci.id = idf.item_id
+                JOIN dbo.defects d ON d.id = idf.defect_id
+                LEFT JOIN dbo.item_defect_dispositions idd
+                  ON idd.item_defect_id = idf.id AND idd.brand_group = @brandGroup
+               WHERE ci.version_id = @versionId AND d.is_active = 1 AND idf.is_active = 1
+               ORDER BY idf.item_id ASC, ISNULL(idf.seq, idf.id) ASC
+            `,
+        );
 
       for (const d of defectsRes.recordset) {
+        // Respect explicit brand-group disable or brand severity = 'NA'
+        if (d.disp_active === false || d.disp_active === 0) continue;
+        const sevPuma = (hasExcelCols ? d.severity_puma : d.severity) as BrandSeverity;
+        const sevOther = (hasExcelCols ? d.severity_other : d.severity) as BrandSeverity;
+        const brandSeverity = brandGroup === "PUMA" ? sevPuma : sevOther;
+        if (brandSeverity === "NA") continue;
+
+        const effectiveSeverity: Severity =
+          brandSeverity === "CRITICAL" || brandSeverity === "MAJOR" || brandSeverity === "MINOR"
+            ? brandSeverity
+            : (d.severity as Severity);
+        const isConcession = hasExcelCols ? Boolean(d.is_concession) : d.disposition === "CONCESSION";
+        const effectiveDisposition: Disposition = d.disposition
+          ? (d.disposition as Disposition)
+          : isConcession
+            ? "CONCESSION"
+            : effectiveSeverity === "CRITICAL"
+              ? "REJECT"
+              : "REWORK";
+
         if (!itemDefects[d.item_id]) itemDefects[d.item_id] = [];
         itemDefects[d.item_id].push({
           itemDefectId: d.item_defect_id,
@@ -165,8 +256,13 @@ export function createSqlInspectionStore(): InspectionStore {
           code: d.code,
           nameTh: d.name_th,
           part: d.part,
-          severity: d.severity as Severity,
-          disposition: d.disposition as Disposition,
+          severity: effectiveSeverity,
+          severityPuma: sevPuma,
+          severityOther: sevOther,
+          isConcession,
+          requiresValue: hasExcelCols ? Boolean(d.requires_value) : false,
+          valueHint: hasExcelCols && d.value_hint ? String(d.value_hint) : null,
+          disposition: effectiveDisposition,
           requiresVideo: Boolean(d.requires_video),
           causeTag: d.cause_type_default as CauseTag | null,
         });
@@ -455,7 +551,11 @@ export function createSqlInspectionStore(): InspectionStore {
             FROM dbo.plans p
             JOIN dbo.models m ON m.id = p.model_id
             LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
-            JOIN dbo.checklist_templates t ON t.role = @role
+            JOIN dbo.checklist_templates t
+              ON (
+                t.role IN (@role, 'BOTH')
+                OR t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END)
+              )
             JOIN dbo.template_versions v ON v.template_id = t.id
            WHERE p.id = @planId
              AND (
@@ -623,6 +723,12 @@ export function createSqlInspectionStore(): InspectionStore {
              WHERE id = @id
           `);
 
+        // Check if measured_value column exists on dbo.item_defect_results (migration 031)
+        const mvColCheck = await new sql.Request(transaction).query(`
+          SELECT COL_LENGTH(N'dbo.item_defect_results', N'measured_value') AS has_mv
+        `);
+        const hasMeasuredValueCol = mvColCheck.recordset[0]?.has_mv != null;
+
         // 3. Insert item_results & item_defect_results & media
         for (const [itemIdStr, answer] of Object.entries(input.answers)) {
           const itemId = Number(itemIdStr);
@@ -682,8 +788,9 @@ export function createSqlInspectionStore(): InspectionStore {
               const validCauses = ["SUPPLIER", "TRANSPORT", "INTERNAL", "UNKNOWN"];
               const causeTag = (d.causeTag && validCauses.includes(d.causeTag)) ? d.causeTag : null;
               const locationNote = d.locationNote?.trim() ? d.locationNote.trim().slice(0, 200) : null;
+              const measuredValue = d.measuredValue?.trim() ? d.measuredValue.trim().slice(0, 100) : null;
 
-              const idrInsert = await new sql.Request(transaction)
+              const idrReq = new sql.Request(transaction)
                 .input("itemResultId", sql.UniqueIdentifier, itemResultId)
                 .input("itemDefectId", sql.Int, itemDefectId)
                 .input("defectId", sql.Int, defectId)
@@ -691,18 +798,33 @@ export function createSqlInspectionStore(): InspectionStore {
                 .input("severity", sql.VarChar(8), severity)
                 .input("causeTag", sql.VarChar(16), causeTag)
                 .input("locationNote", sql.NVarChar(200), locationNote)
-                .input("inspectorId", sql.BigInt, Number(input.inspectorId))
-                .query<{ id: string }>(`
-                  INSERT INTO dbo.item_defect_results (
-                    item_result_id, item_defect_id, defect_id, disposition_applied, severity,
-                    cause_tag, location_note, created_by, updated_by
-                  )
-                  OUTPUT INSERTED.id
-                  VALUES (
-                    @itemResultId, @itemDefectId, @defectId, @disposition, @severity,
-                    @causeTag, @locationNote, @inspectorId, @inspectorId
-                  )
-                `);
+                .input("inspectorId", sql.BigInt, Number(input.inspectorId));
+
+              const idrInsert = hasMeasuredValueCol
+                ? await idrReq
+                    .input("measuredValue", sql.NVarChar(100), measuredValue)
+                    .query<{ id: string }>(`
+                      INSERT INTO dbo.item_defect_results (
+                        item_result_id, item_defect_id, defect_id, disposition_applied, severity,
+                        cause_tag, location_note, measured_value, created_by, updated_by
+                      )
+                      OUTPUT INSERTED.id
+                      VALUES (
+                        @itemResultId, @itemDefectId, @defectId, @disposition, @severity,
+                        @causeTag, @locationNote, @measuredValue, @inspectorId, @inspectorId
+                      )
+                    `)
+                : await idrReq.query<{ id: string }>(`
+                    INSERT INTO dbo.item_defect_results (
+                      item_result_id, item_defect_id, defect_id, disposition_applied, severity,
+                      cause_tag, location_note, created_by, updated_by
+                    )
+                    OUTPUT INSERTED.id
+                    VALUES (
+                      @itemResultId, @itemDefectId, @defectId, @disposition, @severity,
+                      @causeTag, @locationNote, @inspectorId, @inspectorId
+                    )
+                  `);
 
               const itemDefectResultId = idrInsert.recordset[0]?.id;
 
@@ -794,6 +916,8 @@ export function createSqlInspectionStore(): InspectionStore {
               `);
           }
         }
+
+        await insertUnitPhotos(transaction, input.inspectionId, input.unitPhotos, input.inspectorId);
 
         // 4. Update work_orders.qty_done (for QC) or QA work_order + plan status (for QA)
         let woRow: { qty_done: number; qty_need: number };
@@ -1406,6 +1530,10 @@ export function createSqlInspectionStore(): InspectionStore {
         }
 
         // Auto-complete work order if rework resolved and all units inspected with no pending rework
+        if (allPassed) {
+          await insertUnitPhotos(transaction, String(childId), input.unitPhotos, inspectorId);
+        }
+
         await new sql.Request(transaction)
           .input("workOrderId", sql.UniqueIdentifier, parent.work_order_id)
           .query(`

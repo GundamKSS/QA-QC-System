@@ -281,4 +281,50 @@ describe("DefectSelector - Symptom-first ➔ Part-second UX Architecture", () =>
 
     expect(missingEvidenceForItem(item, answerWithPhoto)).toHaveLength(0);
   });
+
+  it("missingEvidenceForItem enforces measuredValue when a selected defect requires a value", () => {
+    const item: InspectionItem = {
+      id: 12,
+      seq: 12,
+      topicCode: "CHK-12",
+      title: "ระบบไฟฟ้าและวงจรควบคุม",
+      inputType: "PASS_FAIL",
+      isRequired: true,
+      videoRule: "NONE",
+    };
+
+    const defectRequiringValue: SelectedDefect = {
+      defectId: 121,
+      code: "DEF00121",
+      nameTh: "กระแสสูงเกินเกณฑ์ที่ยอมรับได้",
+      part: "มอเตอร์",
+      severity: "CRITICAL",
+      disposition: "REJECT",
+      requiresValue: true,
+      valueHint: "กระแสเกินเนมเพลท 10%",
+      photos: [
+        {
+          id: "p1",
+          uri: "amp-photo.jpg",
+          timestamp: "2026-11-20T12:00:00Z",
+          defectId: 121,
+          part: "มอเตอร์",
+        },
+      ],
+    };
+
+    const missingBefore = missingEvidenceForItem(item, {
+      status: "FAIL",
+      defects: [defectRequiringValue],
+      photos: defectRequiringValue.photos,
+    });
+    expect(missingBefore.some((m) => m.includes("กรอกค่าที่วัดได้"))).toBe(true);
+
+    const missingAfter = missingEvidenceForItem(item, {
+      status: "FAIL",
+      defects: [{ ...defectRequiringValue, measuredValue: "14.2 A" }],
+      photos: defectRequiringValue.photos,
+    });
+    expect(missingAfter).toHaveLength(0);
+  });
 });

@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { UsersManagementTabs } from "@/components/admin/UsersManagementTabs";
@@ -11,7 +12,7 @@ export const metadata = { title: "ผู้ใช้และสิทธิ์"
 
 export default function UsersPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลดรายชื่อผู้ใช้…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลดรายชื่อผู้ใช้…" />}>
       <Users />
     </Suspense>
   );

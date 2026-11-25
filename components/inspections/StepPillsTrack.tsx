@@ -16,6 +16,8 @@ type Props = {
   maxUnlockedIndex?: number;
   onSelectStep: (targetIndex: number) => void;
   onBlockedJump?: (reason: string) => void;
+  compact?: boolean;
+  expanded?: boolean;
 };
 
 /**
@@ -33,6 +35,8 @@ export function StepPillsTrack({
   maxUnlockedIndex,
   onSelectStep,
   onBlockedJump,
+  compact = false,
+  expanded = true,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const pillRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -45,17 +49,24 @@ export function StepPillsTrack({
   // Auto-scroll track to keep the current active step centered
   useEffect(() => {
     const activePill = pillRefs.current[currentIndex];
-    if (activePill && containerRef.current) {
+    if (expanded && activePill && containerRef.current) {
       const track = containerRef.current;
-      const pillBounds = activePill.getBoundingClientRect();
-      const trackBounds = track.getBoundingClientRect();
-      // Scroll only the track so centering a pill never moves the inspection page.
-      track.scrollTo({
-        left: track.scrollLeft + pillBounds.left - trackBounds.left - track.clientWidth / 2 + pillBounds.width / 2,
-        behavior: reducedMotion ? "auto" : "smooth",
-      });
+      function center(behavior: ScrollBehavior) {
+        const pillBounds = activePill!.getBoundingClientRect();
+        const trackBounds = track.getBoundingClientRect();
+        // Scroll only the track so centering a pill never moves the inspection page.
+        track.scrollTo({
+          left: track.scrollLeft + pillBounds.left - trackBounds.left - track.clientWidth / 2 + pillBounds.width / 2,
+          behavior,
+        });
+      }
+      center(reducedMotion ? "auto" : "smooth");
+      // Keep the active step centered while the island grows to its full width.
+      const observer = new ResizeObserver(() => center("auto"));
+      observer.observe(track);
+      return () => observer.disconnect();
     }
-  }, [currentIndex, reducedMotion]);
+  }, [currentIndex, reducedMotion, expanded]);
 
   useEffect(() => () => {
     if (shakeTimer.current) clearTimeout(shakeTimer.current);
@@ -78,12 +89,12 @@ export function StepPillsTrack({
 
   return (
     <nav aria-label="เลือกหัวข้อการตรวจ" className="w-full space-y-1 py-0.5">
-      <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-ti-300">
+      {!compact && <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-ti-300">
         <span aria-live="polite" className="font-semibold text-ti-100">
           ขั้นตอนที่ {currentIndex + 1} / {items.length}
         </span>
         <span className="text-ti-400">แตะข้อที่ทำแล้วเพื่อดู/แก้ไข</span>
-      </div>
+      </div>}
       {/* Horizontal Scrollable Pills Track */}
       <div
         ref={containerRef}

@@ -239,12 +239,215 @@
 .app-theme-sand .master-table thead { background-color: #eae8da; }
 .app-theme-sand .master-edit, .app-theme-sand .master-toggle { background-color: #fffdf6; }
 
+/* Keep inspection controls legible without losing the content behind the glass. */
+.app-theme-sand .inspection-defect-card[data-result="PASS"] {
+  background-color: color-mix(in srgb, var(--color-pass) 14%, var(--color-carbon-800));
+  border-color: color-mix(in srgb, var(--color-pass) 45%, var(--color-carbon-700));
+}
+.inspection-defect-card, #inspection-step-panel { scroll-margin-top: 5rem; }
+.app-theme-sand .inspection-defect-card[data-result="NG"] {
+  background-color: color-mix(in srgb, var(--color-fail) 12%, var(--color-carbon-800));
+  border-color: color-mix(in srgb, var(--color-fail) 55%, var(--color-carbon-700));
+}
+.app-theme-sand .inspection-defect-card[data-result="NA"] {
+  background-color: color-mix(in srgb, var(--color-amber-500) 17%, var(--color-carbon-800));
+  border-color: color-mix(in srgb, var(--color-amber-500) 55%, var(--color-carbon-700));
+}
+.app-theme-sand .inspection-glass-surface {
+  background-color: var(--color-carbon-800);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .7), 0 8px 24px -16px rgb(38 60 46 / .22);
+}
+@supports ((backdrop-filter: blur(20px)) or (-webkit-backdrop-filter: blur(20px))) {
+  .app-theme-sand .inspection-glass-surface {
+    background-color: color-mix(in srgb, var(--color-carbon-800) 76%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(1.35);
+    backdrop-filter: blur(20px) saturate(1.35);
+  }
+  .app-theme-sand .inspection-step-island[data-expanded="false"] {
+    background-color: color-mix(in srgb, var(--color-carbon-800) 44%, transparent);
+    -webkit-backdrop-filter: blur(56px) saturate(1.35);
+    backdrop-filter: blur(56px) saturate(1.35);
+  }
+}
+.app-theme-sand .inspection-topic-dock {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .8), 0 12px 36px -14px rgb(38 60 46 / .28);
+}
+.app-theme-sand .inspection-topic-next:disabled {
+  background-color: var(--color-carbon-750);
+  color: var(--color-ti-300);
+  box-shadow: none;
+}
+.inspection-scroll-dock {
+  pointer-events: none;
+  visibility: visible;
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 420ms cubic-bezier(.22,1,.36,1), opacity 200ms ease, visibility 0s;
+}
+.inspection-scroll-dock-hidden {
+  transform: translateY(calc(100% + 2rem + env(safe-area-inset-bottom)));
+  opacity: 0;
+  visibility: hidden;
+  transition: transform 420ms cubic-bezier(.65,0,.35,1), opacity 180ms ease 160ms, visibility 0s 420ms;
+}
+.inspection-scroll-dock-hidden * { pointer-events: none; }
+.inspection-scroll-dock .inspection-topic-dock {
+  transform-origin: bottom center;
+  transform: scale(1, 1);
+  transition: transform 420ms cubic-bezier(.22,1,.36,1), border-radius 420ms ease;
+}
+.inspection-scroll-dock-hidden .inspection-topic-dock {
+  transform: scale(.76, .2);
+  border-radius: 80px;
+}
+.inspection-scroll-dock .inspection-topic-dock > * {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 220ms ease 100ms, transform 320ms cubic-bezier(.22,1,.36,1) 80ms;
+}
+.inspection-scroll-dock-hidden .inspection-topic-dock > * {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 120ms ease, transform 180ms ease;
+}
+.inspection-step-anchor {
+  top: max(.5rem, env(safe-area-inset-top));
+  /* Reserve only the compact control's height; expansion overlays the checklist. */
+  height: 46px;
+  flex: none;
+  pointer-events: none;
+  overflow-anchor: none;
+}
+.inspection-step-island {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  width: min(100%, 10rem);
+  max-width: 100%;
+  border-radius: 24px;
+  transition: width 380ms cubic-bezier(.22,1,.36,1), border-radius 380ms ease, background-color 380ms ease, -webkit-backdrop-filter 380ms ease, backdrop-filter 380ms ease;
+}
+.inspection-step-island[data-expanded="true"] { width: 100%; border-radius: 20px; }
+.inspection-step-island[data-attention="true"][data-expanded="false"] { width: min(100%, 19rem); }
+.inspection-step-toggle { border-radius: inherit; }
+.inspection-step-chevron { transition: transform 240ms ease; }
+.inspection-step-island[data-expanded="true"] .inspection-step-chevron { transform: rotate(180deg); }
+.inspection-step-expansion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: grid-template-rows 380ms cubic-bezier(.22,1,.36,1), transform 380ms cubic-bezier(.22,1,.36,1), opacity 200ms ease, visibility 380ms;
+}
+.inspection-step-island[data-expanded="true"] .inspection-step-expansion {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .inspection-scroll-dock,
+  .inspection-scroll-dock .inspection-topic-dock,
+  .inspection-scroll-dock .inspection-topic-dock > *,
+  .inspection-step-island,
+  .inspection-step-chevron,
+  .inspection-step-expansion,
+  .app-island-anchor,
+  .app-dynamic-island,
+  .app-island-chevron,
+  .app-island-expansion { transition: none; }
+}
+
+/* App-wide Dynamic Island: stays parked at y = 0, springs in on scroll and morphs per page. */
+.app-island-anchor {
+  top: max(.5rem, env(safe-area-inset-top));
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-16px) scale(.92);
+  transition: transform 340ms cubic-bezier(.22,1,.36,1), opacity 200ms ease;
+}
+.app-island-anchor[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.app-dynamic-island {
+  pointer-events: auto;
+  width: min(100%, 19rem);
+  max-width: 100%;
+  /* 22px outer radius - 4px (p-1) padding = 18px inner radius (exact match for h-9 rounded-full pills). */
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .75), 0 14px 36px -16px rgb(35 60 48 / .34);
+  transition: width 380ms cubic-bezier(.22,1,.36,1), border-radius 380ms ease, box-shadow 260ms ease, background-color 260ms ease;
+}
+@supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
+  .app-theme-sand .app-dynamic-island {
+    background-color: rgb(255 255 255 / .22);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / .34), rgb(255 255 255 / .12));
+    border-color: rgb(255 255 255 / .55);
+    -webkit-backdrop-filter: blur(14px) saturate(1.85) brightness(1.04);
+    backdrop-filter: blur(14px) saturate(1.85) brightness(1.04);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / .85),
+      inset 0 -1px 0 rgb(38 60 46 / .08),
+      0 12px 32px -12px rgb(35 60 48 / .24),
+      0 2px 6px -2px rgb(35 60 48 / .1);
+  }
+  .app-theme-sand .app-dynamic-island[data-expanded="true"] {
+    background-color: rgb(255 255 255 / .34);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / .42), rgb(255 255 255 / .22));
+  }
+  .app-theme-sand .app-island-expansion :where(input, select, .master-input, .master-select) {
+    background-color: rgb(255 255 255 / .58);
+    border-color: rgb(255 255 255 / .65);
+  }
+}
+.app-dynamic-island[data-rich="true"] {
+  width: min(100%, 27rem);
+}
+.app-dynamic-island[data-filtered="true"][data-expanded="false"] {
+  width: min(100%, 31rem);
+}
+.app-dynamic-island[data-expanded="true"] {
+  width: min(100%, 42rem);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .8), 0 22px 48px -18px rgb(35 60 48 / .42);
+}
+.app-theme-sand .app-dynamic-island .app-island-primary {
+  border-radius: 9999px;
+}
+.app-theme-sand .app-island-expansion :where(input, select, .master-input, .master-select) {
+  border-radius: 9999px;
+}
+.app-island-chevron {
+  transition: transform 240ms cubic-bezier(.22,1,.36,1);
+}
+.app-dynamic-island[data-expanded="true"] .app-island-chevron {
+  transform: rotate(180deg);
+}
+.app-island-expansion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: grid-template-rows 360ms cubic-bezier(.22,1,.36,1), transform 360ms cubic-bezier(.22,1,.36,1), opacity 180ms ease, visibility 360ms;
+}
+.app-dynamic-island[data-expanded="true"] .app-island-expansion {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
 /* One clipped glass surface grows out of the rail; labels have no separate panel. */
 .app-theme-sand .app-rail {
   --rail-surface-width: 68px;
   position: fixed;
   z-index: 40;
-  inset: 84px auto 12px 12px;
+  inset: 12px auto 12px 12px;
   width: 68px;
   flex-direction: column;
   align-items: center;
@@ -584,10 +787,21 @@
   .app-theme-sand .home-welcome-copy, .app-theme-sand .home-welcome-actions { max-width: 100%; }
   .app-theme-sand .workspace-drawing { opacity: .12; right: 0; }
 }
-@media (min-width: 768px) and (max-height: 600px) {
-  .app-theme-sand .app-rail { inset: 80px auto 8px 12px; padding-block: 8px; gap: 4px; }
+@media (min-width: 640px) and (max-height: 600px) {
+  .app-theme-sand .app-rail { inset: 8px auto 8px 12px; padding-block: 8px; gap: 4px; }
   .app-theme-sand .app-rail-brand { height: 36px; }
-  .app-theme-sand .app-rail-sections { gap: 4px; padding-top: 4px; }
+  .app-theme-sand .app-rail-sections {
+    gap: 4px;
+    padding-top: 4px;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    /* Follow the glass width while keeping the icons anchored during expansion. */
+    width: calc(var(--rail-surface-width) - 20px);
+    align-self: flex-start;
+    margin-left: 10px;
+  }
   .app-theme-sand .app-rail-sections nav + nav { padding-top: 4px; }
   .app-theme-sand .app-rail-sections ul { gap: 0; }
   .app-theme-sand .app-rail-sections li:has([aria-disabled="true"]) { display: none; }

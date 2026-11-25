@@ -5,6 +5,7 @@ import { apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { canInspectSide } from "@/lib/auth/roles";
 import { actorIdOf, NO_ACCOUNT, revalidateInspections } from "@/lib/inspections/api";
+import { normalizeUnitPhotos } from "@/lib/inspections/rules";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 import { submitUnitInspection } from "@/lib/inspections/service";
 import type { InspectionRole, ItemAnswer, UnitAction } from "@/lib/inspections/types";
@@ -50,6 +51,14 @@ export async function POST(
         payload.answers = {};
       }
     }
+    const rawUnitPhotos = fields.get("unitPhotos");
+    if (rawUnitPhotos) {
+      try {
+        payload.unitPhotos = JSON.parse(rawUnitPhotos);
+      } catch {
+        payload.unitPhotos = [];
+      }
+    }
   }
 
   const planId = Number(payload.planId);
@@ -69,6 +78,7 @@ export async function POST(
     ? payload.answers
     : {}) as Record<number, ItemAnswer>;
   const decision = (payload.decision as UnitAction) || null;
+  const unitPhotos = normalizeUnitPhotos(payload.unitPhotos);
 
   try {
     const actorId = await actorIdOf(actor);
@@ -84,6 +94,7 @@ export async function POST(
         role,
         answers,
         decision,
+        unitPhotos,
       },
       {
         actorId,
@@ -93,6 +104,9 @@ export async function POST(
 
     if (outcome.kind === "incomplete") {
       return apiError(422, outcome.message, { missingItemIds: outcome.missingItemIds });
+    }
+    if (outcome.kind === "missing_unit_photos") {
+      return apiError(422, outcome.message, { missingSlots: outcome.missingSlots });
     }
     if (outcome.kind === "decision_required") {
       return apiError(422, outcome.message);
@@ -120,6 +134,7 @@ export async function POST(
           action: outcome.inspection.action,
           qtyDone: outcome.qtyDone,
           qtyNeed: outcome.qtyNeed,
+          unitPhotoCount: unitPhotos.length,
         },
       },
       auditContext(request.headers),

@@ -7,7 +7,15 @@ import {
   submitUnitInspection,
 } from "@/lib/inspections/service";
 import { createMemoryInspectionStore } from "@/lib/inspections/store";
-import type { InspectionItem } from "@/lib/inspections/types";
+import type { InspectionItem, UnitWalkaroundPhoto } from "@/lib/inspections/types";
+
+const fullUnitPhotos: UnitWalkaroundPhoto[] = [
+  { slot: "FRONT", label: "ด้านหน้า", uri: "data:image/jpeg;base64,f1", timestamp: "2026-11-24T08:00:00.000Z" },
+  { slot: "BACK", label: "ด้านหลัง", uri: "data:image/jpeg;base64,b1", timestamp: "2026-11-24T08:01:00.000Z" },
+  { slot: "LEFT", label: "ด้านซ้าย", uri: "data:image/jpeg;base64,l1", timestamp: "2026-11-24T08:02:00.000Z" },
+  { slot: "RIGHT", label: "ด้านขวา", uri: "data:image/jpeg;base64,r1", timestamp: "2026-11-24T08:03:00.000Z" },
+  { slot: "EXTRA_1", label: "เนมเพลท", uri: "data:image/jpeg;base64,e1", timestamp: "2026-11-24T08:04:00.000Z" },
+];
 
 describe("inspections service", () => {
   const sampleItems: InspectionItem[] = [
@@ -282,5 +290,164 @@ describe("inspections service", () => {
       expect(submitValidRework.evaluation.result).toBe("NOT_PASSED");
       expect(submitValidRework.qtyDone).toBe(1);
     }
+  });
+
+  it("enforces 4-side walkaround photos for QC PASS/CONCESSION and skips requirement for QA", async () => {
+    const store = createMemoryInspectionStore();
+    store.seedTemplate(101, "QC", sampleItems);
+    store.seedTemplate(101, "QA", sampleItems);
+    store.seedWorkOrder({
+      id: "WO-PHOTO-QC",
+      planId: 101,
+      woNo: "WO-2611-0101",
+      qtyNeed: 5,
+      qtyDone: 0,
+    });
+    store.seedWorkOrder({
+      id: "WO-PHOTO-QA",
+      planId: 101,
+      woNo: "WO-2611-0102",
+      qtyNeed: 5,
+      qtyDone: 0,
+    });
+
+    const ctx = { actorId: "USER-A", actorName: "Inspector A" };
+    const claimQcPass = await claimUnitInspection(
+      store,
+      { planId: 101, workOrderId: "WO-PHOTO-QC", serialPump: "SN-PASS-01", role: "QC" },
+      ctx,
+    );
+    const qcPassId = (claimQcPass as { inspection: { id: string } }).inspection.id;
+
+    // 1. QC PASS without photos -> missing_unit_photos
+    const missingPass = await submitUnitInspection(
+      store,
+      {
+        inspectionId: qcPassId,
+        workOrderId: "WO-PHOTO-QC",
+        planId: 101,
+        role: "QC",
+        answers: {
+          1: { status: "NORMAL" },
+          2: { status: "NORMAL" },
+        },
+        unitPhotos: [fullUnitPhotos[0]],
+      },
+      ctx,
+    );
+    expect(missingPass.kind).toBe("missing_unit_photos");
+    if (missingPass.kind === "missing_unit_photos") {
+      expect(missingPass.missingSlots).toEqual(["BACK", "LEFT", "RIGHT"]);
+    }
+
+    // 2. QC PASS with all 4 required + 1 extra -> saved
+    const savedPass = await submitUnitInspection(
+      store,
+      {
+        inspectionId: qcPassId,
+        workOrderId: "WO-PHOTO-QC",
+        planId: 101,
+        role: "QC",
+        answers: {
+          1: { status: "NORMAL" },
+          2: { status: "NORMAL" },
+        },
+        unitPhotos: fullUnitPhotos,
+      },
+      ctx,
+    );
+    expect(savedPass.kind).toBe("saved");
+    if (savedPass.kind === "saved") {
+      expect(savedPass.inspection.unitPhotos).toHaveLength(5);
+    }
+
+    // 3. QC CONCESSION requires 4 photos too
+    const claimConcession = await claimUnitInspection(
+      store,
+      { planId: 101, workOrderId: "WO-PHOTO-QC", serialPump: "SN-CONC-01", role: "QC" },
+      ctx,
+    );
+    const concId = (claimConcession as { inspection: { id: string } }).inspection.id;
+    const missingConc = await submitUnitInspection(
+      store,
+      {
+        inspectionId: concId,
+        workOrderId: "WO-PHOTO-QC",
+        planId: 101,
+        role: "QC",
+        answers: {
+          1: { status: "NORMAL" },
+          2: {
+            status: "FAIL",
+            defects: [
+              {
+                defectId: 88,
+                code: "MINOR_SCRATCH",
+                nameTh: "สีถลอกเล็กน้อย",
+                severity: "MINOR",
+                disposition: "CONCESSION",
+              },
+            ],
+            photos: [{ uri: "p.jpg", timestamp: "2026-11-24T08:00:00Z" }],
+            video: { uri: "v.mp4", durationSeconds: 4 },
+          },
+        },
+      },
+      ctx,
+    );
+    expect(missingConc.kind).toBe("missing_unit_photos");
+
+    const savedConc = await submitUnitInspection(
+      store,
+      {
+        inspectionId: concId,
+        workOrderId: "WO-PHOTO-QC",
+        planId: 101,
+        role: "QC",
+        answers: {
+          1: { status: "NORMAL" },
+          2: {
+            status: "FAIL",
+            defects: [
+              {
+                defectId: 88,
+                code: "MINOR_SCRATCH",
+                nameTh: "สีถลอกเล็กน้อย",
+                severity: "MINOR",
+                disposition: "CONCESSION",
+              },
+            ],
+            photos: [{ uri: "p.jpg", timestamp: "2026-11-24T08:00:00Z" }],
+            video: { uri: "v.mp4", durationSeconds: 4 },
+          },
+        },
+        unitPhotos: fullUnitPhotos.slice(0, 4),
+      },
+      ctx,
+    );
+    expect(savedConc.kind).toBe("saved");
+
+    // 4. QA PASS without unitPhotos -> saved (optional for QA)
+    const claimQa = await claimUnitInspection(
+      store,
+      { planId: 101, workOrderId: "WO-PHOTO-QA", serialPump: "SN-QA-01", role: "QA" },
+      ctx,
+    );
+    const qaId = (claimQa as { inspection: { id: string } }).inspection.id;
+    const savedQa = await submitUnitInspection(
+      store,
+      {
+        inspectionId: qaId,
+        workOrderId: "WO-PHOTO-QA",
+        planId: 101,
+        role: "QA",
+        answers: {
+          1: { status: "NORMAL" },
+          2: { status: "NORMAL" },
+        },
+      },
+      ctx,
+    );
+    expect(savedQa.kind).toBe("saved");
   });
 });

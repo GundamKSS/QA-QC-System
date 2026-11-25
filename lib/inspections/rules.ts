@@ -4,19 +4,25 @@
  */
 
 import { parsePumpQr } from "@/lib/plans/qr";
+import { estimateDataUrlBytes } from "./photo-watermark";
 import {
   ANIMATION_TYPES,
+  REQUIRED_UNIT_PHOTO_SLOTS,
+  UNIT_PHOTO_SLOTS,
   type AnimationType,
   type Disposition,
   type InspectionItem,
   type InspectionPhoto,
   type InspectionRole,
   type ItemAnswer,
+  type RequiredUnitPhotoSlot,
   type SelectedDefect,
   type Severity,
   type UnitAction,
   type UnitEvaluation,
+  type UnitPhotoSlot,
   type UnitResult,
+  type UnitWalkaroundPhoto,
 } from "./types";
 
 export const ANIMATION_TYPE_LABELS: Record<AnimationType, string> = {
@@ -423,6 +429,18 @@ export function missingEvidenceForItem(
         missing.push("ถ่ายรูปหลักฐานอย่างน้อย 1 รูป");
       }
 
+      const defectsMissingValue = defects.filter(
+        (d) => d.requiresValue && !d.measuredValue?.trim(),
+      );
+      if (defectsMissingValue.length > 0) {
+        if (defectsMissingValue.length === 1) {
+          const d = defectsMissingValue[0];
+          missing.push(`กรอกค่าที่วัดได้ (${d.nameTh}${d.valueHint ? ` — ${d.valueHint}` : ""})`);
+        } else {
+          missing.push(`กรอกค่าที่วัดได้ให้ครบ (ยังขาด ${defectsMissingValue.length} อาการ)`);
+        }
+      }
+
       const videoRequired =
         item.videoRule === "ALWAYS" ||
         item.videoRule === "ON_FAIL" ||
@@ -680,4 +698,121 @@ export function extractSerial(rawInput: string): string {
     }
   }
   return normalizeSerial(trimmed);
+}
+
+/**
+ * Roles where whole-unit 4-side walkaround photos are mandatory when the unit passes (PASS / CONCESSION).
+ * Easily configurable if QA later requires mandatory photos as well.
+ */
+export const UNIT_PHOTO_REQUIRED_ROLES: readonly InspectionRole[] = ["QC"];
+
+export const MAX_EXTRA_UNIT_PHOTOS = 3;
+
+export const UNIT_PHOTO_SLOT_LABELS: Record<UnitPhotoSlot, string> = {
+  FRONT: "ด้านหน้า",
+  BACK: "ด้านหลัง",
+  LEFT: "ด้านซ้าย",
+  RIGHT: "ด้านขวา",
+  EXTRA_1: "เพิ่มเติม 1",
+  EXTRA_2: "เพิ่มเติม 2",
+  EXTRA_3: "เพิ่มเติม 3",
+};
+
+export const UNIT_PHOTO_SLOT_HINTS: Record<RequiredUnitPhotoSlot, string> = {
+  FRONT: "เห็นหัวปั๊ม มอเตอร์ และภาพรวมด้านหน้าตัวเครื่อง",
+  BACK: "เห็นด้านหลังถังลม การ์ดสายพาน หรือจุดต่อท่อ",
+  LEFT: "เห็นด้านข้างซ้าย ตาแมวน้ำมัน วาล์วเดรนน้ำ และขาตั้ง",
+  RIGHT: "เห็นด้านข้างขวา เกจวัดแรงดัน และสวิตช์ควบคุม",
+};
+
+export const EXTRA_UNIT_PHOTO_PRESETS = [
+  "เนมเพลท / Serial ปั๊ม & มอเตอร์",
+  "เกจแรงดัน / Pressure Switch",
+  "ด้านบน / ชุดหัวปั๊ม & มู่เล่ย์",
+  "อุปกรณ์แถม / คู่มือ / ก่อนแพ็ก",
+] as const;
+
+/**
+ * Returns true when the unit walkaround photo step should be offered
+ * (PASS or CONCESSION; skipped when NOT_PASSED).
+ */
+export function shouldOfferUnitPhotos(result: UnitResult): boolean {
+  return result === "PASS" || result === "CONCESSION";
+}
+
+/**
+ * Returns true when the 4 mandatory walkaround angles must be completed before submitting.
+ */
+export function requiresUnitPhotos(
+  result: UnitResult,
+  role: InspectionRole = "QC",
+): boolean {
+  return shouldOfferUnitPhotos(result) && UNIT_PHOTO_REQUIRED_ROLES.includes(role);
+}
+
+const VALID_UNIT_SLOT_SET = new Set<string>(UNIT_PHOTO_SLOTS);
+
+/**
+ * Sanitizes and deduplicates raw unit walkaround photo input (latest photo per slot wins).
+ */
+export function normalizeUnitPhotos(raw: unknown): UnitWalkaroundPhoto[] {
+  if (!Array.isArray(raw)) return [];
+
+  const bySlot = new Map<UnitPhotoSlot, UnitWalkaroundPhoto>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Partial<UnitWalkaroundPhoto>;
+    if (typeof item.slot !== "string" || !VALID_UNIT_SLOT_SET.has(item.slot)) continue;
+    if (typeof item.uri !== "string" || !item.uri.trim()) continue;
+
+    const slot = item.slot as UnitPhotoSlot;
+    const rawLabel = typeof item.label === "string" ? item.label.trim() : "";
+    const label = (rawLabel || UNIT_PHOTO_SLOT_LABELS[slot]).slice(0, 200);
+    const timestamp =
+      typeof item.timestamp === "string" && !Number.isNaN(Date.parse(item.timestamp))
+        ? item.timestamp
+        : new Date().toISOString();
+    const bytes =
+      typeof item.bytes === "number" && Number.isFinite(item.bytes) && item.bytes >= 0
+        ? Math.round(item.bytes)
+        : estimateDataUrlBytes(item.uri);
+
+    bySlot.set(slot, {
+      id: typeof item.id === "string" && item.id.trim() ? item.id.trim() : undefined,
+      slot,
+      label,
+      uri: item.uri,
+      timestamp,
+      bytes,
+    });
+  }
+
+  return UNIT_PHOTO_SLOTS.flatMap((slot) => {
+    const found = bySlot.get(slot);
+    return found ? [found] : [];
+  });
+}
+
+/**
+ * Returns missing required 4-side walkaround photo slots for the given result and role.
+ */
+export function missingUnitPhotoSlots(
+  result: UnitResult,
+  photos: readonly UnitWalkaroundPhoto[] | undefined,
+  role: InspectionRole = "QC",
+): RequiredUnitPhotoSlot[] {
+  if (!requiresUnitPhotos(result, role)) return [];
+  const present = new Set((photos ?? []).filter((p) => Boolean(p.uri?.trim())).map((p) => p.slot));
+  return REQUIRED_UNIT_PHOTO_SLOTS.filter((slot) => !present.has(slot));
+}
+
+/**
+ * Builds a concise Thai validation blocker message for missing required unit walkaround photos.
+ */
+export function formatMissingUnitPhotosMessage(
+  missingSlots: readonly RequiredUnitPhotoSlot[],
+): string | null {
+  if (missingSlots.length === 0) return null;
+  const labels = missingSlots.map((slot) => UNIT_PHOTO_SLOT_LABELS[slot]).join(", ");
+  return `กรุณาถ่ายรูปรอบตัวเครื่องให้ครบ 4 ด้าน (ยังขาด: ${labels})`;
 }

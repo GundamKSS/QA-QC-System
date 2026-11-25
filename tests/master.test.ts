@@ -3,11 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { defaultValues, displayValue, parseMasterForm } from "@/lib/master/form";
 import { MASTERS, masterBySlug, type MasterDef } from "@/lib/master/registry";
-import { buildCount, buildInsert, buildList, buildSetActive, buildUpdate } from "@/lib/master/sql";
+import { buildCount, buildInsert, buildList, buildOptions, buildSetActive, buildUpdate, deriveDefectSeverity } from "@/lib/master/sql";
 
 const brands = masterBySlug("brands")!;
 const models = masterBySlug("models")!;
 const defects = masterBySlug("defects")!;
+const templates = masterBySlug("checklist-templates")!;
 const form = (def: MasterDef, entries: Record<string, string>) => parseMasterForm(def, (key) => entries[key] ?? null);
 
 describe("registry ↔ migrations", () => {
@@ -51,7 +52,16 @@ describe("registry ↔ migrations", () => {
       if (field.generated) expect(sql, `${def.table}.${field.key} DEFAULT`).toMatch(new RegExp(`ALTER TABLE dbo\\.${def.table} ADD CONSTRAINT \\w+\\s+DEFAULT[\\s\\S]*?FOR ${field.key};`, "i"));
       if (field.kind === "text") expect(column, `${def.table}.${field.key} length`).toMatch(new RegExp(`VARCHAR\\(${field.max}\\)`, "i"));
       if (field.kind === "enum") {
-        const check = new RegExp(`${field.key}\\s+IN\\s*\\(([^)]*)\\)`, "i").exec(created.replace(/\n/g, " ")) ?? new RegExp(`CHECK \\([^)]*${field.key}\\s+IN\\s*\\(([^)]*)\\)`, "i").exec(sql);
+        // Prefer the latest ALTER TABLE CHECK constraint for this table+column when widened by a later migration (e.g. 031).
+        const alterChecks = [
+          ...sql.matchAll(
+            new RegExp(`ALTER TABLE dbo\\.${def.table}\\s+ADD\\s+CONSTRAINT\\s+\\w+\\s+CHECK\\s*\\([^;]*?${field.key}\\s+IN\\s*\\(([^)]*)\\)`, "gi"),
+          ),
+        ];
+        const check =
+          alterChecks.at(-1) ??
+          new RegExp(`${field.key}\\s+IN\\s*\\(([^)]*)\\)`, "i").exec(created.replace(/\n/g, " ")) ??
+          new RegExp(`CHECK \\([^)]*${field.key}\\s+IN\\s*\\(([^)]*)\\)`, "i").exec(sql);
         const allowed = [...(check?.[1] ?? "").matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
         expect(field.options.map((o) => o.value).sort(), `${def.table}.${field.key} options vs CHECK`).toEqual(allowed);
       }
@@ -98,15 +108,68 @@ describe("parseMasterForm", () => {
   });
 
   it("validates numbers and references", () => {
-    const base = { code: "D1", name_th: "รั่ว", severity: "MAJOR", cause_type_default: "UNKNOWN" };
+    const base = { code: "D1", name_th: "รั่ว", severity_puma: "MAJOR", severity_other: "MAJOR", cause_type_default: "UNKNOWN" };
     expect(form(defects, { ...base, complexity: "5" })).toMatchObject({ ok: false, errors: { complexity: expect.stringContaining("1") } });
     expect(form(defects, { ...base, complexity: "2.5" })).toMatchObject({ ok: false, errors: { complexity: expect.any(String) } });
-    expect(form(defects, { ...base, complexity: "3" })).toMatchObject({ ok: true, values: { complexity: 3, requires_video: false, is_claimable: false } });
+    expect(form(defects, { ...base, complexity: "3" })).toMatchObject({
+      ok: true,
+      values: {
+        complexity: 3,
+        severity_puma: "MAJOR",
+        severity_other: "MAJOR",
+        is_concession: false,
+        requires_value: false,
+        value_hint: null,
+        requires_video: false,
+        is_claimable: false,
+      },
+    });
     expect(form(models, { code: "M", brand_id: "abc", origin: "IMPORTED" })).toMatchObject({ ok: false, errors: { brand_id: expect.any(String) } });
   });
 
+  it("supports BOTH role on checklist-templates and PUMA/Other NA severities on defects", () => {
+    expect(form(templates, { code: "TPL-SHARED-01", name: "เทมเพลตร่วม QC/QA", role: "BOTH" })).toEqual({
+      ok: true,
+      values: { code: "TPL-SHARED-01", name: "เทมเพลตร่วม QC/QA", role: "BOTH", scope: null },
+    });
+    expect(form(templates, { code: "TPL-BAD", name: "ผิด", role: "" })).toMatchObject({
+      ok: false,
+      errors: { role: expect.any(String) },
+    });
+    expect(
+      form(defects, {
+        name_th: "ไม่ติดสติ๊กเกอร์เกรด A สีทอง",
+        severity_puma: "CRITICAL",
+        severity_other: "NA",
+        is_concession: "on",
+        requires_value: "on",
+        value_hint: "ใส่ค่ากระแสเกิน 10%",
+        complexity: "2",
+        cause_type_default: "SUPPLIER",
+      }),
+    ).toMatchObject({
+      ok: true,
+      values: {
+        severity_puma: "CRITICAL",
+        severity_other: "NA",
+        is_concession: true,
+        requires_value: true,
+        value_hint: "ใส่ค่ากระแสเกิน 10%",
+      },
+    });
+  });
+
   it("gives the new-row form sensible defaults", () => {
-    expect(defaultValues(defects)).toMatchObject({ severity: "MINOR", complexity: 1, is_claimable: true, requires_video: false, cause_type_default: "UNKNOWN" });
+    expect(defaultValues(defects)).toMatchObject({
+      severity_puma: "MINOR",
+      severity_other: "MINOR",
+      is_concession: false,
+      requires_value: false,
+      complexity: 1,
+      is_claimable: true,
+      requires_video: false,
+      cause_type_default: "UNKNOWN",
+    });
   });
 
   it("formats values for display", () => {
@@ -154,11 +217,25 @@ describe("SQL builders", () => {
   });
 
   it("leaves database-generated codes (DEF00001) out of the form and the SQL", () => {
-    const parsed = form(defects, { code: "HACK", name_th: "รั่ว", severity: "MAJOR", complexity: "1", cause_type_default: "UNKNOWN" });
+    const parsed = form(defects, { code: "HACK", name_th: "รั่ว", severity_puma: "MAJOR", severity_other: "MAJOR", complexity: "1", cause_type_default: "UNKNOWN" });
     expect(parsed.ok && "code" in parsed.values).toBe(false);
     const values = parsed.ok ? parsed.values : {};
     expect(buildInsert(defects, values, null).text).not.toMatch(/\bcode\b/);
     expect(buildUpdate(defects, 1, values, null).text).not.toMatch(/\bcode\b/);
+  });
+
+  it("builds multi-value IN filters for shared QC/QA template dropdowns and derives defect severity", () => {
+    const q = buildOptions("checklist_templates", "name", { column: "role", values: ["QC", "BOTH"] });
+    expect(q.text).toContain("WHERE role IN (@filterVal0, @filterVal1)");
+    expect(q.params).toEqual([
+      { name: "filterVal0", kind: "nvarchar", value: "QC" },
+      { name: "filterVal1", kind: "nvarchar", value: "BOTH" },
+    ]);
+
+    expect(deriveDefectSeverity("CRITICAL", "NA")).toBe("CRITICAL");
+    expect(deriveDefectSeverity("NA", "MAJOR")).toBe("MAJOR");
+    expect(deriveDefectSeverity("MINOR", "MAJOR")).toBe("MAJOR");
+    expect(deriveDefectSeverity("NA", "NA")).toBe("MINOR");
   });
 
   it("disables instead of deleting", () => {

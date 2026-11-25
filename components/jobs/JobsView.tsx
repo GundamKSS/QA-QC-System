@@ -10,8 +10,10 @@ import { dateText, QcBar } from "@/components/plans/PlanBits";
 import { readOfflineInspections } from "@/lib/inspections/offline-sync";
 import type { InspectionDraft, PendingReworkItem } from "@/lib/inspections/types";
 import type { JobAssignee, JobItem, JobsPayload, JobsViewName } from "@/lib/plans/jobs";
+import { jobPendingDays } from "@/lib/plans/job-progress";
 import { OPEN_WORK_ORDER_STATUSES, WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS, thaiToday } from "@/lib/plans/rules";
 import { useJobsData } from "./useJobsData";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 
 type Props = {
   /** QC Head or QA Head: gets the all / mine switch and can open the plan behind a work order. */
@@ -559,26 +561,33 @@ function progressPct(person: JobAssignee) {
 }
 
 /** The signed-in inspector's own share of a work order: how many machines to check, how many done, what still needs fixing. */
-function MyShare({ person, complete }: { person: JobAssignee; complete: boolean }) {
+function MyShare({ person, complete, open }: { person: JobAssignee; complete: boolean; open: boolean }) {
   const done = person.doneQty ?? 0;
   const pending = person.reworkPending ?? 0;
   return (
     <div className="space-y-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="font-semibold text-ti-50 min-w-0 break-words">
-          {person.name}{person.targetQty != null ? ` (${person.targetQty} ตัว)` : ""}
+          งานของฉัน · {person.name}
         </span>
         <span className={`font-mono font-semibold whitespace-nowrap shrink-0 ${complete ? "text-emerald-300" : "text-ember-300"}`}>
           ตรวจแล้ว {done}{person.targetQty != null ? ` / ${person.targetQty}` : ""} ตัว
         </span>
       </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div><p className="text-ti-400">ต้องตรวจ</p><p className="font-mono text-base text-ti-50">{person.targetQty ?? "—"}</p></div>
+        <div><p className="text-ti-400">ตรวจแล้ว</p><p className="font-mono text-base text-ti-50">{done}</p></div>
+        <div><p className="text-ti-400">เหลือ</p><p className="font-mono text-base text-ember-300">{person.targetQty != null ? Math.max(0, person.targetQty - done) : "—"}</p></div>
+      </div>
+      {person.targetQty == null && <p className="text-ti-400">ยังไม่กำหนดยอดตรวจรายคน</p>}
+      {open && !complete && <p className="text-amber-300">{person.assignedAt ? `ค้าง ${jobPendingDays(person.assignedAt)} วัน · นับจากวันที่จ่ายงานให้คุณ` : "ไม่พบวันที่จ่ายงาน"}</p>}
       {person.targetQty != null && (
         <div className="h-1.5 overflow-hidden rounded-full bg-carbon-700">
           <div className={`h-full ${complete ? "bg-emerald-400" : "bg-ember-500"}`} style={{ width: `${progressPct(person)}%` }} />
         </div>
       )}
       {complete && pending === 0 && <p className="font-medium text-emerald-400">✓ ตรวจครบตามยอดของฉันแล้ว</p>}
-      {pending > 0 && <p className="font-semibold text-fail">⚠ มี {pending} ตัวไม่ผ่าน ต้องแก้ไขจนผ่าน (ดูในหัวข้อ Rework)</p>}
+      {pending > 0 && <p className="font-semibold text-fail">ไม่ผ่าน {pending} ตัว — รอ Rework</p>}
     </div>
   );
 }
@@ -660,14 +669,15 @@ function Card({
   const isStarted = (myAssignee ? myDoneCount : job.qtyDone) > 0;
   const nextUnitNumber = (myAssignee ? myDoneCount : job.qtyDone) + 1;
   const myTargetTotal = myAssignee?.targetQty ?? job.qtyNeed;
+  const pendingRework = myAssignee ? (myAssignee.reworkPending ?? 0) : job.reworkCount;
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
           <span className="font-mono font-semibold text-ti-50">{job.woNo}</span>
-          {job.reworkCount > 0 && (
+          {pendingRework > 0 && (
             <span className="rounded-full border border-fail/70 bg-fail/20 px-2.5 py-0.5 text-xs font-semibold text-ti-50 shadow-sm shrink-0">
-              Rework ค้าง {job.reworkCount} เครื่อง
+              Rework ค้าง {pendingRework} เครื่อง
             </span>
           )}
         </div>
@@ -701,17 +711,17 @@ function Card({
         {job.modelCode} · {job.docType === "PO" ? `PO ${job.docNo}` : job.docNo}
         <span className="block text-xs text-ti-400">{job.vendorName ?? "ยังไม่ระบุ Vendor"}{job.description ? ` · ${job.description}` : ""}</span>
       </p>
-      <p className="text-xs text-ti-400">เรียกเข้า {job.calledQty.toLocaleString("th-TH")} เครื่อง · {dateText(job.calledDate)} · {WORK_ORDER_TYPE_LABELS[job.type]}</p>
+      <p className="text-xs text-ti-400">{!myAssignee && `เรียกเข้า ${job.calledQty.toLocaleString("th-TH")} เครื่อง · `}{dateText(job.calledDate)} · {WORK_ORDER_TYPE_LABELS[job.type]}</p>
       {fix ? (
         <p className="rounded-control border border-ember-500/40 px-3 py-2 text-xs text-ember-400">เรียกเข้าแก้ไข — ไม่ต้องตรวจในแอป (ตรวจเพิ่มได้)</p>
-      ) : (
+      ) : !myAssignee ? (
         <div className="space-y-1">
           <p className="font-mono text-sm text-ti-200">ต้องตรวจ {job.qtyNeed} · ตรวจแล้ว {job.qtyDone}</p>
           <QcBar done={job.qtyDone} required={job.qtyNeed} />
         </div>
-      )}
+      ) : null}
       {myAssignee ? (
-        <MyShare person={myAssignee} complete={isMyComplete} />
+        <MyShare person={myAssignee} complete={isMyComplete} open={OPEN_WORK_ORDER_STATUSES.includes(job.status)} />
       ) : (
         job.assignees.length > 0 && (
           <ul className="space-y-1.5 pt-1" aria-label="ความคืบหน้าผู้ตรวจ">
@@ -870,6 +880,7 @@ function Shell({
   baseUrl?: string;
   children: ReactNode;
 }) {
+  const { collapse } = useDynamicIslandActions();
   const viewingAll = view === "all";
   const defaultTitle = all
     ? side === "QA"
@@ -885,6 +896,43 @@ function Shell({
 
   return (
     <div className="min-w-0 w-full space-y-4 sm:space-y-5 p-4 sm:p-6">
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title={title || defaultTitle}
+        expandIcon={isHead ? "filter" : undefined}
+        expandLabel="สลับมุมมองใบงาน"
+        filterSummary={isHead ? (viewingAll ? "ทั้งหมด" : "ของฉัน") : undefined}
+        expandedContent={
+          isHead ? (
+            <div className="flex items-center gap-2">
+              <Link
+                href={baseUrl}
+                onClick={() => collapse()}
+                aria-current={viewingAll ? "page" : undefined}
+                className={`flex-1 rounded-full px-3 py-2 text-center text-xs font-semibold transition-colors ${
+                  viewingAll
+                    ? "bg-ember-500 text-white"
+                    : "border border-carbon-700 bg-carbon-900/70 text-ti-200 hover:text-ti-50"
+                }`}
+              >
+                ใบงานทั้งหมด
+              </Link>
+              <Link
+                href={`${baseUrl}?view=mine`}
+                onClick={() => collapse()}
+                aria-current={viewingAll ? undefined : "page"}
+                className={`flex-1 rounded-full px-3 py-2 text-center text-xs font-semibold transition-colors ${
+                  !viewingAll
+                    ? "bg-ember-500 text-white"
+                    : "border border-carbon-700 bg-carbon-900/70 text-ti-200 hover:text-ti-50"
+                }`}
+              >
+                งานของฉัน
+              </Link>
+            </div>
+          ) : undefined
+        }
+      />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">

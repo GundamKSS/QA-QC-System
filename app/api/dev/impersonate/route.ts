@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/dal";
+import { createImpersonateHandoffToken } from "@/lib/auth/impersonate-handoff";
 import { mockUsers } from "@/lib/auth/mock-users";
 import { knownProgramRole, knownRoles, resolveEffectiveRoles } from "@/lib/auth/roles";
 import { isSameOriginRequest } from "@/lib/auth/same-origin";
@@ -7,6 +8,8 @@ import { createSession } from "@/lib/auth/session";
 import { ROLES, type ProgramRole, type Role } from "@/lib/auth/types";
 import { dbConfigured } from "@/lib/db/config";
 import { getPool } from "@/lib/db/pool";
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store, private" } as const;
 
 /**
  * Only an authenticated DEV user (or a session currently impersonating another user on behalf of DEV)
@@ -98,11 +101,15 @@ export async function GET() {
         };
       });
 
-      return NextResponse.json({
-        users,
-        currentUserId: currentUser.id,
-        currentEmployeeCode: currentUser.employeeCode,
-      });
+      return NextResponse.json(
+        {
+          users,
+          currentUserId: currentUser.id,
+          currentEmployeeCode: currentUser.employeeCode,
+          impersonatedByDev: currentUser.impersonatedByDev === true,
+        },
+        { headers: NO_STORE_HEADERS },
+      );
     } catch {
       // Fallback to mock
     }
@@ -119,11 +126,15 @@ export async function GET() {
     })),
   ];
 
-  return NextResponse.json({
-    users,
-    currentUserId: currentUser.id,
-    currentEmployeeCode: currentUser.employeeCode,
-  });
+  return NextResponse.json(
+    {
+      users,
+      currentUserId: currentUser.id,
+      currentEmployeeCode: currentUser.employeeCode,
+      impersonatedByDev: currentUser.impersonatedByDev === true,
+    },
+    { headers: NO_STORE_HEADERS },
+  );
 }
 
 export async function POST(request: Request) {
@@ -133,9 +144,14 @@ export async function POST(request: Request) {
   const auth = await requireDevImpersonator();
   if (!auth.ok) return auth.error;
 
-  const body = (await request.json().catch(() => ({}))) as { employeeCode?: string; userId?: string };
+  const body = (await request.json().catch(() => ({}))) as {
+    employeeCode?: string;
+    userId?: string;
+    mode?: "current" | "handoff";
+  };
   const targetCode = body.employeeCode?.trim();
   const targetId = body.userId?.trim();
+  const mode = body.mode === "handoff" ? "handoff" : "current";
 
   if (!targetCode && !targetId) {
     return NextResponse.json({ error: "Missing employeeCode or userId" }, { status: 422 });
@@ -216,7 +232,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "User not found" }, { status: 404 });
   }
 
-  await createSession({
+  const sessionClaims = {
     id: selectedUser.id,
     employeeCode: selectedUser.employeeCode,
     fullName: selectedUser.fullName,
@@ -226,7 +242,17 @@ export async function POST(request: Request) {
     impersonatedByDev: selectedUser.programRole !== "DEV",
     mustChangePassword: false,
     source: selectedUser.source,
-  });
+  };
 
-  return NextResponse.json({ ok: true, user: selectedUser });
+  if (mode === "handoff") {
+    const { token, expiresInSeconds } = await createImpersonateHandoffToken(sessionClaims, auth.currentUser.employeeCode);
+    return NextResponse.json(
+      { ok: true, user: selectedUser, handoffToken: token, expiresInSeconds },
+      { headers: NO_STORE_HEADERS },
+    );
+  }
+
+  await createSession(sessionClaims);
+
+  return NextResponse.json({ ok: true, user: selectedUser }, { headers: NO_STORE_HEADERS });
 }

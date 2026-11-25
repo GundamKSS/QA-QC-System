@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
@@ -6,7 +7,15 @@ import { SettingsView } from "@/components/settings/SettingsView";
 
 export const metadata = { title: "การตั้งค่า และอุปกรณ์" };
 
-export default async function SettingsPage() {
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<CompressorLoader label="กำลังโหลดการตั้งค่า…" />}>
+      <SettingsContent />
+    </Suspense>
+  );
+}
+
+async function SettingsContent() {
   const user = await requireUser("/settings");
   const isDevMode = user.programRole === "DEV" || user.impersonatedByDev === true;
   const canOpenSettings = canAccessPage(user.roles, "settings", user.programRole);
@@ -15,9 +24,5 @@ export default async function SettingsPage() {
     notFound();
   }
 
-  return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลดการตั้งค่า…</p>}>
-      <SettingsView isDevMode={isDevMode} />
-    </Suspense>
-  );
+  return <SettingsView isDevMode={isDevMode} />;
 }

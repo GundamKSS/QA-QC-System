@@ -35,7 +35,14 @@ const toItem = (row: MasterRow): MasterRowItem => ({ ...row, createdAt: row.crea
 export async function loadMasterTable(def: MasterDef, canEdit: boolean, values: MasterTableValues): Promise<MasterTableResult> {
   if (!dbConfigured()) return { kind: "no_database" };
   const db = poolDb();
-  const list = await listMaster(db, def, { q: values.q, status: values.status, page: values.page, pageSize: MASTER_PAGE_SIZE });
+  const level = def.slug === "aql-table" ? (values.level ?? "NORMAL") : values.level;
+  const list = await listMaster(db, def, {
+    q: values.q,
+    status: values.status,
+    ...(level ? { level } : {}),
+    page: values.page,
+    pageSize: MASTER_PAGE_SIZE,
+  });
   const editing = canEdit && values.editId !== null ? await getMaster(db, def, values.editId) : null;
   let options: MasterFieldOptions | null = null;
   if (canEdit && (values.creating || editing)) {

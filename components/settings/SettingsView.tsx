@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { DevPersonaSection } from "./DevPersonaSection";
 import { SharedDeviceSection } from "./SharedDeviceSection";
@@ -8,6 +8,81 @@ import { SharedDeviceSection } from "./SharedDeviceSection";
 type Props = {
   isDevMode: boolean;
 };
+
+const OFFLINE_CLAIMS_KEY = "qcheck_offline_claims";
+const offlineDraftListeners = new Set<() => void>();
+
+function notifyOfflineDraftListeners() {
+  for (const listener of offlineDraftListeners) {
+    listener();
+  }
+}
+
+function subscribeNoop() {
+  return () => {};
+}
+
+function subscribeOnline(callback: () => void) {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+
+function subscribeResize(callback: () => void) {
+  window.addEventListener("resize", callback);
+  return () => {
+    window.removeEventListener("resize", callback);
+  };
+}
+
+function subscribeOfflineDrafts(callback: () => void) {
+  offlineDraftListeners.add(callback);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === OFFLINE_CLAIMS_KEY) callback();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    offlineDraftListeners.delete(callback);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function getOnlineSnapshot() {
+  return navigator.onLine;
+}
+
+function getServerOnlineSnapshot() {
+  return true;
+}
+
+function getScreenSnapshot() {
+  return `${window.screen.width} × ${window.screen.height} (Pixel Ratio: ${window.devicePixelRatio || 1})`;
+}
+
+function getUserAgentSnapshot() {
+  return navigator.userAgent;
+}
+
+function getServerEmptySnapshot() {
+  return "";
+}
+
+function getOfflineDraftCountSnapshot() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_CLAIMS_KEY) || "[]";
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function getServerOfflineDraftCountSnapshot() {
+  return 0;
+}
 
 export function SettingsView({ isDevMode }: Props) {
   // Device & Camera testing states
@@ -21,39 +96,18 @@ export function SettingsView({ isDevMode }: Props) {
   const [scannedInput, setScannedInput] = useState("");
   const [recentScans, setRecentScans] = useState<string[]>([]);
 
-  // System & Environment info
-  const [sysInfo, setSysInfo] = useState(() => {
-    if (typeof window === "undefined") {
-      return { userAgent: "", screen: "", isOnline: true };
-    }
-    return {
-      userAgent: navigator.userAgent,
-      screen: `${window.screen.width} × ${window.screen.height} (Pixel Ratio: ${window.devicePixelRatio || 1})`,
-      isOnline: navigator.onLine,
-    };
-  });
-
-  // Offline storage count
-  const [offlineDraftCount, setOfflineDraftCount] = useState(() => {
-    if (typeof window === "undefined") return 0;
-    try {
-      const raw = localStorage.getItem("qcheck_offline_claims") || "[]";
-      const arr = JSON.parse(raw);
-      return Array.isArray(arr) ? arr.length : 0;
-    } catch {
-      return 0;
-    }
-  });
+  // System & Environment info (useSyncExternalStore prevents SSR/client hydration mismatch)
+  const isOnline = useSyncExternalStore(subscribeOnline, getOnlineSnapshot, getServerOnlineSnapshot);
+  const screenInfo = useSyncExternalStore(subscribeResize, getScreenSnapshot, getServerEmptySnapshot);
+  const userAgent = useSyncExternalStore(subscribeNoop, getUserAgentSnapshot, getServerEmptySnapshot);
+  const offlineDraftCount = useSyncExternalStore(
+    subscribeOfflineDrafts,
+    getOfflineDraftCountSnapshot,
+    getServerOfflineDraftCountSnapshot,
+  );
 
   useEffect(() => {
-    const handleOnline = () => setSysInfo((s) => ({ ...s, isOnline: true }));
-    const handleOffline = () => setSysInfo((s) => ({ ...s, isOnline: false }));
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-
     return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
       stopCamera();
     };
   }, []);
@@ -101,8 +155,8 @@ export function SettingsView({ isDevMode }: Props) {
   function clearOfflineCache() {
     if (confirm("ต้องการล้างแคชรายการตรวจสอบออฟไลน์ที่ค้างอยู่ใช่หรือไม่?")) {
       try {
-        localStorage.removeItem("qcheck_offline_claims");
-        setOfflineDraftCount(0);
+        localStorage.removeItem(OFFLINE_CLAIMS_KEY);
+        notifyOfflineDraftListeners();
       } catch (e) {
         console.error(e);
       }
@@ -115,9 +169,9 @@ export function SettingsView({ isDevMode }: Props) {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-ti-50">การตั้งค่า และอุปกรณ์</h1>
+          <h1 className="text-2xl font-bold text-ti-50">การตั้งค่าและอุปกรณ์</h1>
           <p className="text-sm text-ti-400">
-            ทดสอบอุปกรณ์ฮาร์ดแวร์ประจำเครื่อง สแกนเนอร์ กล้องถ่ายภาพ และระบบจำลองบทบาท
+            ทดสอบกล้อง สแกนเนอร์ เครื่องส่วนกลาง และสถานะออฟไลน์
           </p>
         </div>
       </div>
@@ -137,10 +191,10 @@ export function SettingsView({ isDevMode }: Props) {
             </span>
             <div>
               <h2 id="camera-heading" className="text-base font-semibold text-ti-50">
-                ทดสอบกล้องถ่ายภาพ (Camera Diagnostic)
+                ทดสอบกล้อง
               </h2>
               <p className="text-xs text-ti-400">
-                ทดสอบความคมชัดและสิทธิ์การเข้าถึงกล้องสำหรับถ่ายรูปอาการเสีย
+                ตรวจสอบภาพและสิทธิ์การเข้าถึงกล้อง
               </p>
             </div>
           </div>
@@ -168,7 +222,7 @@ export function SettingsView({ isDevMode }: Props) {
 
         {cameraError && (
           <div className="rounded-lg border border-rose-500/50 bg-rose-950/30 p-3 text-xs text-rose-300">
-            ⚠️ เกิดข้อผิดพลาด: {cameraError}
+            เกิดข้อผิดพลาด: {cameraError}
           </div>
         )}
 
@@ -202,10 +256,10 @@ export function SettingsView({ isDevMode }: Props) {
           </span>
           <div>
             <h2 id="scanner-heading" className="text-base font-semibold text-ti-50">
-              ทดสอบหัวอ่านบาร์โค้ด (Barcode / QR Scanner)
+              ทดสอบหัวอ่านบาร์โค้ด / QR
             </h2>
             <p className="text-xs text-ti-400">
-              ยิงบาร์โค้ดหรือ Serial Number เพื่อทดสอบความพร้อมของหัวอ่านแบบ USB หรือ Bluetooth
+              ยิงบาร์โค้ดหรือ Serial เพื่อทดสอบหัวอ่าน USB / Bluetooth
             </p>
           </div>
         </div>
@@ -256,10 +310,10 @@ export function SettingsView({ isDevMode }: Props) {
           </span>
           <div>
             <h2 id="storage-heading" className="text-base font-semibold text-ti-50">
-              สถานะเครือข่าย และแคชออฟไลน์
+              เครือข่ายและแคชออฟไลน์
             </h2>
             <p className="text-xs text-ti-400">
-              ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตและข้อมูลแคชที่บันทึกไว้ในเครื่อง
+              สถานะการเชื่อมต่อและรายการที่ค้างซิงค์
             </p>
           </div>
         </div>
@@ -268,8 +322,8 @@ export function SettingsView({ isDevMode }: Props) {
           <div className="rounded-lg border border-carbon-700 bg-carbon-900/50 p-3">
             <span className="text-ti-400">สถานะเครือข่าย:</span>
             <div className="mt-1 flex items-center gap-1.5 font-medium text-ti-200">
-              <span className={`size-2 rounded-full ${sysInfo.isOnline ? "bg-emerald-400" : "bg-rose-400"}`} />
-              {sysInfo.isOnline ? "เชื่อมต่ออินเทอร์เน็ตปกติ (Online)" : "ออฟไลน์ (Offline Mode)"}
+              <span className={`size-2 rounded-full ${isOnline ? "bg-emerald-400" : "bg-rose-400"}`} />
+              {isOnline ? "เชื่อมต่ออินเทอร์เน็ตปกติ (Online)" : "ออฟไลน์ (Offline Mode)"}
             </div>
           </div>
 
@@ -297,8 +351,8 @@ export function SettingsView({ isDevMode }: Props) {
           ข้อมูลระบบและอุปกรณ์
         </h2>
         <div className="space-y-1 font-mono text-[11px]">
-          <p>ความละเอียดหน้าจอ: {sysInfo.screen}</p>
-          <p className="truncate">เบราว์เซอร์: {sysInfo.userAgent}</p>
+          <p>ความละเอียดหน้าจอ: {screenInfo}</p>
+          <p className="truncate">เบราว์เซอร์: {userAgent}</p>
           <p>ฐานข้อมูล: SQL Server (เชื่อมต่อเรียบร้อย)</p>
           <p>เวอร์ชัน QA & QC System: v0.1.0 (Log-book convention)</p>
         </div>

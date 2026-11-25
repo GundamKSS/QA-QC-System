@@ -5,12 +5,14 @@ import { useApiAction } from "@/lib/api/client";
 import { MAX_CANCEL_REASON } from "@/lib/plans/rules";
 import type { PlanActionState } from "@/lib/plans/state";
 import type { Inspector, WorkOrderAssignee } from "@/lib/plans/store";
-import { AssigneePicker } from "./AssigneePicker";
+import { AssigneePicker } from "@/components/plans/AssigneePicker";
+import { WorkOrderIcon } from "@/components/plans/WorkOrderIcon";
 
 const idle: PlanActionState = { status: "idle" };
 const failed = (message: string): PlanActionState => ({ status: "error", message, at: Date.now() });
 const buttonClass = "inline-flex h-9 items-center rounded-control border px-3 text-xs";
-const dialogClass = "m-auto w-[min(40rem,calc(100vw-2rem))] app-panel rounded-panel border border-carbon-600 bg-carbon-800 p-0 text-ti-50 backdrop:bg-black/70";
+const dialogClass =
+  "m-auto w-[min(62rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] sm:w-[min(62rem,calc(100vw-2.5rem))] sm:max-w-[calc(100vw-2.5rem)] max-h-[90dvh] app-panel rounded-panel border border-carbon-600 bg-carbon-800 p-0 text-ti-50 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-xs";
 
 /** W4: change the 2–5 people of an open work order, with the same picker as when it was opened. */
 export function EditAssigneesButton({
@@ -51,22 +53,41 @@ export function EditAssigneesButton({
       >
         แก้ผู้ตรวจ
       </button>
-      <dialog ref={dialogRef} aria-labelledby={`${base}-title`} className={dialogClass}>
-        <form action={action} className="max-h-[85dvh] space-y-4 overflow-y-auto p-5">
-          <h2 id={`${base}-title`} className="text-lg text-ti-50">
-            แก้ผู้ตรวจ <span className="font-mono">{woNo}</span>
-          </h2>
-          <AssigneePicker
-            inspectors={inspectors}
-            value={picked}
-            onChange={setPicked}
-            targets={targets}
-            onTargetsChange={setTargets}
-            totalQty={calledQty ?? null}
-            current={assignees}
-            error={state.status === "error" ? state.message : undefined}
-          />
-          <div className="flex flex-wrap justify-end gap-2">
+      <dialog
+        ref={dialogRef}
+        aria-labelledby={`${base}-title`}
+        onClick={(event) => {
+          if (event.target === dialogRef.current) dialogRef.current?.close();
+        }}
+        className={dialogClass}
+      >
+        <form action={action} className="flex max-h-[calc(90dvh-2px)] flex-col">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-carbon-700 px-4 py-3.5 sm:px-5 sm:py-4">
+            <h2 id={`${base}-title`} className="text-lg font-medium text-ti-50">
+              แก้ผู้ตรวจ <span className="font-mono">{woNo}</span>
+            </h2>
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              aria-label="ปิดหน้าต่างแก้ผู้ตรวจ"
+              className="flex size-8 shrink-0 items-center justify-center rounded-control text-ti-400 hover:bg-carbon-700 hover:text-ti-50"
+            >
+              <WorkOrderIcon name="close" />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
+            <AssigneePicker
+              inspectors={inspectors}
+              value={picked}
+              onChange={setPicked}
+              targets={targets}
+              onTargetsChange={setTargets}
+              totalQty={calledQty ?? null}
+              current={assignees}
+              error={state.status === "error" ? state.message : undefined}
+            />
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-carbon-700 px-4 py-3 sm:px-5 sm:py-3.5">
             <button type="button" onClick={() => dialogRef.current?.close()} className="h-11 rounded-control border border-ti-600 px-4 text-sm text-ti-200 hover:border-ti-400">
               ไม่บันทึก
             </button>

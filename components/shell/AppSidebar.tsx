@@ -15,7 +15,7 @@ import { ShellLink } from "./ShellLink";
 import { NotificationBadge } from "@/components/notifications/NotificationBadge";
 
 /**
- * Icon rail on ≥ 768 px — same destinations as the bottom tabs (docs/09 §5). It floats over the page on
+ * Icon rail on ≥ 640 px — same destinations as the bottom tabs (docs/09 §5). It floats over the page on
  * frosted glass like the top bar, so the content area runs the full width underneath. Hovering (or
  * focusing) a menu stretches the same glass surface to reveal its name and description.
  */
@@ -31,7 +31,7 @@ export function AppSidebar({ user }: { user: SessionUser }) {
   const initials = user.fullName.trim().slice(0, 1) || user.employeeCode.slice(0, 1);
 
   return (
-    <aside ref={root} aria-label="เมนูหลัก" className="app-rail hidden md:flex select-none">
+    <aside ref={root} aria-label="เมนูหลัก" className="app-rail hidden sm:flex select-none">
       <svg className="app-rail-clip" width="0" height="0" aria-hidden="true" focusable="false"><defs><clipPath id={clipId} clipPathUnits="userSpaceOnUse"><path ref={clip} d={initialPath} /></clipPath></defs></svg>
       <div className="app-rail-glass" style={{clipPath:`url(#${clipId})`}} aria-hidden="true" />
       <svg className="app-rail-outline" aria-hidden="true" focusable="false"><path ref={outline} d={initialPath} /></svg>

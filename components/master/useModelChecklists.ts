@@ -1,12 +1,12 @@
 "use client";
 
 import { useApiRead } from "@/lib/api/client";
-import type { InspectionRole } from "@/lib/inspections/types";
+import type { TemplateRole } from "@/lib/inspections/types";
 import type { ModelChecklistPayload } from "@/lib/master/model-checklist-types";
 
 export function useModelChecklists(
   templateId?: number,
-  role: InspectionRole = "QC",
+  role: TemplateRole = "QC",
   modelId?: number,
 ) {
   const params = new URLSearchParams();

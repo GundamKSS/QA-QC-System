@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PlanList } from "@/components/plans/PlanList";
@@ -12,7 +13,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 export default function PlansPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <Plans searchParams={searchParams} />
     </Suspense>
   );

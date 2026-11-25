@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeReadIds, notificationReadKey, parseReadIds } from "@/lib/notifications/read-state";
+import { activeReadIds, isAlertsPath, nextAnnouncedIds, notificationAnnouncedKey, notificationReadKey, parseReadIds } from "@/lib/notifications/read-state";
 import { mergeActiveReadIds, parseNotificationReadPayload } from "@/lib/notifications/read-validation";
 
 describe("device notification receipts", () => {
@@ -55,5 +55,36 @@ describe("device notification receipts", () => {
       ids: Array.from({ length: 201 }, (_, i) => `id-${i}`),
     });
     expect(tooMany.ok).toBe(false);
+  });
+
+  it("isolates announced session keys per account and detects /alerts routes", () => {
+    expect(notificationAnnouncedKey("person-1")).not.toBe(notificationAnnouncedKey("person-2"));
+    expect(notificationAnnouncedKey("person-1")).not.toBe(notificationReadKey("person-1"));
+
+    expect(isAlertsPath("/alerts")).toBe(true);
+    expect(isAlertsPath("/alerts/history")).toBe(true);
+    expect(isAlertsPath("/home")).toBe(false);
+    expect(isAlertsPath("/alerts-other")).toBe(false);
+    expect(isAlertsPath(null)).toBe(false);
+    expect(isAlertsPath(undefined)).toBe(false);
+  });
+
+  it("tracks announced items when visible, preserves unseen items when hidden, and prunes inactive IDs", () => {
+    const visibleNext = nextAnnouncedIds(
+      new Set(["work:old:IN_PROGRESS"]),
+      [{ id: "work:1:IN_PROGRESS" }, { id: "work:2:RETURNED" }],
+      true,
+    );
+    expect([...visibleNext]).toEqual(["work:1:IN_PROGRESS", "work:2:RETURNED"]);
+
+    const hiddenNext = nextAnnouncedIds(
+      new Set(["work:1:IN_PROGRESS", "work:old:IN_PROGRESS"]),
+      [{ id: "work:1:IN_PROGRESS" }, { id: "work:2:RETURNED" }],
+      false,
+    );
+    expect([...hiddenNext]).toEqual(["work:1:IN_PROGRESS"]);
+
+    const cleared = nextAnnouncedIds(visibleNext, [], true);
+    expect([...cleared]).toEqual([]);
   });
 });

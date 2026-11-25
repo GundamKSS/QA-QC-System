@@ -1,8 +1,8 @@
 import "server-only";
 import { sql, getPool } from "@/lib/db/pool";
 import type { MasterValue, MasterValues } from "./form";
-import type { MasterDef } from "./registry";
-import { buildCount, buildCounts, buildGet, buildInsert, buildList, buildOptions, buildSetActive, buildUpdate, type ListOptions, type Param, type Query } from "./sql";
+import type { MasterDef, RefFilter } from "./registry";
+import { buildCount, buildCounts, buildGet, buildInsert, buildList, buildOptions, buildSetActive, buildUpdate, deriveDefectSeverity, type ListOptions, type Param, type Query } from "./sql";
 
 type Record_ = Record<string, unknown>;
 
@@ -87,11 +87,32 @@ export async function getMaster(db: Db, def: MasterDef, id: number): Promise<Mas
 
 export async function createMaster(db: Db, def: MasterDef, values: MasterValues, by: string | null): Promise<number> {
   const [record] = await db.run(buildInsert(def, values, by));
-  return Number(record.id);
+  const id = Number(record.id);
+  if (def.table === "defects") {
+    const overall = deriveDefectSeverity(values.severity_puma, values.severity_other);
+    await db.run({
+      text: "UPDATE dbo.defects SET severity = @sev WHERE id = @id",
+      params: [
+        { name: "sev", kind: "nvarchar", value: overall },
+        { name: "id", kind: "int", value: id },
+      ],
+    });
+  }
+  return id;
 }
 
 export async function updateMaster(db: Db, def: MasterDef, id: number, values: MasterValues, by: string | null) {
   await db.run(buildUpdate(def, id, values, by));
+  if (def.table === "defects") {
+    const overall = deriveDefectSeverity(values.severity_puma, values.severity_other);
+    await db.run({
+      text: "UPDATE dbo.defects SET severity = @sev WHERE id = @id",
+      params: [
+        { name: "sev", kind: "nvarchar", value: overall },
+        { name: "id", kind: "int", value: id },
+      ],
+    });
+  }
 }
 
 export async function setMasterActive(db: Db, def: MasterDef, id: number, active: boolean, by: string | null) {
@@ -100,7 +121,7 @@ export async function setMasterActive(db: Db, def: MasterDef, id: number, active
 
 export type RefOption = { value: number; label: string; isActive: boolean };
 
-export async function refOptions(db: Db, table: string, labelColumn: string, filter?: { column: string; value: string }): Promise<RefOption[]> {
+export async function refOptions(db: Db, table: string, labelColumn: string, filter?: RefFilter): Promise<RefOption[]> {
   return (await db.run(buildOptions(table, labelColumn, filter))).map((record) => ({ value: Number(record.id), label: String(record.label), isActive: Boolean(record.is_active) }));
 }
 

@@ -5,9 +5,11 @@ import type {
   EntryMode,
   InspectionRole,
   ItemAnswer,
+  RequiredUnitPhotoSlot,
   SerialEntryMode,
   UnitAction,
   UnitEvaluation,
+  UnitWalkaroundPhoto,
 } from "./types";
 
 export type ClaimResponse =
@@ -27,7 +29,12 @@ export type SubmitResponse =
       qtyDone: number;
       qtyNeed: number;
     }
-  | { status: "error"; message: string; missingItemIds?: number[] };
+  | {
+      status: "error";
+      message: string;
+      missingItemIds?: number[];
+      missingSlots?: RequiredUnitPhotoSlot[];
+    };
 
 /**
  * Fetch checklist template, items, and defect catalogs for an inspection.
@@ -108,6 +115,7 @@ export async function submitInspectionApi(
     role?: InspectionRole;
     answers: Record<number, ItemAnswer>;
     decision?: UnitAction | null;
+    unitPhotos?: UnitWalkaroundPhoto[];
   },
 ): Promise<SubmitResponse> {
   const res = await fetch(`/api/inspections/${encodeURIComponent(inspectionId)}/submit`, {

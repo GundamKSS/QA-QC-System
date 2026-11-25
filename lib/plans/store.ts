@@ -97,7 +97,7 @@ export type PlanDetail = {
 /** An active user with the QC Inspector role, with the work orders they still hold (docs/16 §4.1). */
 export type Inspector = { id: string; code: string; name: string; openWorkOrders: number; openUnits?: number; openModels?: number };
 
-export type WorkOrderAssignee = { slot: number; userId: string; name: string; code: string; targetQty?: number | null };
+export type WorkOrderAssignee = { slot: number; userId: string; name: string; code: string; targetQty?: number | null; assignedAt?: string };
 
 /** One call-in of a plan (docs/13, docs/16): <plan no>-<seq>, Need and type picked by the system. */
 export type WorkOrder = {
@@ -288,7 +288,7 @@ export interface PlanStore {
 }
 
 type StoredPlan = Omit<PlanDetail, "doc" | "model" | "openedBy" | "responsibleQc"> & { docId: number; modelId: number; openedBy: string; responsibleQcId: string | null };
-type StoredWorkOrder = Omit<WorkOrder, "assignees"> & { assigneeIds: string[]; assigneeTargets?: (number | null)[] };
+type StoredWorkOrder = Omit<WorkOrder, "assignees"> & { assigneeIds: string[]; assigneeTargets?: (number | null)[]; assignedAt?: string };
 type SeedInspector = { id: string; code: string; name: string; isActive: boolean };
 type HistoryRow = { planId: number; from: PlanStatus | null; to: PlanStatus; by: string; at: Date; reason: string | null };
 type StoredDoc = Omit<ReceiptDoc, "vendorName" | "planCount">;
@@ -324,7 +324,7 @@ export function createMemoryPlanStore(
 
   const openCount = (userId: string) => workOrders.filter((wo) => OPEN_WORK_ORDER_STATUSES.includes(wo.status) && wo.assigneeIds.includes(userId)).length;
   const unavailable = (ids: readonly string[]) => ids.filter((id) => !inspectors.get(id)?.isActive);
-  const toWorkOrder = ({ assigneeIds, assigneeTargets, ...wo }: StoredWorkOrder): WorkOrder => ({
+  const toWorkOrder = ({ assigneeIds, assigneeTargets, assignedAt, ...wo }: StoredWorkOrder): WorkOrder => ({
     ...wo,
     assignees: assigneeIds.map((userId, index) => ({
       slot: index + 1,
@@ -332,6 +332,7 @@ export function createMemoryPlanStore(
       name: inspectors.get(userId)?.name ?? userId,
       code: inspectors.get(userId)?.code ?? "",
       targetQty: assigneeTargets?.[index] ?? null,
+      assignedAt: assignedAt ?? wo.createdAt.toISOString(),
     })),
   });
   const byJobOrder = (a: StoredWorkOrder, b: StoredWorkOrder) =>
@@ -677,6 +678,7 @@ export function createMemoryPlanStore(
       if (missing.length > 0) return { kind: "assignees_unavailable", userIds: missing };
       const before = wo.assigneeIds;
       wo.assigneeIds = [...change.assigneeIds];
+      wo.assignedAt = new Date().toISOString();
       if (change.assigneeTargets) {
         wo.assigneeTargets = [...change.assigneeTargets];
       }

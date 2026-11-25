@@ -30,6 +30,7 @@ export function jobsView(
 /** A work order as the jobs screen draws it. Only what is drawn leaves the server (no remarks, plan number or employee codes). */
 export type JobAssignee = {
   userId: string;
+  assignedAt?: string;
   name: string;
   targetQty?: number | null;
   doneQty?: number;
@@ -63,12 +64,13 @@ const toJobItem = (job: JobCard, reworkCount = 0, progress?: Map<string, Inspect
   docType: job.docType,
   docNo: job.docNo,
   vendorName: job.vendorName,
-  assignees: job.assignees.map(({ userId, name, targetQty }) => {
+  assignees: job.assignees.map(({ userId, name, targetQty, assignedAt }) => {
     const p = progress?.get(`${job.id}:${String(userId)}`);
     return {
       userId,
       name,
       targetQty,
+      ...(assignedAt ? { assignedAt } : {}),
       ...(progress ? { doneQty: p?.done ?? 0, passedQty: p?.passed ?? 0, reworkPending: p?.reworkPending ?? 0, rejectedQty: p?.rejected ?? 0 } : {}),
       ...(me && String(userId) === String(me) && p?.drafts?.length ? { drafts: p.drafts } : {}),
     };

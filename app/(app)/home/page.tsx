@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import type { Metadata } from "next";
 import { WorkspaceDrawing } from "@/components/dom/WorkspaceDrawing";
 import { HomeDashboard } from "@/components/home/HomeDashboard";
@@ -25,7 +26,7 @@ type HomeSearch = Promise<{ q?: string | string[] }>;
 
 export default function HomePage({ searchParams }: { searchParams: HomeSearch }) {
   return (
-    <Suspense fallback={<HomeSkeleton />}>
+    <Suspense fallback={<CompressorLoader />}>
       <HomeContent searchParams={searchParams} />
     </Suspense>
   );
@@ -119,10 +120,9 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
       ) : (
         <div className="app-panel rounded-panel border border-carbon-700/80 bg-carbon-800 p-5 space-y-3 text-sm text-ti-400">
           <p>
-            ยินดีต้อนรับเข้าสู่ระบบ QCheck
             {user.programRole === "ADMIN" && user.roles.length === 0
-              ? " — บัญชีของคุณมีสิทธิ์ Admin จากระบบกลาง สามารถจัดการผู้ใช้และกำหนดสิทธิ์ย่อยได้ทันที"
-              : " — กรุณาเลือกเมนูที่ต้องการจากแถบนำทาง"}
+              ? "สิทธิ์ Admin ระบบกลาง — จัดการผู้ใช้และกำหนดสิทธิ์ย่อยได้ทันที"
+              : "เลือกเมนูที่ต้องการจากแถบนำทาง"}
           </p>
           {canAccessPage(user.roles, "users", user.programRole) && (
             <ShellLink
@@ -134,22 +134,6 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-function HomeSkeleton() {
-  return (
-    <div className="p-4 sm:p-6 lg:p-8 min-w-0 w-full space-y-6">
-      <div className="space-y-2">
-        <div className="h-4 w-32 rounded bg-carbon-800 animate-pulse" />
-        <div className="h-8 w-64 rounded-md bg-carbon-800 animate-pulse" />
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-28 app-panel rounded-panel border border-carbon-700/80 bg-carbon-800 p-4 animate-pulse" />
-        ))}
-      </div>
     </div>
   );
 }

@@ -224,7 +224,9 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
                 torchOn ? "bg-amber-400 border-amber-300 text-carbon-950 font-bold" : "border-white/40 bg-black/40 text-white"
               }`}
             >
-              ⚡
+              <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+              </svg>
             </button>
           )}
           <button
@@ -258,14 +260,14 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
                 }
                 className="h-10 rounded-control border border-ember-400/80 bg-ember-500/20 px-3 text-xs font-semibold text-ember-200 hover:bg-ember-500/30 active:scale-95 transition"
               >
-                🧪 จำลองสแกน QR ปั๊มผลิตเอง
+                จำลองสแกน QR ผลิตเอง
               </button>
               <button
                 type="button"
                 onClick={() => handleSimulateRead("TIGER-2611-8899")}
                 className="h-10 rounded-control border border-sky-400/80 bg-sky-500/20 px-3 text-xs font-semibold text-sky-200 hover:bg-sky-500/30 active:scale-95 transition"
               >
-                🧪 จำลองสแกน Serial นำเข้า
+                จำลองสแกน Serial นำเข้า
               </button>
             </div>
           </div>

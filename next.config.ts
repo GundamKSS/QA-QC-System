@@ -17,6 +17,11 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    instantInsights: {
+      validationLevel: "manual-warning",
+    },
+  },
   poweredByHeader: false,
   // The SQL Server driver must run as plain Node modules: bundled copies broke parameter types
   // (e.g. DateTime2 → "type.validate is not a function") and could be duplicated across hot reloads.

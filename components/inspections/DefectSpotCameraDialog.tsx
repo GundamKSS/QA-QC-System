@@ -164,7 +164,7 @@ export function DefectSpotCameraDialog({
       <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-3 bg-gradient-to-b from-black/90 via-black/60 to-transparent px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="min-w-0 space-y-0.5">
           <span className="inline-block rounded-md bg-fail px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
-            📸 บังคับถ่ายรูปเฉพาะจุด
+            บังคับถ่ายรูปเฉพาะจุด
           </span>
           <h2 id={`${id}-title`} className="text-sm sm:text-base font-bold text-white truncate">
             {defectName} {defectCode ? `(${defectCode})` : ""}
@@ -180,7 +180,7 @@ export function DefectSpotCameraDialog({
             className="h-10 rounded-control border border-white/40 bg-black/50 px-3 text-xs text-white hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
             title="สลับกล้องหน้า/หลัง"
           >
-            🔄 สลับกล้อง
+            สลับกล้อง
           </button>
           <button
             type="button"
@@ -217,13 +217,16 @@ export function DefectSpotCameraDialog({
               className="group relative flex items-center justify-center size-20 rounded-full border-4 border-amber-400 bg-black shadow-xl shadow-amber-500/30 active:scale-95 transition-all disabled:opacity-40 cursor-pointer touch-manipulation"
             >
               <span className="size-15 rounded-full bg-amber-400 group-hover:bg-amber-300 group-active:scale-90 transition-all flex items-center justify-center text-black font-bold shadow-inner">
-                <span className="text-2xl">📷</span>
+                <svg aria-hidden="true" className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
               </span>
             </button>
             <p className="text-xs text-white/90 font-medium">
               {status.kind === "starting"
                 ? "กำลังเปิดกล้อง…"
-                : `กดปุ่มชัตเตอร์เพื่อบันทึกรูปจุด ${part}`}
+                : `กดชัตเตอร์เพื่อถ่ายจุด ${part}`}
             </p>
           </>
         )}

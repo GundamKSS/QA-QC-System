@@ -74,6 +74,18 @@ describe("jobsView", () => {
 });
 
 describe("loadJobs", () => {
+  it("sends each inspector's assignment timestamp independently of call-in date", async () => {
+    mocks.jobs.mockResolvedValue([card("1", "IN_PROGRESS", {
+      calledDate: "2026-10-01",
+      assignees: [
+        { slot: 1, userId: "77", name: "สมศักดิ์", code: "F0001", assignedAt: "2026-11-23T18:00:00Z" },
+        { slot: 2, userId: "88", name: "ผู้ตรวจสอง", code: "F0002", assignedAt: "2026-11-20T08:00:00Z" },
+      ],
+    })]);
+    const payload = await loadJobs(inspector, null);
+    expect(payload.jobs[0].assignees[0].assignedAt).toBe("2026-11-23T18:00:00Z");
+    expect(payload.jobs[0].assignees[1].assignedAt).toBe("2026-11-20T08:00:00Z");
+  });
   it("gives a QC Head everyone's work orders by default, and still says who they are", async () => {
     const payload = await loadJobs(head, null);
     expect(payload).toEqual({ view: "all", me: "77", jobs: [], reworks: [] });

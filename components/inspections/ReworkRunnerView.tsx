@@ -2,10 +2,21 @@
 
 import { AppBack } from "@/components/ui/AppBack";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DefectSelector, COMMON_STANDARD_DEFECTS } from "@/components/inspections/DefectSelector";
 import { EvidenceCapture } from "@/components/inspections/EvidenceCapture";
+import { UnitPhotosStep } from "@/components/inspections/UnitPhotosStep";
 import { triggerHaptic } from "@/lib/inspections/haptics";
+import {
+  formatMissingUnitPhotosMessage,
+  missingUnitPhotoSlots,
+  requiresUnitPhotos,
+} from "@/lib/inspections/rules";
+import {
+  clearUnitPhotoDraft,
+  loadUnitPhotoDraft,
+  saveUnitPhotoDraft,
+} from "@/lib/inspections/unit-photo-draft";
 import type {
   InspectionItem,
   InspectionPhoto,
@@ -14,6 +25,7 @@ import type {
   ReworkItemAnswer,
   SelectedDefect,
   UnitAction,
+  UnitWalkaroundPhoto,
 } from "@/lib/inspections/types";
 
 const FIX_METHODS = ["ซ่อม / ปรับแต่ง", "เปลี่ยนอะไหล่", "พ่นสี", "อื่นๆ"] as const;
@@ -22,6 +34,7 @@ type FilterTab = "ALL" | "REWORK" | "PASSED" | "NEW_FAIL";
 
 type Props = {
   details: ReworkDetails;
+  inspectorName?: string;
 };
 
 /**
@@ -34,10 +47,12 @@ type Props = {
  * 3. Step Pills Track & Quick Jump: Interactive horizontal strip to view all items and scroll directly.
  * 4. Filter Chips: Switch between All, Needs Repair, Passed, and New Issues.
  */
-export function ReworkRunnerView({ details }: Props) {
+export function ReworkRunnerView({ details, inspectorName }: Props) {
   const router = useRouter();
   const { inspection, planNo, modelCode, description, failedItems, template, previousAnswers = {} } = details;
   const nextRoundNo = inspection.roundNo + 1;
+  const resolvedInspectorName = inspectorName || inspection.inspectorName || "ผู้ตรวจ";
+  const photoDraftKey = `rework_${inspection.id}`;
 
   // Build the complete items list from template or fallback to failedItems
   const allItems: InspectionItem[] = useMemo(() => {
@@ -98,9 +113,27 @@ export function ReworkRunnerView({ details }: Props) {
     failedItems.length > 0 ? "REWORK" : "ALL",
   );
   const [decision, setDecision] = useState<UnitAction | null>("REWORK");
+  const [unitPhotos, setUnitPhotos] = useState<UnitWalkaroundPhoto[]>([]);
   const [previewPhotoUri, setPreviewPhotoUri] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadUnitPhotoDraft(photoDraftKey).then((loaded) => {
+      if (!cancelled && loaded.length > 0) {
+        setUnitPhotos(loaded);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [photoDraftKey]);
+
+  function handleUnitPhotosChange(next: UnitWalkaroundPhoto[]) {
+    setUnitPhotos(next);
+    void saveUnitPhotoDraft(photoDraftKey, next);
+  }
 
   // Metrics calculation
   const totalCount = allItems.length;
@@ -178,8 +211,18 @@ export function ReworkRunnerView({ details }: Props) {
   }
 
   const hasAnyFail = Object.values(answers).some((a) => a.status === "FAIL");
+  const allItemsEvaluated = Object.values(answers).every((a) => a.status != null);
+  const requireUnitPhotos = requiresUnitPhotos("PASS", inspection.role);
   if (hasAnyFail && !decision) {
     blockers.push("ผลยังมีข้อไม่ผ่าน กรุณาเลือกว่าจะส่งซ่อมรอบถัดไป หรือคัดออก (Reject)");
+  }
+  if (!hasAnyFail && allItemsEvaluated) {
+    const missingUnitMsg = formatMissingUnitPhotosMessage(
+      missingUnitPhotoSlots("PASS", unitPhotos, inspection.role),
+    );
+    if (missingUnitMsg) {
+      blockers.push(missingUnitMsg);
+    }
   }
 
   // Change handlers
@@ -335,6 +378,7 @@ export function ReworkRunnerView({ details }: Props) {
         body: JSON.stringify({
           answers,
           decision: hasAnyFail ? decision : null,
+          unitPhotos: !hasAnyFail ? unitPhotos : [],
         }),
       });
 
@@ -345,6 +389,7 @@ export function ReworkRunnerView({ details }: Props) {
         return;
       }
 
+      void clearUnitPhotoDraft(photoDraftKey);
       router.push("/jobs");
     } catch {
       setErrorMessage("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง");
@@ -411,18 +456,18 @@ export function ReworkRunnerView({ details }: Props) {
             if (isReworkPrimary) {
               if (isEvaluatedNormal) {
                 pillClass = "border-emerald-500/80 bg-emerald-500/20 text-emerald-300 font-semibold";
-                pillIcon = "🔧✓";
+                pillIcon = "✓";
               } else if (isFail) {
                 pillClass = "border-fail bg-fail/25 text-red-300 font-semibold";
-                pillIcon = "🔧✕";
+                pillIcon = "✕";
               } else {
                 pillClass = "border-ember-500 bg-ember-500/20 text-ember-300 font-semibold ring-1 ring-ember-500/30";
-                pillIcon = "🔧";
+                pillIcon = "ซ่อม";
               }
             } else {
               if (isFail) {
                 pillClass = "border-fail bg-fail/30 text-red-200 font-bold animate-pulse";
-                pillIcon = "⚠️";
+                pillIcon = "!";
               } else {
                 pillClass = "border-emerald-700/50 bg-emerald-950/30 text-emerald-400";
                 pillIcon = "✓";
@@ -467,7 +512,7 @@ export function ReworkRunnerView({ details }: Props) {
               : "border-carbon-700 bg-carbon-800 text-ti-300 hover:bg-carbon-700"
           }`}
         >
-          🔧 ข้อที่ต้องซ่อม ({reworkCount})
+          ข้อที่ต้องซ่อม ({reworkCount})
         </button>
         <button
           type="button"
@@ -478,7 +523,7 @@ export function ReworkRunnerView({ details }: Props) {
               : "border-carbon-700 bg-carbon-800 text-ti-300 hover:bg-carbon-700"
           }`}
         >
-          ✓ ข้อที่ตรวจผ่านแล้ว ({passedCount})
+          ผ่านแล้ว ({passedCount})
         </button>
         {newFailCount > 0 && (
           <button
@@ -490,7 +535,7 @@ export function ReworkRunnerView({ details }: Props) {
                 : "border-fail/50 bg-fail/10 text-fail hover:bg-fail/20"
             }`}
           >
-            ⚠️ พบปัญหาใหม่จากการซ่อม ({newFailCount})
+            พบปัญหาใหม่ ({newFailCount})
           </button>
         )}
       </div>
@@ -549,7 +594,7 @@ export function ReworkRunnerView({ details }: Props) {
                     )}
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-full border border-ember-500/60 bg-ember-500/10 px-2.5 py-0.5 text-xs font-semibold text-ember-300">
-                    🔧 ต้องแก้ไขจากการตรวจรอบ {inspection.roundNo}
+                    ต้องแก้ไข (รอบ {inspection.roundNo})
                   </span>
                 </div>
 
@@ -760,11 +805,11 @@ export function ReworkRunnerView({ details }: Props) {
 
                 {isNewlyFailed ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-fail/60 bg-fail/15 px-2.5 py-0.5 text-xs font-semibold text-red-300">
-                    ⚠️ พบความเสียหายใหม่
+                    พบความเสียหายใหม่
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400">
-                    ✓ ผ่านแล้วในรอบที่ 1
+                    ✓ ผ่านแล้ว (รอบ 1)
                   </span>
                 )}
               </div>
@@ -774,7 +819,7 @@ export function ReworkRunnerView({ details }: Props) {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-2 text-xs text-emerald-400">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span>สถานะปัจจุบัน: ปกติ (ไม่ต้องคลิกซ้ำ)</span>
+                    <span>ปกติ (ไม่ต้องคลิกซ้ำ)</span>
                   </div>
 
                   <button
@@ -782,8 +827,7 @@ export function ReworkRunnerView({ details }: Props) {
                     onClick={() => handleSecondaryDefectToggle(item.id, true)}
                     className="h-9 px-3 rounded-control border border-carbon-600 bg-carbon-900/60 text-xs font-medium text-ti-300 hover:border-amber-500 hover:text-amber-300 hover:bg-carbon-900 transition-colors inline-flex items-center justify-center gap-1.5"
                   >
-                    <span>⚠️</span>
-                    <span>พบความเสียหายใหม่จากการซ่อม?</span>
+                    <span>แจ้งความเสียหายใหม่</span>
                   </button>
                 </div>
               ) : (
@@ -791,7 +835,7 @@ export function ReworkRunnerView({ details }: Props) {
                 <div className="space-y-4 pt-1">
                   <div className="flex items-center justify-between bg-fail/10 border border-fail/40 rounded-control p-3 text-xs text-red-200">
                     <span className="font-semibold">
-                      พบความเสียหายใหม่ระหว่างการซ่อมแซมจุดอื่น (Collateral Damage)
+                      พบความเสียหายใหม่ระหว่างซ่อม
                     </span>
                     <button
                       type="button"
@@ -849,12 +893,24 @@ export function ReworkRunnerView({ details }: Props) {
         })}
       </div>
 
+      {/* Unit Walkaround Photos (when rework passes) */}
+      {!hasAnyFail && (
+        <UnitPhotosStep
+          mode="inline"
+          photos={unitPhotos}
+          onPhotosChange={handleUnitPhotosChange}
+          required={requireUnitPhotos}
+          modelCode={modelCode}
+          serialPump={inspection.serialPump}
+          inspectorName={resolvedInspectorName}
+        />
+      )}
+
       {/* If any item failed -> Choose decision (Rework vs Reject) */}
       {hasAnyFail && (
         <section className="rounded-panel border border-fail/50 bg-carbon-800 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-fail flex items-center gap-1.5">
-            <span>⚠️</span>
-            <span>มีหัวข้อที่ยังไม่ผ่าน — กรุณาเลือกแนวทางดำเนินการ</span>
+          <h2 className="text-sm font-semibold text-fail">
+            มีหัวข้อที่ยังไม่ผ่าน — เลือกแนวทางดำเนินการ
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button

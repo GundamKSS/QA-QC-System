@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PlanDetailView } from "@/components/plans/PlanDetailView";
@@ -9,7 +10,7 @@ export const metadata = { title: "รายละเอียดแผน" };
 
 export default function PlanPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<PlanDetailQuery> }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <Plan params={params} searchParams={searchParams} />
     </Suspense>
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon, JobsIcon, PlansIcon, SearchIcon, WarningIcon } from "@/components/dom/Icons";
 import { LoadError } from "@/components/feedback/LoadError";
 import { ChecklistBadge, Deadline, ProgressBadge, planProgress, QcBar } from "@/components/plans/PlanBits";
@@ -124,6 +125,43 @@ function KpiPlaceholders() {
 
 /** The newest plans with a search box (a plain GET form to `/home?q=`). `recent` is null until the data is here. */
 function RecentPlans({ query, recent }: { query: string; recent: HomeDashboardPayload["recent"] }) {
+  const router = useRouter();
+  const [text, setText] = useState(query);
+  const composing = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastQuery = useRef(query);
+
+  const apply = useCallback(
+    (next: string) => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      const trimmed = next.trim();
+      lastQuery.current = trimmed;
+      router.replace(trimmed ? `/home?q=${encodeURIComponent(trimmed)}` : "/home", { scroll: false });
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    if (query !== lastQuery.current) {
+      setText(query);
+      lastQuery.current = query;
+    }
+  }, [query]);
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const schedule = (next: string) => {
+    setText(next);
+    if (composing.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => apply(next), 250);
+  };
+
   return (
     <div className="min-w-0 lg:col-span-2 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -132,16 +170,29 @@ function RecentPlans({ query, recent }: { query: string; recent: HomeDashboardPa
           <p className="text-xs text-ti-400">แผนที่เปิดล่าสุด {HOME_RECENT_LIMIT} รายการ (ไม่รวมแผนที่ยกเลิก)</p>
         </div>
 
-        <form action="/home" method="get" role="search" className="flex items-center gap-2">
+        <form
+          action="/home"
+          method="get"
+          role="search"
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            apply(text);
+          }}
+        >
           <div className="relative">
-            <button type="submit" aria-label="ค้นหาแผน" className="absolute left-0 top-0 grid size-9 place-items-center text-ti-400 hover:text-ember-400"><SearchIcon className="size-4" /></button>
-            {/* The address is the truth: when the search words in it change, the box is remounted to show them. */}
+            <span aria-hidden="true" className="pointer-events-none absolute left-0 top-0 grid size-9 place-items-center text-ti-400"><SearchIcon className="size-4" /></span>
             <input
-              key={`q:${query}`}
-              type="text"
+              type="search"
               name="q"
               aria-label="ค้นหาเลขแผน Invoice/PO รุ่น หรือผู้ขาย"
-              defaultValue={query}
+              value={text}
+              onChange={(event) => schedule(event.target.value)}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={(event) => {
+                composing.current = false;
+                schedule(event.currentTarget.value);
+              }}
               maxLength={200}
               placeholder="ค้นหาแผน, Invoice, รุ่น..."
               className="h-9 pl-9 pr-3 rounded-control bg-carbon-800 border border-carbon-600 text-xs text-ti-50 placeholder:text-ti-500 focus:outline-hidden focus:border-ember-500 focus:ring-1 focus:ring-ember-500 w-48 sm:w-56"

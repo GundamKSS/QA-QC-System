@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavIcon } from "@/components/shell/NavIcon";
-import { notificationReadKey, parseReadIds } from "@/lib/notifications/read-state";
+import { isAlertsPath, nextAnnouncedIds, notificationAnnouncedKey, notificationReadKey, parseReadIds } from "@/lib/notifications/read-state";
 import { mergeActiveReadIds } from "@/lib/notifications/read-validation";
 import type { NotificationHistoryItem, NotificationReadInput, NotificationSnapshot, WorkNotification } from "@/lib/notifications/types";
 
@@ -35,6 +35,18 @@ function saveReceipts(key: string, ids: ReadonlySet<string>) {
   try { window.localStorage.setItem(key, JSON.stringify([...ids])); } catch { /* Keep receipts in memory. */ }
 }
 
+function readAnnounced(key: string): Set<string> {
+  try { return parseReadIds(window.sessionStorage.getItem(key)); }
+  catch { return new Set(); }
+}
+
+function saveAnnounced(key: string, ids: ReadonlySet<string>) {
+  try {
+    if (ids.size === 0) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, JSON.stringify([...ids]));
+  } catch { /* Keep announced IDs in memory. */ }
+}
+
 function toReadInput(item: WorkNotification): NotificationReadInput {
   return {
     id: item.id,
@@ -63,6 +75,8 @@ function sendReadReceipts(entries: NotificationReadInput[]) {
 export function NotificationProvider({ userId, children }: { userId: string; children: ReactNode }) {
   const pathname = usePathname();
   const key = notificationReadKey(userId);
+  const announcedKey = notificationAnnouncedKey(userId);
+  const onAlertsPage = isAlertsPath(pathname);
   const [items, setItems] = useState<WorkNotification[]>([]);
   const [history, setHistory] = useState<NotificationHistoryItem[]>([]);
   const [synced, setSynced] = useState(false);
@@ -74,6 +88,8 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
   const receipts = useRef<Set<string>>(new Set());
   const receiptsLoaded = useRef(false);
   const announced = useRef(new Set<string>());
+  const announcedLoaded = useRef(false);
+  const pathnameRef = useRef(pathname);
   const request = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -85,6 +101,10 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
     if (!receiptsLoaded.current) {
       receipts.current = readReceipts(key);
       receiptsLoaded.current = true;
+    }
+    if (!announcedLoaded.current) {
+      announced.current = readAnnounced(announcedKey);
+      announcedLoaded.current = true;
     }
     try {
       const response = await fetch("/api/notifications", { credentials: "same-origin", cache: "no-store", signal: controller.signal });
@@ -112,8 +132,14 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
       setError(null);
 
       const fresh = snapshot.items.filter((item) => !nextRead.has(item.id) && !announced.current.has(item.id));
-      if (document.visibilityState === "visible") announced.current = new Set(snapshot.items.map((item) => item.id));
-      if (fresh.length > 0 && document.visibilityState === "visible") {
+      const visible = document.visibilityState === "visible";
+      const onAlerts = isAlertsPath(pathnameRef.current);
+      announced.current = nextAnnouncedIds(announced.current, snapshot.items, visible);
+      saveAnnounced(announcedKey, announced.current);
+      if (onAlerts) {
+        setToast(null);
+      } else if (fresh.length > 0 && visible) {
+        setIsDismissing(false);
         setToast({
           ids: fresh.map((item) => item.id),
           title: fresh.length === 1 ? fresh[0].title : `คุณมีงานที่ต้องทำ ${fresh.length} รายการ`,
@@ -135,7 +161,7 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
         setLoading(false);
       }
     }
-  }, [key, userId]);
+  }, [announcedKey, key, userId]);
 
   useEffect(() => {
     const refreshVisible = () => {
@@ -164,6 +190,7 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
   }, [key, load]);
 
   useEffect(() => {
+    pathnameRef.current = pathname;
     const initial = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(initial);
   }, [pathname, load]);
@@ -242,7 +269,7 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
   return <NotificationContext.Provider value={{ items, history, synced, unreadCount: items.filter((item) => !readIds.has(item.id)).length, loading, error, refresh: () => { void load(); }, markRead, markAllRead, isRead: (id) => readIds.has(id) }}>
     {children}
     <div className="fixed inset-x-4 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-50 md:inset-x-auto md:bottom-auto md:right-6 md:top-20 md:w-96 pointer-events-none" role="status" aria-live="polite" aria-atomic="true">
-      {toast && <div className={`app-panel flex items-start gap-3 rounded-panel border border-ember-500/60 bg-carbon-800 p-4 shadow-xl pointer-events-auto transition-all duration-300 ease-out ${
+      {toast && !onAlertsPage && <div className={`app-panel flex items-start gap-3 rounded-panel border border-ember-500/60 bg-carbon-800 p-4 shadow-xl pointer-events-auto transition-all duration-300 ease-out ${
         isDismissing
           ? "opacity-0 translate-y-3 pointer-events-none"
           : "opacity-100 translate-y-0 animate-slide-up"

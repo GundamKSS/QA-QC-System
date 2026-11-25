@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppBack } from "@/components/ui/AppBack";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import { StartInspectionModal, type WorkOrderInfo } from "@/components/inspections/StartInspectionModal";
@@ -33,6 +34,7 @@ type FilterKey =
   | "completed";
 
 export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) {
+  const { collapse } = useDynamicIslandActions();
   const [data, setData] = useState<QaQueuePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -296,6 +298,44 @@ export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) 
           aria-busy={loading}
           className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}
         >
+          <PageIsland
+            back={{ href: "/home", label: "หน้าหลัก" }}
+            title="คิวสุ่มตรวจ QA"
+            countLabel={`${filteredQueue.length} รายการ`}
+            expandIcon="filter"
+            expandLabel="กรองสถานะคิวงาน QA"
+            activeFilterCount={activeFilter === "all" ? 0 : 1}
+            filterSummary={
+              activeFilter === "all"
+                ? undefined
+                : chips.find((chip) => chip.key === activeFilter)?.label
+            }
+            expandedContent={
+              <div className="flex flex-wrap gap-1.5">
+                {chips.map((chip) => {
+                  const isActive = activeFilter === chip.key;
+                  return (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={() => {
+                        setActiveFilter(chip.key);
+                        collapse();
+                      }}
+                      className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                        isActive
+                          ? "border-ember-500 bg-ember-500 text-white"
+                          : "border-carbon-700 bg-carbon-900/70 text-ti-200 hover:border-carbon-600 hover:text-ti-50"
+                      }`}
+                    >
+                      <span>{chip.label}</span>
+                      <span className="font-mono text-[11px] opacity-85">{chip.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            }
+          />
           <AppBack href="/home">กลับหน้าหลัก</AppBack>
 
           {data.missingAqlCount > 0 && (
@@ -970,7 +1010,7 @@ function AcceptQaPlanModal({
             </span>
           </div>
           <p className="border-t border-carbon-700/80 pt-2 text-ti-300 leading-relaxed">
-            ยืนยันการรับงานจากฝ่าย QC เพื่อเปิดใบงานสุ่มตรวจ QA สำหรับแผนนี้ใช่หรือไม่? เมื่อยืนยันแล้ว ระบบจะเปิดหน้าต่างจ่ายงานผู้ตรวจ QA ให้ทันที
+            ยืนยันรับงานจาก QC เพื่อเปิดใบงานสุ่มตรวจ QA และจ่ายงานทันที
           </p>
         </div>
 

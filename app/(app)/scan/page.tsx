@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { ScanView } from "@/components/scan/ScanView";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -11,7 +12,7 @@ export default async function ScanPage() {
   const side: "QA" | "QC" | undefined = hasQa && !hasQc ? "QA" : hasQc && !hasQa ? "QC" : undefined;
 
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <ScanView side={side} />
     </Suspense>
   );

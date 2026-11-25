@@ -38,6 +38,26 @@ export type ReportPhoto = {
   part: string | null;
   severity?: "CRITICAL" | "MAJOR" | "MINOR";
   dispositionApplied?: string | null;
+  isUnitPhoto?: boolean;
+  photoSlot?: string | null;
+  uri: string;
+  mime: string;
+  capturedAt: string;
+  inspectorName: string;
+};
+
+export type ReportUnitPhoto = {
+  id: string;
+  unitId: string;
+  role: "QC" | "QA";
+  roundNo: number;
+  cycleNo: number;
+  modelCode: string;
+  serialPump: string;
+  serialMotor: string | null;
+  result: string;
+  slot: string;
+  caption: string;
   uri: string;
   mime: string;
   capturedAt: string;
@@ -103,6 +123,7 @@ export type InspectionReportData = {
   };
   defectBreakdown: ReportDefectItem[];
   defectPhotos: ReportPhoto[];
+  unitPhotos?: ReportUnitPhoto[];
   inspectedUnits: ReportUnitItem[];
   approvals: ReportApproval[];
 };

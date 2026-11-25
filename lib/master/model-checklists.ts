@@ -3,29 +3,48 @@ import { dbConfigured } from "@/lib/db/config";
 import { getPool, sql } from "@/lib/db/pool";
 import { inferItemAnimationType } from "@/lib/inspections/rules";
 import { DEMO_INSPECTION_ITEMS } from "@/lib/inspections/store";
-import type { AnimationType, InputType, InspectionItem, InspectionRole } from "@/lib/inspections/types";
+import type {
+  AnimationType,
+  BrandSeverity,
+  InputType,
+  InspectionItem,
+  InspectionRole,
+  TemplateRole,
+} from "@/lib/inspections/types";
+import { deriveDefectSeverity } from "@/lib/master/sql";
 import {
   MASTER_CHECKLIST_POOL,
+  defaultDispositionForDefect,
+  normalizeTemplateRole,
+  templateSupportsRole,
+  type ChecklistItemDefectDetail,
+  type ChecklistItemDefectInput,
+  type ChecklistTemplateLinkedModel,
   type ChecklistTemplateSummary,
+  type ChecklistVersionHistoryDefect,
   type ChecklistVersionHistoryEntry,
   type ChecklistVersionHistoryItem,
+  type MasterDefectCatalogItem,
   type ModelChecklistAuditEntry,
   type ModelChecklistHistoryPayload,
   type ModelChecklistPayload,
   type ModelChecklistSummary,
   type SaveChecklistData,
-} from "./model-checklist-types";
+  type UpdateMasterDefectData,
+} from "@/lib/master/model-checklist-types";
 
 type MemoryTemplateRecord = {
   templateId: number;
   templateCode: string;
   templateName: string;
-  role: InspectionRole;
+  role: TemplateRole;
   scope: string | null;
   versionId: number;
   versionNo: number;
   updatedAt: string;
   items: InspectionItem[];
+  /** Defect bindings keyed by item.id */
+  itemDefectRefs: Record<number, ChecklistItemDefectInput[]>;
   history?: ChecklistVersionHistoryEntry[];
   auditLogs?: ModelChecklistAuditEntry[];
 };
@@ -39,6 +58,150 @@ type MemoryModelLink = {
   templates: Record<InspectionRole, number | null>;
 };
 
+const INITIAL_MEMORY_DEFECT_CATALOG: MasterDefectCatalogItem[] = [
+  {
+    defectId: 3,
+    code: "DEF00001",
+    nameTh: "ชิ้นส่วนชำรุด แตกหัก หรือผิดสเปก",
+    category: "Assembly Issue",
+    severityPuma: "CRITICAL",
+    severityOther: "CRITICAL",
+    isConcession: false,
+    requiresValue: false,
+    valueHint: null,
+    requiresVideo: false,
+  },
+  {
+    defectId: 5,
+    code: "DEF00003",
+    nameTh: "สีถลอก / รอยขีดข่วนภายนอก",
+    category: "Cosmetic",
+    severityPuma: "MINOR",
+    severityOther: "MINOR",
+    isConcession: true,
+    requiresValue: false,
+    valueHint: null,
+    requiresVideo: false,
+  },
+  {
+    defectId: 8,
+    code: "DEF00006",
+    nameTh: "พบการรั่วซึม (ลม / น้ำมัน)",
+    category: "Leakage",
+    severityPuma: "MAJOR",
+    severityOther: "MAJOR",
+    isConcession: false,
+    requiresValue: false,
+    valueHint: null,
+    requiresVideo: true,
+  },
+  {
+    defectId: 10,
+    code: "DEF00008",
+    nameTh: "น็อตยึดหรือชิ้นส่วนประกอบหลวม",
+    category: "Assembly Issue",
+    severityPuma: "MAJOR",
+    severityOther: "MAJOR",
+    isConcession: false,
+    requiresValue: false,
+    valueHint: null,
+    requiresVideo: false,
+  },
+  {
+    defectId: 11,
+    code: "DEF00011",
+    nameTh: "ไม่ติดสติ๊กเกอร์เกรด A สีทอง",
+    category: "Labeling",
+    severityPuma: "CRITICAL",
+    severityOther: "NA",
+    isConcession: false,
+    requiresValue: false,
+    valueHint: null,
+    requiresVideo: false,
+  },
+  {
+    defectId: 120,
+    code: "DEF00118",
+    nameTh: "เสียงดังผิดปกติ / สั่นสะเทือนเกินเกณฑ์",
+    category: "Performance",
+    severityPuma: "MAJOR",
+    severityOther: "MAJOR",
+    isConcession: false,
+    requiresValue: false,
+    valueHint: null,
+    requiresVideo: true,
+  },
+  {
+    defectId: 121,
+    code: "DEF00121",
+    nameTh: "กระแสสูงเกินเกณฑ์ที่ยอมรับได้",
+    category: "Electrical",
+    severityPuma: "CRITICAL",
+    severityOther: "CRITICAL",
+    isConcession: false,
+    requiresValue: true,
+    valueHint: "ใส่ค่ากระแสเกินเนมเพลท 10% (Amp)",
+    requiresVideo: false,
+  },
+  {
+    defectId: 122,
+    code: "DEF00122",
+    nameTh: "แรงดันลมที่ตัดสูงกว่าสเปคเครื่อง",
+    category: "Performance",
+    severityPuma: "MAJOR",
+    severityOther: "MAJOR",
+    isConcession: false,
+    requiresValue: true,
+    valueHint: "ใส่ค่าแรงดันตัดที่วัดได้ (Bar)",
+    requiresVideo: false,
+  },
+];
+
+function hydrateItemDefects(
+  items: readonly InspectionItem[],
+  refsByItem: Record<number, ChecklistItemDefectInput[]>,
+  catalog: readonly MasterDefectCatalogItem[],
+): Record<number, ChecklistItemDefectDetail[]> {
+  const byId = new Map(catalog.map((d) => [d.defectId, d]));
+  const result: Record<number, ChecklistItemDefectDetail[]> = {};
+  for (const item of items) {
+    const refs = refsByItem[item.id] ?? [];
+    const hydrated: ChecklistItemDefectDetail[] = [];
+    refs.forEach((ref, idx) => {
+      const master = byId.get(ref.defectId);
+      if (!master) return;
+      hydrated.push({
+        ...master,
+        itemDefectId: item.id * 100 + idx + 1,
+        part: ref.part ?? null,
+        seq: idx + 1,
+      });
+    });
+    result[item.id] = hydrated;
+  }
+  return result;
+}
+
+function toHistoryDefects(
+  refs: readonly ChecklistItemDefectInput[] | undefined,
+  catalog: readonly MasterDefectCatalogItem[],
+): ChecklistVersionHistoryDefect[] {
+  if (!refs || refs.length === 0) return [];
+  const byId = new Map(catalog.map((d) => [d.defectId, d]));
+  const out: ChecklistVersionHistoryDefect[] = [];
+  for (const ref of refs) {
+    const d = byId.get(ref.defectId);
+    if (!d) continue;
+    out.push({
+      defectId: d.defectId,
+      code: d.code,
+      nameTh: d.nameTh,
+      part: ref.part ?? null,
+    });
+  }
+  return out;
+}
+
 function toChecklistVersionHistoryItem(it: {
   seq: number;
   topicCode?: string | null;
@@ -49,6 +212,7 @@ function toChecklistVersionHistoryItem(it: {
   videoRule?: string | null;
   animationType?: AnimationType | null;
   helpText?: string | null;
+  defects?: ChecklistVersionHistoryDefect[];
 }): ChecklistVersionHistoryItem {
   return {
     seq: it.seq,
@@ -60,6 +224,7 @@ function toChecklistVersionHistoryItem(it: {
     videoRule: it.videoRule === "ALWAYS" || it.videoRule === "ON_FAIL" ? it.videoRule : "NONE",
     animationType: it.animationType ?? null,
     helpText: it.helpText ?? null,
+    ...(it.defects ? { defects: it.defects } : {}),
   };
 }
 
@@ -78,6 +243,12 @@ const INITIAL_MEMORY_TEMPLATES: MemoryTemplateRecord[] = [
       id: 1000 + idx + 1,
       seq: idx + 1,
     })),
+    itemDefectRefs: {
+      1001: [{ defectId: 5, part: "ถัง" }, { defectId: 11, part: null }],
+      1002: [{ defectId: 10, part: "ฐาน" }, { defectId: 3, part: null }],
+      1005: [{ defectId: 8, part: "ข้อต่อ/วาล์ว" }],
+      1006: [{ defectId: 122, part: null }],
+    },
   },
   {
     templateId: 201,
@@ -93,6 +264,10 @@ const INITIAL_MEMORY_TEMPLATES: MemoryTemplateRecord[] = [
       id: 3000 + idx + 1,
       seq: idx + 1,
     })),
+    itemDefectRefs: {
+      3001: [{ defectId: 5, part: "ถัง" }],
+      3004: [{ defectId: 120, part: "หัวปั๊ม" }, { defectId: 121, part: null }],
+    },
   },
   {
     templateId: 301,
@@ -113,6 +288,10 @@ const INITIAL_MEMORY_TEMPLATES: MemoryTemplateRecord[] = [
       id: 5000 + idx + 1,
       seq: idx + 1,
     })),
+    itemDefectRefs: {
+      5001: [{ defectId: 5, part: "ถัง" }],
+      5003: [{ defectId: 8, part: "ข้อต่อ/วาล์ว" }],
+    },
   },
   {
     templateId: 102,
@@ -128,6 +307,9 @@ const INITIAL_MEMORY_TEMPLATES: MemoryTemplateRecord[] = [
       id: 2000 + idx + 1,
       seq: idx + 1,
     })),
+    itemDefectRefs: {
+      2001: [{ defectId: 5, part: "ถัง" }, { defectId: 11, part: null }],
+    },
   },
   {
     templateId: 202,
@@ -143,6 +325,7 @@ const INITIAL_MEMORY_TEMPLATES: MemoryTemplateRecord[] = [
       id: 4000 + idx + 1,
       seq: idx + 1,
     })),
+    itemDefectRefs: {},
   },
   {
     templateId: 302,
@@ -162,6 +345,7 @@ const INITIAL_MEMORY_TEMPLATES: MemoryTemplateRecord[] = [
       id: 6000 + idx + 1,
       seq: idx + 1,
     })),
+    itemDefectRefs: {},
   },
 ];
 
@@ -192,8 +376,11 @@ const INITIAL_MEMORY_MODELS: MemoryModelLink[] = [
   },
 ];
 
+export class DuplicateTemplateCode extends Error {}
+
 let memoryTemplates: MemoryTemplateRecord[] = structuredClone(INITIAL_MEMORY_TEMPLATES);
 let memoryModels: MemoryModelLink[] = structuredClone(INITIAL_MEMORY_MODELS);
+let memoryDefectCatalog: MasterDefectCatalogItem[] = structuredClone(INITIAL_MEMORY_DEFECT_CATALOG);
 let nextTemplateId = 500;
 let nextItemId = 9000;
 let nextVersionId = 8000;
@@ -201,52 +388,92 @@ let nextVersionId = 8000;
 export function resetMemoryModelChecklists(): void {
   memoryTemplates = structuredClone(INITIAL_MEMORY_TEMPLATES);
   memoryModels = structuredClone(INITIAL_MEMORY_MODELS);
+  memoryDefectCatalog = structuredClone(INITIAL_MEMORY_DEFECT_CATALOG);
   nextTemplateId = 500;
   nextItemId = 9000;
   nextVersionId = 8000;
 }
 
-function loadMemoryModelChecklistPayload(query: {
-  templateId?: number;
-  modelId?: number;
-  role?: InspectionRole;
-}): ModelChecklistPayload {
-  const matchedById = query.templateId
-    ? memoryTemplates.find((t) => t.templateId === query.templateId)
-    : undefined;
-  const role: InspectionRole = matchedById
-    ? matchedById.role
-    : query.role === "QA"
-    ? "QA"
-    : "QC";
-  const roleTemplates = memoryTemplates.filter((t) => t.role === role);
-
-  const templateSummaries: ChecklistTemplateSummary[] = roleTemplates.map((t) => {
-    const linkedModels = memoryModels
-      .filter((m) => m.templates[role] === t.templateId)
-      .map((m) => ({
+function linkedModelsForTemplate(
+  templateId: number,
+  templateRole: TemplateRole,
+  models: readonly {
+    modelId: number;
+    modelCode: string;
+    modelDescription: string | null;
+    brandName: string;
+    qcTemplateId: number | null;
+    qaTemplateId: number | null;
+  }[],
+): ChecklistTemplateLinkedModel[] {
+  const linked: ChecklistTemplateLinkedModel[] = [];
+  for (const m of models) {
+    const roles: InspectionRole[] = [];
+    if ((templateRole === "QC" || templateRole === "BOTH") && m.qcTemplateId === templateId) {
+      roles.push("QC");
+    }
+    if ((templateRole === "QA" || templateRole === "BOTH") && m.qaTemplateId === templateId) {
+      roles.push("QA");
+    }
+    if (roles.length > 0) {
+      linked.push({
         modelId: m.modelId,
         modelCode: m.modelCode,
         modelDescription: m.modelDescription,
         brandName: m.brandName,
-      }));
-    return {
-      templateId: t.templateId,
-      templateCode: t.templateCode,
-      templateName: t.templateName,
-      role: t.role,
-      scope: t.scope,
-      versionId: t.versionId,
-      versionNo: t.versionNo,
-      itemCount: t.items.length,
-      updatedAt: t.updatedAt,
-      linkedModels,
-    };
-  });
+        roles,
+      });
+    }
+  }
+  return linked;
+}
 
+function loadMemoryModelChecklistPayload(query: {
+  templateId?: number;
+  modelId?: number;
+  role?: TemplateRole;
+}): ModelChecklistPayload {
+  const matchedById = query.templateId
+    ? memoryTemplates.find((t) => t.templateId === query.templateId)
+    : undefined;
+  const role: TemplateRole = matchedById
+    ? matchedById.role
+    : normalizeTemplateRole(query.role, "QC");
+
+  const matchingTemplates =
+    role === "BOTH"
+      ? memoryTemplates.filter((t) => t.role === "BOTH" || t.templateId === query.templateId)
+      : memoryTemplates.filter(
+          (t) => templateSupportsRole(t.role, role) || t.templateId === query.templateId,
+        );
+  const roleTemplates = matchingTemplates.length > 0 ? matchingTemplates : memoryTemplates;
+
+  const flatModels = memoryModels.map((m) => ({
+    modelId: m.modelId,
+    modelCode: m.modelCode,
+    modelDescription: m.modelDescription,
+    brandName: m.brandName,
+    qcTemplateId: m.templates.QC,
+    qaTemplateId: m.templates.QA,
+  }));
+
+  const templateSummaries: ChecklistTemplateSummary[] = roleTemplates.map((t) => ({
+    templateId: t.templateId,
+    templateCode: t.templateCode,
+    templateName: t.templateName,
+    role: t.role,
+    scope: t.scope,
+    versionId: t.versionId,
+    versionNo: t.versionNo,
+    itemCount: t.items.length,
+    updatedAt: t.updatedAt,
+    linkedModels: linkedModelsForTemplate(t.templateId, t.role, flatModels),
+  }));
+
+  const inspectionRole: InspectionRole = role === "QA" ? "QA" : "QC";
   const modelSummaries: ModelChecklistSummary[] = memoryModels.map((m) => {
-    const tplId = m.templates[role];
-    const tpl = roleTemplates.find((t) => t.templateId === tplId) ?? roleTemplates[0];
+    const tplId = m.templates[inspectionRole];
+    const tpl = memoryTemplates.find((t) => t.templateId === tplId);
     return {
       modelId: m.modelId,
       modelCode: m.modelCode,
@@ -255,6 +482,8 @@ function loadMemoryModelChecklistPayload(query: {
       pumpTypeName: m.pumpTypeName,
       role,
       templateId: tplId ?? null,
+      qcTemplateId: m.templates.QC,
+      qaTemplateId: m.templates.QA,
       templateCode: tpl?.templateCode ?? "",
       templateName: tpl?.templateName ?? "",
       versionId: tpl?.versionId ?? 1,
@@ -269,7 +498,7 @@ function loadMemoryModelChecklistPayload(query: {
 
   let selectedTemplate = roleTemplates.find((t) => t.templateId === query.templateId);
   if (!selectedTemplate && query.modelId) {
-    const linkedTplId = selectedModel?.templates[role];
+    const linkedTplId = selectedModel?.templates[inspectionRole];
     selectedTemplate = roleTemplates.find((t) => t.templateId === linkedTplId);
   }
   if (!selectedTemplate) {
@@ -281,9 +510,15 @@ function loadMemoryModelChecklistPayload(query: {
     selectedTemplateId: selectedTemplate.templateId,
     models: modelSummaries,
     selectedModelId: selectedModel.modelId,
-    role,
+    role: selectedTemplate.role,
     activeVersionNo: selectedTemplate.versionNo,
     items: selectedTemplate.items,
+    itemDefects: hydrateItemDefects(
+      selectedTemplate.items,
+      selectedTemplate.itemDefectRefs,
+      memoryDefectCatalog,
+    ),
+    defectCatalog: structuredClone(memoryDefectCatalog),
     masterPool: MASTER_CHECKLIST_POOL,
   };
 }
@@ -295,26 +530,42 @@ function saveMemoryModelChecklist(
   templateId: number;
   templateCode: string;
   templateName: string;
+  role: TemplateRole;
   versionId: number;
   versionNo: number;
   itemCount: number;
   modelCode: string;
 } | null {
-  const newItems: InspectionItem[] = input.items.map((item, idx) => ({
-    id: ++nextItemId,
-    seq: idx + 1,
-    topicCode: item.topicCode,
-    title: item.title,
-    inputType: item.inputType,
-    isRequired: item.isRequired,
-    photoRule: item.photoRule,
-    videoRule: item.videoRule,
-    animationType: item.animationType,
-    helpText: item.helpText,
-  }));
+  const newItems: InspectionItem[] = [];
+  const newItemDefectRefs: Record<number, ChecklistItemDefectInput[]> = {};
+
+  for (let idx = 0; idx < input.items.length; idx++) {
+    const item = input.items[idx];
+    const id = ++nextItemId;
+    newItems.push({
+      id,
+      seq: idx + 1,
+      topicCode: item.topicCode,
+      title: item.title,
+      inputType: item.inputType,
+      isRequired: item.isRequired,
+      photoRule: item.photoRule,
+      videoRule: item.videoRule,
+      animationType: item.animationType,
+      helpText: item.helpText,
+    });
+    if (item.defects !== undefined) {
+      newItemDefectRefs[id] = item.defects;
+    }
+  }
 
   const actorCode = userMeta?.employeeCode ?? "04712";
   const actorName = userMeta?.fullName ?? "สมศักดิ์ สดใส (QC Head)";
+
+  if (input.templateCode && memoryTemplates.some((t) =>
+    (input.isNewTemplate || t.templateId !== input.templateId) &&
+    t.templateCode.toLowerCase() === input.templateCode?.toLowerCase()
+  )) throw new DuplicateTemplateCode();
 
   if (input.isNewTemplate) {
     const newTplId = ++nextTemplateId;
@@ -333,6 +584,7 @@ function saveMemoryModelChecklist(
       versionNo: 1,
       updatedAt: now,
       items: newItems,
+      itemDefectRefs: newItemDefectRefs,
       history: [
         {
           versionId: newVersionId,
@@ -343,7 +595,12 @@ function saveMemoryModelChecklist(
           publishedByCode: actorCode,
           publishedByName: actorName,
           itemCount: newItems.length,
-          items: newItems.map(toChecklistVersionHistoryItem),
+          items: newItems.map((it) =>
+            toChecklistVersionHistoryItem({
+              ...it,
+              defects: toHistoryDefects(newItemDefectRefs[it.id], memoryDefectCatalog),
+            }),
+          ),
         },
       ],
       auditLogs: [
@@ -366,6 +623,7 @@ function saveMemoryModelChecklist(
       templateId: newTplId,
       templateCode: code,
       templateName: name,
+      role: input.role,
       versionId: newVersionId,
       versionNo: 1,
       itemCount: newItems.length,
@@ -373,21 +631,34 @@ function saveMemoryModelChecklist(
     };
   }
 
-  let targetTpl = memoryTemplates.find(
-    (t) => t.templateId === input.templateId,
-  );
+  let targetTpl = memoryTemplates.find((t) => t.templateId === input.templateId);
   let targetModelCode = targetTpl?.templateCode ?? "";
 
   if (!targetTpl && input.modelId) {
     const model = memoryModels.find((m) => m.modelId === input.modelId);
     if (!model) return null;
     targetModelCode = model.modelCode;
-    const tplId = model.templates[input.role];
+    const side: InspectionRole = input.role === "QA" ? "QA" : "QC";
+    const tplId = model.templates[side];
     targetTpl = memoryTemplates.find((t) => t.templateId === tplId);
   }
 
   if (!targetTpl) return null;
   if (!targetModelCode) targetModelCode = targetTpl.templateCode;
+
+  // Preserve previous defects for items where caller omitted `defects`
+  for (let idx = 0; idx < input.items.length; idx++) {
+    const rawIt = input.items[idx];
+    const createdIt = newItems[idx];
+    if (rawIt.defects === undefined) {
+      const prevMatch =
+        targetTpl.items.find((p) => p.title === createdIt.title) ??
+        targetTpl.items.find((p) => p.seq === createdIt.seq);
+      if (prevMatch && targetTpl.itemDefectRefs[prevMatch.id]) {
+        newItemDefectRefs[createdIt.id] = structuredClone(targetTpl.itemDefectRefs[prevMatch.id]);
+      }
+    }
+  }
 
   if (!targetTpl.history || targetTpl.history.length === 0) {
     targetTpl.history = [
@@ -400,7 +671,12 @@ function saveMemoryModelChecklist(
         publishedByCode: "04712",
         publishedByName: "สมศักดิ์ สดใส (QC Head)",
         itemCount: targetTpl.items.length,
-        items: targetTpl.items.map(toChecklistVersionHistoryItem),
+        items: targetTpl.items.map((it) =>
+          toChecklistVersionHistoryItem({
+            ...it,
+            defects: toHistoryDefects(targetTpl!.itemDefectRefs[it.id], memoryDefectCatalog),
+          }),
+        ),
       },
     ];
   }
@@ -412,10 +688,12 @@ function saveMemoryModelChecklist(
   if (input.templateName) targetTpl.templateName = input.templateName;
   if (input.templateCode) targetTpl.templateCode = input.templateCode;
   if (input.scope !== undefined) targetTpl.scope = input.scope;
+  targetTpl.role = input.role;
   targetTpl.versionId = newVersionId;
   targetTpl.versionNo = newVersionNo;
   targetTpl.updatedAt = now;
   targetTpl.items = newItems;
+  targetTpl.itemDefectRefs = newItemDefectRefs;
 
   targetTpl.history.unshift({
     versionId: newVersionId,
@@ -426,7 +704,12 @@ function saveMemoryModelChecklist(
     publishedByCode: actorCode,
     publishedByName: actorName,
     itemCount: newItems.length,
-    items: newItems.map(toChecklistVersionHistoryItem),
+    items: newItems.map((it) =>
+      toChecklistVersionHistoryItem({
+        ...it,
+        defects: toHistoryDefects(newItemDefectRefs[it.id], memoryDefectCatalog),
+      }),
+    ),
   });
 
   if (!targetTpl.auditLogs) targetTpl.auditLogs = [];
@@ -446,6 +729,7 @@ function saveMemoryModelChecklist(
     templateId: targetTpl.templateId,
     templateCode: targetTpl.templateCode,
     templateName: targetTpl.templateName,
+    role: targetTpl.role,
     versionId: newVersionId,
     versionNo: newVersionNo,
     itemCount: newItems.length,
@@ -454,16 +738,13 @@ function saveMemoryModelChecklist(
 }
 
 function switchMemoryChecklistTemplateVersion(
-  input: {
-    templateId: number;
-    versionId: number;
-  },
+  input: { templateId: number; versionId: number },
   userMeta?: { employeeCode?: string; fullName?: string },
 ): {
   templateId: number;
   templateCode: string;
   templateName: string;
-  role: InspectionRole;
+  role: TemplateRole;
   versionId: number;
   versionNo: number;
   itemCount: number;
@@ -482,7 +763,12 @@ function switchMemoryChecklistTemplateVersion(
         publishedByCode: "04712",
         publishedByName: "สมศักดิ์ สดใส (QC Head)",
         itemCount: targetTpl.items.length,
-        items: targetTpl.items.map(toChecklistVersionHistoryItem),
+        items: targetTpl.items.map((it) =>
+          toChecklistVersionHistoryItem({
+            ...it,
+            defects: toHistoryDefects(targetTpl.itemDefectRefs[it.id], memoryDefectCatalog),
+          }),
+        ),
       },
     ];
   }
@@ -492,18 +778,26 @@ function switchMemoryChecklistTemplateVersion(
 
   targetTpl.versionId = ver.versionId;
   targetTpl.versionNo = ver.versionNo;
-  targetTpl.items = ver.items.map((it, idx) => ({
-    id: ++nextItemId,
-    seq: it.seq || idx + 1,
-    topicCode: it.topicCode,
-    title: it.title,
-    inputType: it.inputType,
-    isRequired: it.isRequired,
-    photoRule: it.photoRule,
-    videoRule: it.videoRule,
-    animationType: it.animationType ?? "GENERAL_CHECK",
-    helpText: it.helpText,
-  }));
+  const restoredRefs: Record<number, ChecklistItemDefectInput[]> = {};
+  targetTpl.items = ver.items.map((it, idx) => {
+    const id = ++nextItemId;
+    if (it.defects) {
+      restoredRefs[id] = it.defects.map((d) => ({ defectId: d.defectId, part: d.part }));
+    }
+    return {
+      id,
+      seq: it.seq || idx + 1,
+      topicCode: it.topicCode,
+      title: it.title,
+      inputType: it.inputType,
+      isRequired: it.isRequired,
+      photoRule: it.photoRule,
+      videoRule: it.videoRule,
+      animationType: it.animationType ?? "GENERAL_CHECK",
+      helpText: it.helpText,
+    };
+  });
+  targetTpl.itemDefectRefs = restoredRefs;
   targetTpl.updatedAt = new Date().toISOString();
 
   const actorCode = userMeta?.employeeCode ?? "04712";
@@ -534,13 +828,200 @@ function switchMemoryChecklistTemplateVersion(
 }
 
 /**
- * Assign a Checklist Template to a Master Model (or unassign if templateId is null).
+ * Update Master Defect fields (severity_puma, severity_other, is_concession, requires_value, value_hint, name_th)
+ * directly from Template Builder and sync active item_defects / item_defect_dispositions (two-way sync).
+ */
+export async function updateMasterDefectFromChecklist(
+  userId: string,
+  input: UpdateMasterDefectData,
+): Promise<{
+  before: MasterDefectCatalogItem;
+  after: MasterDefectCatalogItem;
+} | null> {
+  if (!dbConfigured()) {
+    const idx = memoryDefectCatalog.findIndex((d) => d.defectId === input.defectId);
+    if (idx < 0) return null;
+    const before = structuredClone(memoryDefectCatalog[idx]);
+    const after: MasterDefectCatalogItem = {
+      ...before,
+      nameTh: input.nameTh ?? before.nameTh,
+      severityPuma: input.severityPuma,
+      severityOther: input.severityOther,
+      isConcession: input.isConcession,
+      requiresValue: input.requiresValue,
+      valueHint: input.valueHint,
+    };
+    memoryDefectCatalog[idx] = after;
+    return { before, after };
+  }
+
+  const pool = await getPool();
+  const numericUserId = /^\d+$/.test(userId) ? Number(userId) : null;
+
+  const colCheck = await pool.request().query(`
+    SELECT COL_LENGTH(N'dbo.defects', N'severity_puma') AS has_excel_cols
+  `);
+  const hasExcelCols = colCheck.recordset[0]?.has_excel_cols != null;
+
+  const currentRes = await pool
+    .request()
+    .input("defectId", sql.Int, input.defectId)
+    .query(
+      hasExcelCols
+        ? `
+          SELECT id, code, name_th, category, severity, severity_puma, severity_other,
+                 is_concession, requires_value, value_hint, requires_video
+            FROM dbo.defects
+           WHERE id = @defectId
+        `
+        : `
+          SELECT id, code, name_th, category, severity, requires_video
+            FROM dbo.defects
+           WHERE id = @defectId
+        `,
+    );
+  if (currentRes.recordset.length === 0) return null;
+  const row = currentRes.recordset[0];
+
+  const before: MasterDefectCatalogItem = {
+    defectId: Number(row.id),
+    code: String(row.code),
+    nameTh: String(row.name_th),
+    category: row.category ? String(row.category) : null,
+    severityPuma: (hasExcelCols ? row.severity_puma : row.severity) as BrandSeverity,
+    severityOther: (hasExcelCols ? row.severity_other : row.severity) as BrandSeverity,
+    isConcession: hasExcelCols ? Boolean(row.is_concession) : false,
+    requiresValue: hasExcelCols ? Boolean(row.requires_value) : false,
+    valueHint: hasExcelCols && row.value_hint ? String(row.value_hint) : null,
+    requiresVideo: Boolean(row.requires_video),
+  };
+
+  const nextNameTh = input.nameTh ?? before.nameTh;
+  const overallSeverity = deriveDefectSeverity(input.severityPuma, input.severityOther);
+  const pumaActive = input.severityPuma !== "NA";
+  const otherActive = input.severityOther !== "NA";
+  const pumaDisposition = defaultDispositionForDefect(input.severityPuma, input.isConcession);
+  const otherDisposition = defaultDispositionForDefect(input.severityOther, input.isConcession);
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+
+  try {
+    if (hasExcelCols) {
+      await new sql.Request(tx)
+        .input("defectId", sql.Int, input.defectId)
+        .input("nameTh", sql.NVarChar(200), nextNameTh)
+        .input("severity", sql.VarChar(8), overallSeverity)
+        .input("sevPuma", sql.VarChar(8), input.severityPuma)
+        .input("sevOther", sql.VarChar(8), input.severityOther)
+        .input("isConcession", sql.Bit, input.isConcession ? 1 : 0)
+        .input("requiresValue", sql.Bit, input.requiresValue ? 1 : 0)
+        .input("valueHint", sql.NVarChar(200), input.valueHint)
+        .input("userId", sql.BigInt, numericUserId)
+        .query(`
+          UPDATE dbo.defects
+             SET name_th = @nameTh,
+                 severity = @severity,
+                 severity_puma = @sevPuma,
+                 severity_other = @sevOther,
+                 is_concession = @isConcession,
+                 requires_value = @requiresValue,
+                 value_hint = @valueHint,
+                 updated_at = SYSUTCDATETIME(),
+                 updated_by = @userId
+           WHERE id = @defectId
+        `);
+    } else {
+      await new sql.Request(tx)
+        .input("defectId", sql.Int, input.defectId)
+        .input("nameTh", sql.NVarChar(200), nextNameTh)
+        .input("severity", sql.VarChar(8), overallSeverity)
+        .input("userId", sql.BigInt, numericUserId)
+        .query(`
+          UPDATE dbo.defects
+             SET name_th = @nameTh,
+                 severity = @severity,
+                 updated_at = SYSUTCDATETIME(),
+                 updated_by = @userId
+           WHERE id = @defectId
+        `);
+    }
+
+    // Keep linked item_defects and brand dispositions in sync with Master Defect
+    await new sql.Request(tx)
+      .input("defectId", sql.Int, input.defectId)
+      .input("severity", sql.VarChar(8), overallSeverity)
+      .input("userId", sql.BigInt, numericUserId)
+      .query(`
+        UPDATE dbo.item_defects
+           SET severity = @severity,
+               updated_at = SYSUTCDATETIME(),
+               updated_by = @userId
+         WHERE defect_id = @defectId AND is_active = 1
+      `);
+
+    const syncBrand = async (brandGroup: "PUMA" | "OTHER", active: boolean, disp: string) => {
+      await new sql.Request(tx)
+        .input("defectId", sql.Int, input.defectId)
+        .input("brandGroup", sql.VarChar(8), brandGroup)
+        .input("disp", sql.VarChar(10), disp)
+        .input("active", sql.Bit, active ? 1 : 0)
+        .input("userId", sql.BigInt, numericUserId)
+        .query(`
+          UPDATE idd
+             SET idd.disposition = @disp,
+                 idd.is_active = @active,
+                 idd.updated_at = SYSUTCDATETIME(),
+                 idd.updated_by = @userId
+            FROM dbo.item_defect_dispositions idd
+            JOIN dbo.item_defects idf ON idf.id = idd.item_defect_id
+           WHERE idf.defect_id = @defectId
+             AND idd.brand_group = @brandGroup;
+
+          INSERT INTO dbo.item_defect_dispositions (item_defect_id, brand_group, disposition, is_active, created_by, updated_by)
+          SELECT idf.id, @brandGroup, @disp, @active, @userId, @userId
+            FROM dbo.item_defects idf
+           WHERE idf.defect_id = @defectId
+             AND idf.is_active = 1
+             AND NOT EXISTS (
+               SELECT 1
+                 FROM dbo.item_defect_dispositions x
+                WHERE x.item_defect_id = idf.id
+                  AND x.brand_group = @brandGroup
+             );
+        `);
+    };
+
+    await syncBrand("PUMA", pumaActive, pumaDisposition);
+    await syncBrand("OTHER", otherActive, otherDisposition);
+
+    await tx.commit();
+
+    const after: MasterDefectCatalogItem = {
+      ...before,
+      nameTh: nextNameTh,
+      severityPuma: input.severityPuma,
+      severityOther: input.severityOther,
+      isConcession: input.isConcession,
+      requiresValue: input.requiresValue,
+      valueHint: input.valueHint,
+    };
+
+    return { before, after };
+  } catch (error) {
+    await tx.rollback();
+    throw error;
+  }
+}
+
+/**
+ * Assign a Checklist Template to a Master Model for QC, QA, or BOTH sides (or unassign if templateId is null).
  */
 export async function assignModelChecklistTemplate(
   userId: string,
   input: {
     modelId: number;
-    role: InspectionRole;
+    role: TemplateRole;
     templateId: number | null;
   },
 ): Promise<{ modelId: number; modelCode: string; templateId: number | null; templateName: string | null } | null> {
@@ -548,9 +1029,13 @@ export async function assignModelChecklistTemplate(
     const model = memoryModels.find((m) => m.modelId === input.modelId);
     if (!model) return null;
     if (input.templateId !== null) {
-      const tpl = memoryTemplates.find((t) => t.templateId === input.templateId && t.role === input.role);
+      const tpl = memoryTemplates.find((t) => t.templateId === input.templateId);
       if (!tpl) return null;
-      model.templates[input.role] = tpl.templateId;
+      if (input.role === "BOTH" && tpl.role !== "BOTH") return null;
+      if (input.role === "QC" && !templateSupportsRole(tpl.role, "QC")) return null;
+      if (input.role === "QA" && !templateSupportsRole(tpl.role, "QA")) return null;
+      if (input.role === "BOTH" || input.role === "QC") model.templates.QC = tpl.templateId;
+      if (input.role === "BOTH" || input.role === "QA") model.templates.QA = tpl.templateId;
       return {
         modelId: model.modelId,
         modelCode: model.modelCode,
@@ -558,7 +1043,8 @@ export async function assignModelChecklistTemplate(
         templateName: tpl.templateName,
       };
     }
-    model.templates[input.role] = null;
+    if (input.role === "BOTH" || input.role === "QC") model.templates.QC = null;
+    if (input.role === "BOTH" || input.role === "QA") model.templates.QA = null;
     return {
       modelId: model.modelId,
       modelCode: model.modelCode,
@@ -583,39 +1069,50 @@ export async function assignModelChecklistTemplate(
     const tplRes = await pool
       .request()
       .input("templateId", sql.Int, input.templateId)
-      .query(`SELECT id, name, current_version_id FROM dbo.checklist_templates WHERE id = @templateId`);
+      .query(`SELECT id, name, role, current_version_id FROM dbo.checklist_templates WHERE id = @templateId`);
     if (tplRes.recordset.length === 0) return null;
+    const tplRole = normalizeTemplateRole(tplRes.recordset[0].role);
+    if (input.role === "BOTH" && tplRole !== "BOTH") return null;
+    if (input.role === "QC" && !templateSupportsRole(tplRole, "QC")) return null;
+    if (input.role === "QA" && !templateSupportsRole(tplRole, "QA")) return null;
     templateName = String(tplRes.recordset[0].name);
-    currentVersionId = tplRes.recordset[0].current_version_id ? Number(tplRes.recordset[0].current_version_id) : null;
+    currentVersionId = tplRes.recordset[0].current_version_id
+      ? Number(tplRes.recordset[0].current_version_id)
+      : null;
   }
 
-  const modelTemplateCol = input.role === "QA" ? "qa_template_id" : "qc_template_id";
-  await pool
-    .request()
-    .input("modelId", sql.Int, input.modelId)
-    .input("templateId", sql.Int, input.templateId)
-    .input("userId", sql.BigInt, numericUserId)
-    .query(`
-      UPDATE dbo.models
-         SET ${modelTemplateCol} = @templateId,
-             updated_at = SYSUTCDATETIME(),
-             updated_by = @userId
-       WHERE id = @modelId
-    `);
+  const sides: InspectionRole[] =
+    input.role === "BOTH" ? ["QC", "QA"] : [input.role === "QA" ? "QA" : "QC"];
 
-  if (currentVersionId) {
-    const planVersionCol = input.role === "QA" ? "qa_template_version_id" : "qc_template_version_id";
+  for (const side of sides) {
+    const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
     await pool
       .request()
       .input("modelId", sql.Int, input.modelId)
-      .input("versionId", sql.Int, currentVersionId)
+      .input("templateId", sql.Int, input.templateId)
+      .input("userId", sql.BigInt, numericUserId)
       .query(`
-        UPDATE dbo.plans
-           SET ${planVersionCol} = @versionId,
-               updated_at = SYSUTCDATETIME()
-         WHERE model_id = @modelId
-           AND status IN ('OPEN', 'IN_PROGRESS')
+        UPDATE dbo.models
+           SET ${modelTemplateCol} = @templateId,
+               updated_at = SYSUTCDATETIME(),
+               updated_by = @userId
+         WHERE id = @modelId
       `);
+
+    if (currentVersionId) {
+      const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
+      await pool
+        .request()
+        .input("modelId", sql.Int, input.modelId)
+        .input("versionId", sql.Int, currentVersionId)
+        .query(`
+          UPDATE dbo.plans
+             SET ${planVersionCol} = @versionId,
+                 updated_at = SYSUTCDATETIME()
+           WHERE model_id = @modelId
+             AND status IN ('OPEN', 'IN_PROGRESS')
+        `);
+    }
   }
 
   return {
@@ -641,7 +1138,7 @@ export async function switchChecklistTemplateVersion(
   templateId: number;
   templateCode: string;
   templateName: string;
-  role: InspectionRole;
+  role: TemplateRole;
   versionId: number;
   versionNo: number;
   itemCount: number;
@@ -660,7 +1157,7 @@ export async function switchChecklistTemplateVersion(
     .query(`SELECT id, code, name, role FROM dbo.checklist_templates WHERE id = @templateId`);
   if (tplRes.recordset.length === 0) return null;
   const tpl = tplRes.recordset[0];
-  const role: InspectionRole = tpl.role === "QA" ? "QA" : "QC";
+  const role: TemplateRole = normalizeTemplateRole(tpl.role);
 
   // 2. Verify version exists and belongs to this template
   const verRes = await pool
@@ -696,21 +1193,24 @@ export async function switchChecklistTemplateVersion(
          WHERE id = @templateId
       `);
 
-    // 4. Update plans that are OPEN or IN_PROGRESS
-    const modelTemplateCol = role === "QA" ? "qa_template_id" : "qc_template_id";
-    const planVersionCol = role === "QA" ? "qa_template_version_id" : "qc_template_version_id";
-    await new sql.Request(tx)
-      .input("templateId", sql.Int, input.templateId)
-      .input("versionId", sql.Int, input.versionId)
-      .query(`
-        UPDATE p
-           SET p.${planVersionCol} = @versionId,
-               p.updated_at = SYSUTCDATETIME()
-          FROM dbo.plans p
-          JOIN dbo.models m ON m.id = p.model_id
-         WHERE m.${modelTemplateCol} = @templateId
-           AND p.status IN ('OPEN', 'IN_PROGRESS')
-      `);
+    // 4. Update plans that are OPEN or IN_PROGRESS (for QC, QA, or both when role = BOTH)
+    const sides: InspectionRole[] = role === "BOTH" ? ["QC", "QA"] : [role];
+    for (const side of sides) {
+      const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
+      const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
+      await new sql.Request(tx)
+        .input("templateId", sql.Int, input.templateId)
+        .input("versionId", sql.Int, input.versionId)
+        .query(`
+          UPDATE p
+             SET p.${planVersionCol} = @versionId,
+                 p.updated_at = SYSUTCDATETIME()
+            FROM dbo.plans p
+            JOIN dbo.models m ON m.id = p.model_id
+           WHERE m.${modelTemplateCol} = @templateId
+             AND p.status IN ('OPEN', 'IN_PROGRESS')
+        `);
+    }
 
     await tx.commit();
 
@@ -729,19 +1229,59 @@ export async function switchChecklistTemplateVersion(
   }
 }
 
+async function loadSqlDefectCatalog(
+  pool: Awaited<ReturnType<typeof getPool>>,
+): Promise<MasterDefectCatalogItem[]> {
+  const colCheck = await pool.request().query(`
+    SELECT COL_LENGTH(N'dbo.defects', N'severity_puma') AS has_excel_cols
+  `);
+  const hasExcelCols = colCheck.recordset[0]?.has_excel_cols != null;
+
+  const res = await pool.request().query(
+    hasExcelCols
+      ? `
+        SELECT id, code, name_th, category, severity, severity_puma, severity_other,
+               is_concession, requires_value, value_hint, requires_video
+          FROM dbo.defects
+         WHERE is_active = 1
+         ORDER BY code ASC
+      `
+      : `
+        SELECT id, code, name_th, category, severity, requires_video
+          FROM dbo.defects
+         WHERE is_active = 1
+         ORDER BY code ASC
+      `,
+  );
+
+  return res.recordset.map((r) => ({
+    defectId: Number(r.id),
+    code: String(r.code),
+    nameTh: String(r.name_th),
+    category: r.category ? String(r.category) : null,
+    severityPuma: (hasExcelCols ? r.severity_puma : r.severity) as BrandSeverity,
+    severityOther: (hasExcelCols ? r.severity_other : r.severity) as BrandSeverity,
+    isConcession: hasExcelCols ? Boolean(r.is_concession) : false,
+    requiresValue: hasExcelCols ? Boolean(r.requires_value) : false,
+    valueHint: hasExcelCols && r.value_hint ? String(r.value_hint) : null,
+    requiresVideo: Boolean(r.requires_video),
+  }));
+}
+
 /**
- * Load all active Checklist Templates (Template 1, 2, 3...), models, and the steps of the selected template.
+ * Load all active Checklist Templates (Template 1, 2, 3...), models, active steps,
+ * per-step bound defects, and the active Master Defect catalog.
  */
 export async function loadModelChecklistPayload(query: {
   templateId?: number;
   modelId?: number;
-  role?: InspectionRole;
+  role?: TemplateRole;
 }): Promise<ModelChecklistPayload> {
   if (!dbConfigured()) {
     return loadMemoryModelChecklistPayload(query);
   }
 
-  let role: InspectionRole = query.role === "QA" ? "QA" : "QC";
+  let role: TemplateRole = normalizeTemplateRole(query.role, "QC");
   const pool = await getPool();
 
   if (query.templateId) {
@@ -750,11 +1290,11 @@ export async function loadModelChecklistPayload(query: {
       .input("targetTplId", sql.Int, query.templateId)
       .query(`SELECT role FROM dbo.checklist_templates WHERE id = @targetTplId`);
     if (targetTplRes.recordset.length > 0) {
-      role = targetTplRes.recordset[0].role === "QA" ? "QA" : "QC";
+      role = normalizeTemplateRole(targetTplRes.recordset[0].role);
     }
   }
 
-  // 1. Load all active templates for this role (plus the explicitly requested templateId even if inactive)
+  // 1. Load active templates matching this role (or shared BOTH templates)
   const templatesRes = await pool
     .request()
     .input("role", sql.VarChar(8), role)
@@ -766,7 +1306,7 @@ export async function loadModelChecklistPayload(query: {
              t.role,
              t.scope,
              ISNULL(tv.version_id, 0) AS version_id,
-             ISNULL(tv.version_no, 1) AS version_no,
+             ISNULL(tv.version_no, 0) AS version_no,
              COALESCE(tv.updated_at, t.updated_at) AS updated_at,
              ISNULL(ic.item_count, 0) AS item_count
         FROM dbo.checklist_templates t
@@ -788,29 +1328,31 @@ export async function loadModelChecklistPayload(query: {
            WHERE ci.version_id = tv.version_id AND ci.is_active = 1
         ) ic
        WHERE (t.is_active = 1 OR t.id = @targetTemplateId)
-         AND t.role = @role
+         AND (
+           t.id = @targetTemplateId
+           OR (@role = 'BOTH' AND t.role = 'BOTH')
+           OR (@role IN ('QC', 'QA') AND t.role IN (@role, 'BOTH'))
+         )
        ORDER BY
          CASE WHEN t.code LIKE 'MDL-%' THEN 1 ELSE 0 END,
          t.id ASC
     `);
 
-  // 2. Load all active models and their linked templates
-  const modelsRes = await pool
-    .request()
-    .input("role", sql.VarChar(8), role)
-    .query(`
-      SELECT m.id AS model_id,
-             m.code AS model_code,
-             m.description AS model_desc,
-             b.name AS brand_name,
-             pt.name AS pump_type_name,
-             CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END AS assigned_template_id
-        FROM dbo.models m
-        JOIN dbo.brands b ON b.id = m.brand_id
-        LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
-       WHERE m.is_active = 1
-       ORDER BY m.code ASC
-    `);
+  // 2. Load all active models with BOTH QC & QA template bindings
+  const modelsRes = await pool.request().query(`
+    SELECT m.id AS model_id,
+           m.code AS model_code,
+           m.description AS model_desc,
+           b.name AS brand_name,
+           pt.name AS pump_type_name,
+           m.qc_template_id,
+           m.qa_template_id
+      FROM dbo.models m
+      JOIN dbo.brands b ON b.id = m.brand_id
+      LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
+     WHERE m.is_active = 1
+     ORDER BY m.code ASC
+  `);
 
   if (templatesRes.recordset.length === 0 && modelsRes.recordset.length === 0) {
     return loadMemoryModelChecklistPayload(query);
@@ -822,39 +1364,33 @@ export async function loadModelChecklistPayload(query: {
     modelDescription: r.model_desc ? String(r.model_desc) : null,
     brandName: String(r.brand_name),
     pumpTypeName: r.pump_type_name ? String(r.pump_type_name) : null,
-    assignedTemplateId: r.assigned_template_id ? Number(r.assigned_template_id) : null,
+    qcTemplateId: r.qc_template_id ? Number(r.qc_template_id) : null,
+    qaTemplateId: r.qa_template_id ? Number(r.qa_template_id) : null,
   }));
 
   const templates: ChecklistTemplateSummary[] = templatesRes.recordset.map((r) => {
     const tplId = Number(r.template_id);
-    const linkedModels = rawModels
-      .filter((m) => m.assignedTemplateId === tplId)
-      .map((m) => ({
-        modelId: m.modelId,
-        modelCode: m.modelCode,
-        modelDescription: m.modelDescription,
-        brandName: m.brandName,
-      }));
+    const tplRole = normalizeTemplateRole(r.role);
     return {
       templateId: tplId,
       templateCode: String(r.template_code),
       templateName: String(r.template_name),
-      role,
+      role: tplRole,
       scope: r.scope ? String(r.scope) : null,
       versionId: Number(r.version_id),
       versionNo: Number(r.version_no),
-      itemCount: Number(r.item_count) > 0 ? Number(r.item_count) : DEMO_INSPECTION_ITEMS.length,
+      itemCount: Number(r.item_count),
       updatedAt: r.updated_at ? new Date(String(r.updated_at)).toISOString() : null,
-      linkedModels,
+      linkedModels: linkedModelsForTemplate(tplId, tplRole, rawModels),
     };
   });
 
-  if (templates.length === 0) {
-    return loadMemoryModelChecklistPayload(query);
-  }
 
+
+  const inspectionRole: InspectionRole = role === "QA" ? "QA" : "QC";
   const summaries: ModelChecklistSummary[] = rawModels.map((m) => {
-    const tpl = templates.find((t) => t.templateId === m.assignedTemplateId);
+    const assignedId = inspectionRole === "QA" ? m.qaTemplateId : m.qcTemplateId;
+    const tpl = templates.find((t) => t.templateId === assignedId);
     return {
       modelId: m.modelId,
       modelCode: m.modelCode,
@@ -862,7 +1398,9 @@ export async function loadModelChecklistPayload(query: {
       brandName: m.brandName,
       pumpTypeName: m.pumpTypeName,
       role,
-      templateId: m.assignedTemplateId,
+      templateId: assignedId,
+      qcTemplateId: m.qcTemplateId,
+      qaTemplateId: m.qaTemplateId,
       templateCode: tpl?.templateCode ?? "— ยังไม่เลือก Template —",
       templateName: tpl?.templateName ?? "ยังไม่เลือก Template",
       versionId: tpl?.versionId ?? 1,
@@ -886,8 +1424,13 @@ export async function loadModelChecklistPayload(query: {
     selectedTemplate = templates[0];
   }
 
-  let items: InspectionItem[] = DEMO_INSPECTION_ITEMS;
-  if (selectedTemplate.versionId) {
+  const defectCatalog = await loadSqlDefectCatalog(pool);
+  const catalogById = new Map(defectCatalog.map((d) => [d.defectId, d]));
+
+  let items: InspectionItem[] = [];
+  const itemDefects: Record<number, ChecklistItemDefectDetail[]> = {};
+
+  if (selectedTemplate?.versionId) {
     const itemsRes = await pool
       .request()
       .input("versionId", sql.Int, selectedTemplate.versionId)
@@ -913,22 +1456,56 @@ export async function loadModelChecklistPayload(query: {
           helpText: r.help_text ?? null,
           exampleImage: r.example_image ?? null,
         };
+        itemDefects[base.id] = [];
         return {
           ...base,
           animationType: inferItemAnimationType(base),
         };
       });
+
+      const linkedRes = await pool
+        .request()
+        .input("versionId", sql.Int, selectedTemplate.versionId)
+        .query(`
+          SELECT idf.id AS item_defect_id,
+                 idf.item_id,
+                 idf.defect_id,
+                 idf.part,
+                 ISNULL(idf.seq, idf.id) AS seq
+            FROM dbo.item_defects idf
+            JOIN dbo.checklist_items ci ON ci.id = idf.item_id
+           WHERE ci.version_id = @versionId
+             AND ci.is_active = 1
+             AND idf.is_active = 1
+           ORDER BY idf.item_id ASC, ISNULL(idf.seq, idf.id) ASC, idf.id ASC
+        `);
+
+      for (const row of linkedRes.recordset) {
+        const itemId = Number(row.item_id);
+        const defectId = Number(row.defect_id);
+        const master = catalogById.get(defectId);
+        if (!master) continue;
+        if (!itemDefects[itemId]) itemDefects[itemId] = [];
+        itemDefects[itemId].push({
+          ...master,
+          itemDefectId: Number(row.item_defect_id),
+          part: row.part ? String(row.part) : null,
+          seq: Number(row.seq),
+        });
+      }
     }
   }
 
   return {
     templates,
-    selectedTemplateId: selectedTemplate.templateId,
+    selectedTemplateId: selectedTemplate?.templateId ?? 0,
     models: summaries,
     selectedModelId: selectedModel.modelId,
-    role,
-    activeVersionNo: selectedTemplate.versionNo,
+    role: selectedTemplate?.role ?? role,
+    activeVersionNo: selectedTemplate?.versionNo ?? 0,
     items,
+    itemDefects,
+    defectCatalog,
     masterPool: MASTER_CHECKLIST_POOL,
   };
 }
@@ -945,6 +1522,7 @@ export async function saveModelChecklist(
   templateId: number;
   templateCode: string;
   templateName: string;
+  role: TemplateRole;
   versionId: number;
   versionNo: number;
   itemCount: number;
@@ -960,6 +1538,7 @@ export async function saveModelChecklist(
   let templateId: number | null = input.templateId ?? null;
   let templateCode = input.templateCode ?? "";
   let templateName = input.templateName ?? "";
+  let effectiveRole: TemplateRole = input.role;
   let modelCodeForReturn = templateCode;
 
   if (!input.isNewTemplate) {
@@ -967,11 +1546,12 @@ export async function saveModelChecklist(
       const tplRes = await pool
         .request()
         .input("tplId", sql.Int, templateId)
-        .query(`SELECT id, code, name, scope FROM dbo.checklist_templates WHERE id = @tplId`);
+        .query(`SELECT id, code, name, role, scope FROM dbo.checklist_templates WHERE id = @tplId`);
       if (tplRes.recordset.length === 0) return null;
       const row = tplRes.recordset[0];
       templateCode = input.templateCode || String(row.code);
       templateName = input.templateName || String(row.name);
+      effectiveRole = input.role ?? normalizeTemplateRole(row.role);
       modelCodeForReturn = templateCode;
     } else if (input.modelId) {
       const modelRes = await pool
@@ -991,10 +1571,11 @@ export async function saveModelChecklist(
         const tplRes = await pool
           .request()
           .input("tplId", sql.Int, templateId)
-          .query(`SELECT id, code, name FROM dbo.checklist_templates WHERE id = @tplId`);
+          .query(`SELECT id, code, name, role FROM dbo.checklist_templates WHERE id = @tplId`);
         if (tplRes.recordset.length > 0) {
           templateCode = String(tplRes.recordset[0].code);
           templateName = String(tplRes.recordset[0].name);
+          effectiveRole = normalizeTemplateRole(tplRes.recordset[0].role);
         }
       }
       if (!templateCode) {
@@ -1006,55 +1587,40 @@ export async function saveModelChecklist(
     }
   }
 
+  const catalog = await loadSqlDefectCatalog(pool);
+  const catalogById = new Map(catalog.map((d) => [d.defectId, d]));
+
   const tx = new sql.Transaction(pool);
   await tx.begin();
 
   try {
     // 1. Create or update dbo.checklist_templates
     if (input.isNewTemplate) {
-      const dupCheck = await new sql.Request(tx)
+      const tplInsert = await new sql.Request(tx)
         .input("code", sql.NVarChar(64), templateCode)
-        .query(`SELECT id FROM dbo.checklist_templates WHERE code = @code`);
-      if (dupCheck.recordset.length > 0) {
-        templateId = Number(dupCheck.recordset[0].id);
-        await new sql.Request(tx)
-          .input("id", sql.Int, templateId)
-          .input("name", sql.NVarChar(200), templateName)
-          .input("scope", sql.NVarChar(100), input.scope ?? null)
-          .input("userId", sql.BigInt, numericUserId)
-          .query(`
-            UPDATE dbo.checklist_templates
-               SET name = @name,
-                   scope = @scope,
-                   is_active = 1,
-                   updated_at = SYSUTCDATETIME(),
-                   updated_by = @userId
-             WHERE id = @id
-          `);
-      } else {
-        const tplInsert = await new sql.Request(tx)
-          .input("code", sql.NVarChar(64), templateCode)
-          .input("name", sql.NVarChar(200), templateName)
-          .input("role", sql.VarChar(2), input.role)
-          .input("scope", sql.NVarChar(100), input.scope ?? null)
-          .input("userId", sql.BigInt, numericUserId)
-          .query(`
-            INSERT INTO dbo.checklist_templates (code, name, role, scope, created_by, updated_by)
-            OUTPUT INSERTED.id
-            VALUES (@code, @name, @role, @scope, @userId, @userId)
-          `);
-        templateId = Number(tplInsert.recordset[0].id);
-      }
+        .input("name", sql.NVarChar(200), templateName)
+        .input("role", sql.VarChar(8), effectiveRole)
+        .input("scope", sql.NVarChar(100), input.scope ?? null)
+        .input("userId", sql.BigInt, numericUserId)
+        .query(`
+          INSERT INTO dbo.checklist_templates (code, name, role, scope, created_by, updated_by)
+          OUTPUT INSERTED.id
+          VALUES (@code, @name, @role, @scope, @userId, @userId)
+        `);
+      templateId = Number(tplInsert.recordset[0].id);
     } else if (templateId) {
       await new sql.Request(tx)
         .input("id", sql.Int, templateId)
+        .input("code", sql.NVarChar(64), templateCode)
         .input("name", sql.NVarChar(200), templateName)
+        .input("role", sql.VarChar(8), effectiveRole)
         .input("scope", sql.NVarChar(100), input.scope ?? null)
         .input("hasScope", sql.Bit, input.scope !== undefined ? 1 : 0)
         .input("userId", sql.BigInt, numericUserId)
         .query(`
           UPDATE dbo.checklist_templates
-             SET name = @name,
+             SET code = @code, name = @name,
+                 role = @role,
                  scope = CASE WHEN @hasScope = 1 THEN @scope ELSE scope END,
                  updated_at = SYSUTCDATETIME(),
                  updated_by = @userId
@@ -1070,7 +1636,7 @@ export async function saveModelChecklist(
         const tplInsert = await new sql.Request(tx)
           .input("code", sql.NVarChar(64), templateCode)
           .input("name", sql.NVarChar(200), templateName)
-          .input("role", sql.VarChar(2), input.role)
+          .input("role", sql.VarChar(8), effectiveRole)
           .input("scope", sql.NVarChar(100), input.scope ?? modelCodeForReturn)
           .input("userId", sql.BigInt, numericUserId)
           .query(`
@@ -1112,7 +1678,9 @@ export async function saveModelChecklist(
     `);
     const hasAnimColumn = colCheck.recordset[0]?.has_anim != null;
 
-    // 5. Insert checklist_items in sequence 1..N
+    // 5. Insert checklist_items in sequence 1..N and bind explicit item_defects
+    const legacyCopyItemIds: number[] = [];
+
     for (let i = 0; i < input.items.length; i++) {
       const it = input.items[i];
       const req = new sql.Request(tx)
@@ -1127,82 +1695,129 @@ export async function saveModelChecklist(
         .input("helpText", sql.NVarChar(1000), it.helpText)
         .input("userId", sql.BigInt, numericUserId);
 
-      if (hasAnimColumn) {
-        req.input("animationType", sql.VarChar(24), it.animationType);
-        await req.query(`
-          INSERT INTO dbo.checklist_items
-            (version_id, seq, topic_code, title, input_type, is_required, photo_rule, video_rule, animation_type, help_text, created_by, updated_by)
-          VALUES
-            (@versionId, @seq, @topicCode, @title, @inputType, @isRequired, @photoRule, @videoRule, @animationType, @helpText, @userId, @userId)
-        `);
+      const insertedItem = hasAnimColumn
+        ? await req
+            .input("animationType", sql.VarChar(24), it.animationType)
+            .query(`
+              INSERT INTO dbo.checklist_items
+                (version_id, seq, topic_code, title, input_type, is_required, photo_rule, video_rule, animation_type, help_text, created_by, updated_by)
+              OUTPUT INSERTED.id
+              VALUES
+                (@versionId, @seq, @topicCode, @title, @inputType, @isRequired, @photoRule, @videoRule, @animationType, @helpText, @userId, @userId)
+            `)
+        : await req.query(`
+            INSERT INTO dbo.checklist_items
+              (version_id, seq, topic_code, title, input_type, is_required, photo_rule, video_rule, help_text, created_by, updated_by)
+            OUTPUT INSERTED.id
+            VALUES
+              (@versionId, @seq, @topicCode, @title, @inputType, @isRequired, @photoRule, @videoRule, @helpText, @userId, @userId)
+          `);
+
+      const newItemId = Number(insertedItem.recordset[0].id);
+
+      if (it.defects === undefined) {
+        legacyCopyItemIds.push(newItemId);
       } else {
-        await req.query(`
-          INSERT INTO dbo.checklist_items
-            (version_id, seq, topic_code, title, input_type, is_required, photo_rule, video_rule, help_text, created_by, updated_by)
-          VALUES
-            (@versionId, @seq, @topicCode, @title, @inputType, @isRequired, @photoRule, @videoRule, @helpText, @userId, @userId)
-        `);
+        for (let j = 0; j < it.defects.length; j++) {
+          const bound = it.defects[j];
+          const master = catalogById.get(bound.defectId);
+          if (!master) continue;
+          const overallSeverity = deriveDefectSeverity(master.severityPuma, master.severityOther);
+
+          const idfRes = await new sql.Request(tx)
+            .input("itemId", sql.Int, newItemId)
+            .input("defectId", sql.Int, bound.defectId)
+            .input("part", sql.NVarChar(100), bound.part ?? null)
+            .input("severity", sql.VarChar(8), overallSeverity)
+            .input("seq", sql.Int, j + 1)
+            .input("userId", sql.BigInt, numericUserId)
+            .query(`
+              INSERT INTO dbo.item_defects (item_id, defect_id, part, severity, seq, is_active, created_by, updated_by)
+              OUTPUT INSERTED.id
+              VALUES (@itemId, @defectId, @part, @severity, @seq, 1, @userId, @userId)
+            `);
+          const itemDefectId = Number(idfRes.recordset[0].id);
+
+          const pumaDisp = defaultDispositionForDefect(master.severityPuma, master.isConcession);
+          const otherDisp = defaultDispositionForDefect(master.severityOther, master.isConcession);
+
+          await new sql.Request(tx)
+            .input("itemDefectId", sql.Int, itemDefectId)
+            .input("pumaDisp", sql.VarChar(10), pumaDisp)
+            .input("pumaActive", sql.Bit, master.severityPuma === "NA" ? 0 : 1)
+            .input("otherDisp", sql.VarChar(10), otherDisp)
+            .input("otherActive", sql.Bit, master.severityOther === "NA" ? 0 : 1)
+            .input("userId", sql.BigInt, numericUserId)
+            .query(`
+              INSERT INTO dbo.item_defect_dispositions (item_defect_id, brand_group, disposition, is_active, created_by, updated_by)
+              VALUES (@itemDefectId, 'PUMA', @pumaDisp, @pumaActive, @userId, @userId),
+                     (@itemDefectId, 'OTHER', @otherDisp, @otherActive, @userId, @userId)
+            `);
+        }
       }
     }
 
-    // 5.5 Copy defects and dispositions from previous versions matching by title or seq
-    await new sql.Request(tx)
-      .input("newVersionId", sql.Int, versionId)
-      .input("userId", sql.BigInt, numericUserId)
-      .query(`
-        INSERT INTO dbo.item_defects (item_id, defect_id, part, severity, seq, is_active, created_by, updated_by)
-        SELECT target_ci.id AS item_id,
-               src_idf.defect_id,
-               src_idf.part,
-               src_idf.severity,
-               src_idf.seq,
-               1,
-               @userId,
-               @userId
-          FROM dbo.checklist_items target_ci
-          CROSS APPLY (
-            SELECT TOP (1) prev_ci.id AS prev_item_id
-              FROM dbo.checklist_items prev_ci
-             WHERE prev_ci.version_id <> @newVersionId
-               AND (prev_ci.title = target_ci.title OR prev_ci.seq = target_ci.seq)
-               AND EXISTS (SELECT 1 FROM dbo.item_defects x WHERE x.item_id = prev_ci.id)
-             ORDER BY CASE WHEN prev_ci.title = target_ci.title THEN 0 ELSE 1 END, prev_ci.version_id DESC
-          ) matched
-          JOIN dbo.item_defects src_idf ON src_idf.item_id = matched.prev_item_id
-         WHERE target_ci.version_id = @newVersionId
-           AND NOT EXISTS (
-             SELECT 1 FROM dbo.item_defects existing
-              WHERE existing.item_id = target_ci.id
-                AND existing.defect_id = src_idf.defect_id
-                AND ISNULL(existing.part, N'') = ISNULL(src_idf.part, N'')
-           );
+    // 5.5 Legacy fallback ONLY for steps where the caller did not send an explicit `defects` array
+    if (legacyCopyItemIds.length > 0) {
+      const idList = legacyCopyItemIds.join(",");
+      await new sql.Request(tx)
+        .input("newVersionId", sql.Int, versionId)
+        .input("userId", sql.BigInt, numericUserId)
+        .query(`
+          INSERT INTO dbo.item_defects (item_id, defect_id, part, severity, seq, is_active, created_by, updated_by)
+          SELECT target_ci.id AS item_id,
+                 src_idf.defect_id,
+                 src_idf.part,
+                 src_idf.severity,
+                 src_idf.seq,
+                 1,
+                 @userId,
+                 @userId
+            FROM dbo.checklist_items target_ci
+            CROSS APPLY (
+              SELECT TOP (1) prev_ci.id AS prev_item_id
+                FROM dbo.checklist_items prev_ci
+               WHERE prev_ci.version_id <> @newVersionId
+                 AND (prev_ci.title = target_ci.title OR prev_ci.seq = target_ci.seq)
+                 AND EXISTS (SELECT 1 FROM dbo.item_defects x WHERE x.item_id = prev_ci.id)
+               ORDER BY CASE WHEN prev_ci.title = target_ci.title THEN 0 ELSE 1 END, prev_ci.version_id DESC
+            ) matched
+            JOIN dbo.item_defects src_idf ON src_idf.item_id = matched.prev_item_id
+           WHERE target_ci.id IN (${idList})
+             AND NOT EXISTS (
+               SELECT 1 FROM dbo.item_defects existing
+                WHERE existing.item_id = target_ci.id
+                  AND existing.defect_id = src_idf.defect_id
+                  AND ISNULL(existing.part, N'') = ISNULL(src_idf.part, N'')
+             );
 
-        INSERT INTO dbo.item_defect_dispositions (item_defect_id, brand_group, disposition, is_active)
-        SELECT target_idf.id AS item_defect_id,
-               src_idd.brand_group,
-               src_idd.disposition,
-               1
-          FROM dbo.checklist_items target_ci
-          JOIN dbo.item_defects target_idf ON target_idf.item_id = target_ci.id
-          CROSS APPLY (
-            SELECT TOP (1) prev_ci.id AS prev_item_id
-              FROM dbo.checklist_items prev_ci
-             WHERE prev_ci.version_id <> @newVersionId
-               AND (prev_ci.title = target_ci.title OR prev_ci.seq = target_ci.seq)
-               AND EXISTS (SELECT 1 FROM dbo.item_defects x WHERE x.item_id = prev_ci.id)
-             ORDER BY CASE WHEN prev_ci.title = target_ci.title THEN 0 ELSE 1 END, prev_ci.version_id DESC
-          ) matched
-          JOIN dbo.item_defects src_idf ON src_idf.item_id = matched.prev_item_id
-                                       AND src_idf.defect_id = target_idf.defect_id
-                                       AND ISNULL(src_idf.part, N'') = ISNULL(target_idf.part, N'')
-          JOIN dbo.item_defect_dispositions src_idd ON src_idd.item_defect_id = src_idf.id
-         WHERE target_ci.version_id = @newVersionId
-           AND NOT EXISTS (
-             SELECT 1 FROM dbo.item_defect_dispositions existing
-              WHERE existing.item_defect_id = target_idf.id
-                AND existing.brand_group = src_idd.brand_group
-           );
-      `);
+          INSERT INTO dbo.item_defect_dispositions (item_defect_id, brand_group, disposition, is_active)
+          SELECT target_idf.id AS item_defect_id,
+                 src_idd.brand_group,
+                 src_idd.disposition,
+                 1
+            FROM dbo.checklist_items target_ci
+            JOIN dbo.item_defects target_idf ON target_idf.item_id = target_ci.id
+            CROSS APPLY (
+              SELECT TOP (1) prev_ci.id AS prev_item_id
+                FROM dbo.checklist_items prev_ci
+               WHERE prev_ci.version_id <> @newVersionId
+                 AND (prev_ci.title = target_ci.title OR prev_ci.seq = target_ci.seq)
+                 AND EXISTS (SELECT 1 FROM dbo.item_defects x WHERE x.item_id = prev_ci.id)
+               ORDER BY CASE WHEN prev_ci.title = target_ci.title THEN 0 ELSE 1 END, prev_ci.version_id DESC
+            ) matched
+            JOIN dbo.item_defects src_idf ON src_idf.item_id = matched.prev_item_id
+                                         AND src_idf.defect_id = target_idf.defect_id
+                                         AND ISNULL(src_idf.part, N'') = ISNULL(target_idf.part, N'')
+            JOIN dbo.item_defect_dispositions src_idd ON src_idd.item_defect_id = src_idf.id
+           WHERE target_ci.id IN (${idList})
+             AND NOT EXISTS (
+               SELECT 1 FROM dbo.item_defect_dispositions existing
+                WHERE existing.item_defect_id = target_idf.id
+                  AND existing.brand_group = src_idd.brand_group
+             );
+        `);
+    }
 
     // 6. Link current_version_id on template
     await new sql.Request(tx)
@@ -1217,35 +1832,43 @@ export async function saveModelChecklist(
          WHERE id = @templateId
       `);
 
-    const modelTemplateCol = input.role === "QA" ? "qa_template_id" : "qc_template_id";
+    const sides: InspectionRole[] =
+      effectiveRole === "BOTH" ? ["QC", "QA"] : [effectiveRole];
+
     if (input.modelId && !input.templateId && !input.isNewTemplate) {
-      await new sql.Request(tx)
-        .input("modelId", sql.Int, input.modelId)
-        .input("templateId", sql.Int, templateId)
-        .input("userId", sql.BigInt, numericUserId)
-        .query(`
-          UPDATE dbo.models
-             SET ${modelTemplateCol} = @templateId,
-                 updated_at = SYSUTCDATETIME(),
-                 updated_by = @userId
-           WHERE id = @modelId
-        `);
+      for (const side of sides) {
+        const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
+        await new sql.Request(tx)
+          .input("modelId", sql.Int, input.modelId)
+          .input("templateId", sql.Int, templateId)
+          .input("userId", sql.BigInt, numericUserId)
+          .query(`
+            UPDATE dbo.models
+               SET ${modelTemplateCol} = @templateId,
+                   updated_at = SYSUTCDATETIME(),
+                   updated_by = @userId
+             WHERE id = @modelId
+          `);
+      }
     }
 
-    // 7. Update active plans of all models using this template so newly started inspections immediately use the latest version
-    const planVersionCol = input.role === "QA" ? "qa_template_version_id" : "qc_template_version_id";
-    await new sql.Request(tx)
-      .input("templateId", sql.Int, templateId)
-      .input("versionId", sql.Int, versionId)
-      .query(`
-        UPDATE p
-           SET p.${planVersionCol} = @versionId,
-               p.updated_at = SYSUTCDATETIME()
-          FROM dbo.plans p
-          JOIN dbo.models m ON m.id = p.model_id
-         WHERE m.${modelTemplateCol} = @templateId
-           AND p.status IN ('OPEN', 'IN_PROGRESS')
-      `);
+    // 7. Update active plans of all models using this template (for QC, QA, or both when BOTH)
+    for (const side of sides) {
+      const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
+      const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
+      await new sql.Request(tx)
+        .input("templateId", sql.Int, templateId)
+        .input("versionId", sql.Int, versionId)
+        .query(`
+          UPDATE p
+             SET p.${planVersionCol} = @versionId,
+                 p.updated_at = SYSUTCDATETIME()
+            FROM dbo.plans p
+            JOIN dbo.models m ON m.id = p.model_id
+           WHERE m.${modelTemplateCol} = @templateId
+             AND p.status IN ('OPEN', 'IN_PROGRESS')
+        `);
+    }
 
     await tx.commit();
 
@@ -1253,6 +1876,7 @@ export async function saveModelChecklist(
       templateId: templateId!,
       templateCode,
       templateName,
+      role: effectiveRole,
       versionId,
       versionNo: nextVersionNo,
       itemCount: input.items.length,
@@ -1267,16 +1891,12 @@ export async function saveModelChecklist(
 function loadMemoryModelChecklistHistory(query: {
   templateId?: number;
   modelId?: number;
-  role: InspectionRole;
+  role: TemplateRole;
 }): ModelChecklistHistoryPayload | null {
   let targetTpl = query.templateId
     ? memoryTemplates.find((t) => t.templateId === query.templateId)
     : undefined;
-  const role: InspectionRole = targetTpl
-    ? targetTpl.role
-    : query.role === "QA"
-    ? "QA"
-    : "QC";
+  const role: TemplateRole = targetTpl ? targetTpl.role : normalizeTemplateRole(query.role, "QC");
   let modelId = query.modelId ?? 0;
   let modelCode = "";
   let modelDescription: string | null = null;
@@ -1289,7 +1909,8 @@ function loadMemoryModelChecklistHistory(query: {
       modelCode = model.modelCode;
       modelDescription = model.modelDescription;
       if (!targetTpl) {
-        targetTpl = memoryTemplates.find((t) => t.templateId === model.templates[role]);
+        const side: InspectionRole = role === "QA" ? "QA" : "QC";
+        targetTpl = memoryTemplates.find((t) => t.templateId === model.templates[side]);
       }
     }
   }
@@ -1311,7 +1932,12 @@ function loadMemoryModelChecklistHistory(query: {
         publishedByCode: "04712",
         publishedByName: "สมศักดิ์ สดใส (QC Head)",
         itemCount: targetTpl.items.length,
-        items: targetTpl.items.map(toChecklistVersionHistoryItem),
+        items: targetTpl.items.map((it) =>
+          toChecklistVersionHistoryItem({
+            ...it,
+            defects: toHistoryDefects(targetTpl!.itemDefectRefs[it.id], memoryDefectCatalog),
+          }),
+        ),
       },
     ];
   }
@@ -1339,7 +1965,7 @@ function loadMemoryModelChecklistHistory(query: {
     modelId: modelId || targetTpl.templateId,
     modelCode,
     modelDescription,
-    role,
+    role: targetTpl.role,
     currentVersionNo: targetTpl.versionNo,
     versions: targetTpl.history,
     auditLogs: targetTpl.auditLogs,
@@ -1352,14 +1978,14 @@ function loadMemoryModelChecklistHistory(query: {
 export async function loadModelChecklistHistory(query: {
   templateId?: number;
   modelId?: number;
-  role: InspectionRole;
+  role: TemplateRole;
 }): Promise<ModelChecklistHistoryPayload | null> {
   if (!dbConfigured()) {
     return loadMemoryModelChecklistHistory(query);
   }
 
   const pool = await getPool();
-  let role: InspectionRole = query.role === "QA" ? "QA" : "QC";
+  let role: TemplateRole = normalizeTemplateRole(query.role, "QC");
 
   let templateId: number | null = query.templateId ?? null;
   let templateCode = "";
@@ -1382,7 +2008,7 @@ export async function loadModelChecklistHistory(query: {
     modelId = Number(modelRow.id);
     modelCode = String(modelRow.code);
     modelDescription = modelRow.description ? String(modelRow.description) : null;
-    templateId = (role === "QC" ? modelRow.qc_template_id : modelRow.qa_template_id) ?? null;
+    templateId = (role === "QA" ? modelRow.qa_template_id : modelRow.qc_template_id) ?? null;
   }
 
   if (templateId) {
@@ -1398,9 +2024,7 @@ export async function loadModelChecklistHistory(query: {
     const tplRow = tplRes.recordset[0];
     templateCode = String(tplRow.code);
     templateName = String(tplRow.name);
-    if (tplRow.role === "QA" || tplRow.role === "QC") {
-      role = tplRow.role;
-    }
+    role = normalizeTemplateRole(tplRow.role, role);
     if (!modelCode) {
       modelCode = templateCode;
       modelDescription = templateName;
@@ -1448,11 +2072,34 @@ export async function loadModelChecklistHistory(query: {
        ORDER BY ci.version_id, ci.seq ASC
     `);
 
+    const defectsByItemId: Record<number, ChecklistVersionHistoryDefect[]> = {};
+    const defRes = await pool.request().query(`
+      SELECT idf.item_id, d.id AS defect_id, d.code, d.name_th, idf.part
+        FROM dbo.item_defects idf
+        JOIN dbo.checklist_items ci ON ci.id = idf.item_id
+        JOIN dbo.defects d ON d.id = idf.defect_id
+       WHERE ci.version_id IN (${versionIds.join(",")})
+         AND ci.is_active = 1
+         AND idf.is_active = 1
+       ORDER BY idf.item_id, ISNULL(idf.seq, idf.id) ASC
+    `);
+    for (const d of defRes.recordset) {
+      const iid = Number(d.item_id);
+      if (!defectsByItemId[iid]) defectsByItemId[iid] = [];
+      defectsByItemId[iid].push({
+        defectId: Number(d.defect_id),
+        code: String(d.code),
+        nameTh: String(d.name_th),
+        part: d.part ? String(d.part) : null,
+      });
+    }
+
     for (const row of itemsRes.recordset) {
       const vid = Number(row.version_id);
+      const iid = Number(row.id);
       if (!itemsByVersion[vid]) itemsByVersion[vid] = [];
       const base: InspectionItem = {
-        id: Number(row.id),
+        id: iid,
         seq: Number(row.seq),
         topicCode: row.topic_code ?? null,
         title: String(row.title),
@@ -1467,6 +2114,7 @@ export async function loadModelChecklistHistory(query: {
         toChecklistVersionHistoryItem({
           ...base,
           animationType: inferItemAnimationType(base),
+          defects: defectsByItemId[iid] ?? [],
         }),
       );
     }

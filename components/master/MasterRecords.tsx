@@ -14,7 +14,8 @@ type Props = {
   canEdit: boolean;
   saved: number | null;
   editHref: (id: number) => string;
-  onSelectTemplate?: (id: number) => void;
+  canConfigureTemplate?: boolean;
+  onPreviewTemplate?: (id: number) => void;
 };
 
 function fieldWeight(field: MasterField) {
@@ -27,51 +28,8 @@ function Status({ active }: { active: boolean }) {
   return <span className={`master-status ${active ? "master-active" : "master-inactive"}`}><span aria-hidden="true" />{active ? "ใช้งาน" : "ปิดใช้งาน"}</span>;
 }
 
-function Value({
-  def,
-  field,
-  row,
-  onSelectTemplate,
-}: {
-  def: MasterDef;
-  field: MasterField;
-  row: MasterRowItem;
-  onSelectTemplate?: (id: number) => void;
-}) {
+function Value({ field, row }: { field: MasterField; row: MasterRowItem }) {
   const value = displayValue(field, row.values[field.key], row.labels[field.key]);
-  if (def.slug === "checklist-templates" && field.key === "code") {
-    if (onSelectTemplate) {
-      return (
-        <button
-          type="button"
-          onClick={() => onSelectTemplate(row.id)}
-          className="master-code-link cursor-pointer"
-          title={`กดเพื่อจัดลำดับเช็คลิสต์และดูประวัติเวอร์ชันของ ${value}`}
-        >
-          <span className="master-code">{value}</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-            <rect x="9" y="3" width="6" height="4" rx="1" />
-            <path d="M9 12h6M9 16h6" />
-          </svg>
-        </button>
-      );
-    }
-    return (
-      <Link
-        href={`/master/checklist-templates/${row.id}`}
-        className="master-code-link"
-        title={`กดเพื่อจัดลำดับเช็คลิสต์และดูประวัติเวอร์ชันของ ${value}`}
-      >
-        <span className="master-code">{value}</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-          <rect x="9" y="3" width="6" height="4" rx="1" />
-          <path d="M9 12h6M9 16h6" />
-        </svg>
-      </Link>
-    );
-  }
   return <span className={field.kind === "bool" ? "master-boolean" : field.key === "code" ? "master-code" : undefined}>{value}</span>;
 }
 
@@ -88,25 +46,56 @@ function History({ row, collapsible = false }: { row: MasterRowItem; collapsible
   </div>;
 }
 
-function Actions({ def, row, editHref }: { def: MasterDef; row: MasterRowItem; editHref: string }) {
+function Actions({
+  def,
+  row,
+  canEdit,
+  editHref,
+  canConfigureTemplate,
+  onPreviewTemplate,
+}: {
+  def: MasterDef;
+  row: MasterRowItem;
+  canEdit: boolean;
+  editHref: string;
+  canConfigureTemplate?: boolean;
+  onPreviewTemplate?: (id: number) => void;
+}) {
   const label = displayValue(def.fields[0], row.values[def.fields[0].key]);
-  return <div className="master-actions">
-    <Link href={editHref} aria-label={`แก้ไข ${label}`} className="master-edit">แก้ไข</Link>
-    <ToggleActive slug={def.slug} id={row.id} active={row.isActive} label={label} className="master-toggle" />
-  </div>;
+  return (
+    <div className="master-actions">
+      {def.slug === "checklist-templates" && onPreviewTemplate && (
+        <button
+          type="button"
+          onClick={() => onPreviewTemplate(row.id)}
+          aria-label={`ดูรายการตรวจของ ${label}`}
+          className="inline-flex min-h-11 items-center justify-center rounded-control border border-cyan-500/50 bg-cyan-500/10 px-3 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 cursor-pointer"
+        >
+          ตรวจอะไรบ้าง
+        </button>
+      )}
+      {(canEdit || canConfigureTemplate) && (
+          <Link href={editHref} scroll={false} aria-haspopup="dialog" aria-label={`แก้ไข ${label}`} className="master-edit">แก้ไข</Link>
+      )}
+      {canEdit && (
+          <ToggleActive slug={def.slug} id={row.id} active={row.isActive} label={label} className="master-toggle" />
+      )}
+    </div>
+  );
 }
 
 /** The available content width also accounts for the app's sidebar on tablets. */
-export function MasterRecords({ def, rows, canEdit, saved, editHref, onSelectTemplate }: Props) {
+export function MasterRecords({ def, rows, canEdit, saved, editHref, canConfigureTemplate, onPreviewTemplate }: Props) {
   const fields = def.fields.filter(isListed);
   const [primary, ...secondary] = fields;
-  const weights = [...fields.map(fieldWeight), 1.3, 2, ...(canEdit ? [1.6] : [])];
+  const showActions = canEdit || Boolean(def.slug === "checklist-templates" && onPreviewTemplate);
+  const weights = [...fields.map(fieldWeight), 1.3, 2, ...(showActions ? [1.8] : [])];
   const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
   const dense = fields.length > 4;
   const fieldTotal = fields.reduce((sum, field) => sum + fieldWeight(field), 0);
   const widths = dense
     ? weights.map((weight) => `${weight / weightTotal * 100}%`)
-    : [...fields.map((field) => `calc((100% - ${canEdit ? 500 : 300}px) * ${fieldWeight(field) / fieldTotal})`), "100px", "200px", ...(canEdit ? ["200px"] : [])];
+    : [...fields.map((field) => `calc((100% - ${showActions ? 520 : 300}px) * ${fieldWeight(field) / fieldTotal})`), "100px", "200px", ...(showActions ? ["220px"] : [])];
 
   return <div className={`master-records ${dense ? "master-dense" : ""}`}>
     <div className="master-table-view">
@@ -119,13 +108,13 @@ export function MasterRecords({ def, rows, canEdit, saved, editHref, onSelectTem
               {fields.map((field) => <th key={field.key} scope="col">{field.label}</th>)}
               <th scope="col">สถานะ</th>
               <th scope="col">ประวัติรายการ</th>
-              {canEdit && <th scope="col" className="master-action-heading">จัดการ</th>}
+              {showActions && <th scope="col" className="master-action-heading">จัดการ</th>}
             </tr></thead>
             <tbody>{rows.map((row) => <tr key={row.id} className={row.id === saved ? "master-saved" : undefined}>
-              {fields.map((field, index) => index === 0 ? <th key={field.key} scope="row"><Value def={def} field={field} row={row} onSelectTemplate={onSelectTemplate} /></th> : <td key={field.key}><Value def={def} field={field} row={row} onSelectTemplate={onSelectTemplate} /></td>)}
+              {fields.map((field, index) => index === 0 ? <th key={field.key} scope="row"><Value field={field} row={row} /></th> : <td key={field.key}><Value field={field} row={row} /></td>)}
               <td><Status active={row.isActive} /></td>
               <td><History row={row} /></td>
-              {canEdit && <td><Actions def={def} row={row} editHref={editHref(row.id)} /></td>}
+              {showActions && <td><Actions canConfigureTemplate={canConfigureTemplate} def={def} row={row} canEdit={canEdit} editHref={editHref(row.id)} onPreviewTemplate={onPreviewTemplate} /></td>}
             </tr>)}</tbody>
           </table>
         </div>
@@ -135,13 +124,13 @@ export function MasterRecords({ def, rows, canEdit, saved, editHref, onSelectTem
       {rows.map((row) => <li key={row.id} className={`app-panel master-card ${row.id === saved ? "master-saved" : ""}`}>
         <div className="master-card-body">
           <div className="master-card-heading">
-            <div className="master-identity"><p>{primary.label}</p><h2><Value def={def} field={primary} row={row} onSelectTemplate={onSelectTemplate} /></h2></div>
+            <div className="master-identity"><p>{primary.label}</p><h2><Value field={primary} row={row} /></h2></div>
             <Status active={row.isActive} />
           </div>
-          {secondary.length > 0 && <dl className="master-card-fields">{secondary.map((field) => <div key={field.key} className={field.kind === "text" && field.max > 150 ? "master-wide-field" : undefined}><dt>{field.label}</dt><dd><Value def={def} field={field} row={row} onSelectTemplate={onSelectTemplate} /></dd></div>)}</dl>}
+          {secondary.length > 0 && <dl className="master-card-fields">{secondary.map((field) => <div key={field.key} className={field.kind === "text" && field.max > 150 ? "master-wide-field" : undefined}><dt>{field.label}</dt><dd><Value field={field} row={row} /></dd></div>)}</dl>}
           <History row={row} collapsible />
         </div>
-        {canEdit && <div className="master-card-footer"><Actions def={def} row={row} editHref={editHref(row.id)} /></div>}
+        {showActions && <div className="master-card-footer"><Actions canConfigureTemplate={canConfigureTemplate} def={def} row={row} canEdit={canEdit} editHref={editHref(row.id)} onPreviewTemplate={onPreviewTemplate} /></div>}
       </li>)}
     </ul>
   </div>;

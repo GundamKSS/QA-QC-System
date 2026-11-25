@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useKeyboardOpen } from "@/lib/hooks/useBrowserState";
+import { useInspectionDock } from "@/lib/hooks/useInspectionDock";
 import type { InspectionItem, ItemAnswer } from "@/lib/inspections/types";
 
 type Props = {
@@ -10,6 +9,7 @@ type Props = {
   isDone: boolean;
   allDone: boolean;
   isLast: boolean;
+  nextStepLabel?: string;
   onPass: () => void;
   onFail: () => void;
   onNA?: () => void;
@@ -19,47 +19,9 @@ type Props = {
 
 /** Leave room for evidence while scrolling; keep decisions within thumb reach on the way back. */
 export function RunnerActionDock({
-  item, answer, isDone, allDone, isLast, onPass, onFail, onNA, onConfirm, onSummary,
+  item, answer, isDone, allDone, isLast, nextStepLabel, onPass, onFail, onNA, onConfirm, onSummary,
 }: Props) {
-  const [scrollingDown, setScrollingDown] = useState(false);
-  const [atEnd, setAtEnd] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
-  const keyboardOpen = useKeyboardOpen();
-
-  useEffect(() => {
-    let anchorY = window.scrollY;
-    let frame = 0;
-    function checkScroll() {
-      frame = 0;
-      // Clamp overscroll so iOS bounce cannot hide the controls at the page edges.
-      const y = Math.max(0, Math.min(window.scrollY, document.documentElement.scrollHeight - window.innerHeight));
-      if (y <= 24) {
-        setScrollingDown(false);
-        anchorY = y;
-      } else if (Math.abs(y - anchorY) >= 12) {
-        const keyboardFocus = dockRef.current?.querySelector(":focus-visible");
-        setScrollingDown(keyboardFocus ? false : y > anchorY);
-        anchorY = y;
-      }
-    }
-    function onScroll() {
-      if (!frame) frame = window.requestAnimationFrame(checkScroll);
-    }
-    const observer = new IntersectionObserver(([entry]) => setAtEnd(entry.isIntersecting), {
-      // Reveal before the last evidence field reaches the space occupied by the dock.
-      rootMargin: "0px 0px -160px 0px",
-    });
-    if (endRef.current) observer.observe(endRef.current);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, []);
-
-  const hidden = keyboardOpen || (scrollingDown && !atEnd);
+  const { endRef, dockRef, hidden } = useInspectionDock();
   const isNormal = answer?.status === "NORMAL";
   const isFail = answer?.status === "FAIL";
   const isNA = answer?.status === "NA";
@@ -74,7 +36,7 @@ export function RunnerActionDock({
         aria-label="บันทึกผลหัวข้อปัจจุบัน"
         aria-hidden={hidden}
         inert={hidden}
-        className={`fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 md:left-[104px] md:right-6 md:bottom-4 z-30 max-w-[536px] mx-auto rounded-3xl border border-carbon-700 bg-carbon-800/95 p-3 shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none ${hidden ? "translate-y-[calc(100%+1rem)] opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}
+        className={`fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 sm:left-[104px] sm:right-6 sm:bottom-4 z-30 max-w-[536px] lg:max-w-none mx-auto rounded-3xl border border-carbon-700 bg-carbon-800/95 p-3 shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none ${hidden ? "translate-y-[calc(100%+1rem)] opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}
       >
         {/* 1. Pass / NG / N/A Selection Grid (Always accessible on PASS_FAIL steps so reviewing earlier steps never wipes data blindly) */}
         {isPassFail && (
@@ -155,15 +117,15 @@ export function RunnerActionDock({
             onClick={onSummary}
             className={`${isPassFail ? "mt-2.5" : ""} min-h-12 w-full rounded-2xl bg-pass px-3 py-2 text-sm font-bold text-white shadow-md transition-all hover:opacity-90 flex items-center justify-center gap-2 animate-slide-up cursor-pointer`}
           >
-            <span>ตรวจครบทุกหัวข้อแล้ว · ดูสรุปและบันทึกผล ✓</span>
+            <span>{nextStepLabel ?? "ตรวจครบทุกหัวข้อแล้ว · ดูสรุปและบันทึกผล ✓"}</span>
           </button>
         ) : isDone ? (
           <button
             type="button"
-            onClick={isLast ? onSummary : onConfirm}
+            onClick={onConfirm}
             className={`${isPassFail ? "mt-2.5" : ""} h-12 w-full rounded-2xl app-primary-action bg-ember-500 hover:bg-ember-400 text-sm font-bold text-white shadow-md transition-all animate-slide-up flex items-center justify-center gap-2 cursor-pointer`}
           >
-            <span>{isLast ? "ดูสรุปผลการตรวจ ✓" : "ถัดไป ▶"}</span>
+            <span>{isLast ? (nextStepLabel ?? "ดูสรุปผลการตรวจ ✓") : "ถัดไป ▶"}</span>
           </button>
         ) : !isPassFail ? (
           <button

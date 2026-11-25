@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { OpenPlanView } from "@/components/plans/OpenPlanView";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -7,7 +8,7 @@ export const metadata = { title: "เปิดแผนตรวจ" };
 
 export default function NewPlanPage({ searchParams }: { searchParams: Promise<OpenPlanQuery> }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <NewPlan searchParams={searchParams} />
     </Suspense>
   );

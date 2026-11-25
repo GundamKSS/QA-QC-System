@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { HistoryView } from "@/components/history/HistoryView";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -10,7 +11,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 export default function HistoryPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <History searchParams={searchParams} />
     </Suspense>
   );

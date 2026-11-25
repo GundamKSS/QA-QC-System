@@ -243,7 +243,7 @@ export function AssigneePicker({
         <div className="flex items-center justify-between gap-2 text-xs text-ti-400">
           <span id={`${base}-help`}>เลือกแล้ว {value.length} คน · ขั้นต่ำ {MIN_ASSIGNEES} คน</span>
           <HelpTip label="วิธีเลือกผู้ตรวจและอ่านเกจ">
-            แตะรายชื่อหรือลากเข้าช่องเพื่อเลือกผู้ตรวจ ลำดับ 1 เป็นผู้รับผิดชอบหลัก เลือกเพิ่มได้ไม่จำกัด ใบงานที่ตรวจครบแต่ยังไม่ส่งจะยังนับเป็นใบค้าง เกจเทียบเครื่องค้างกับคนสูงสุดในทีม (100% = {maxUnits} เครื่อง) ไม่ใช่กำลังตรวจต่อวัน ยอดหลังมอบหมายยังไม่บันทึก
+            แตะหรือลากเพื่อเลือกผู้ตรวจ (ลำดับ 1 = ผู้รับผิดชอบหลัก) เกจเทียบงานค้างกับคนสูงสุดในทีม (100% = {maxUnits} เครื่อง)
           </HelpTip>
         </div>
 
@@ -303,8 +303,9 @@ export function AssigneePicker({
           </div>
         )}
 
-        {/* --- Mobile View (lg:hidden): Compact Cards + Top-Layer Dialog Picker --- */}
-        <div className="space-y-3 lg:hidden">
+        <div className="@container">
+          {/* --- Compact / Narrow View (< 44rem): Compact Cards + Top-Layer Dialog Picker --- */}
+          <div className="space-y-3 @[44rem]:hidden">
           {value.length === 0 ? (
             <div className="rounded-panel border border-dashed border-carbon-600 p-5 text-center">
               <p className="text-sm font-medium text-ti-300">ยังไม่ได้เลือก QC ผู้ตรวจ</p>
@@ -414,6 +415,56 @@ export function AssigneePicker({
               </button>
             </div>
           )}
+          </div>
+
+          {/* --- Wide View (>= 44rem): Dynamic Slots (Grows as you press +) + Search List --- */}
+          <div className="hidden @[44rem]:grid items-start gap-4 @[44rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <ol className="min-w-0 space-y-2 @[44rem]:order-2" aria-label="ช่องผู้รับผิดชอบ">
+              {Array.from({ length: desktopSlotCount }, (_, index) => {
+                const id = value[index];
+                const person = id ? people.get(id) : undefined;
+                return (
+                  <Slot key={index} base={base} slot={index + 1} required={index < MIN_ASSIGNEES}>
+                    {id && (
+                      <Chip
+                        base={base}
+                        person={person ?? { id, name: id, code: "", open: 0, openUnits: 0, active: false }}
+                        target={targets[index]}
+                        onTargetChange={onTargetsChange ? (val) => handleTargetChange(index, val) : undefined}
+                        load={person ? load(person) : null}
+                        unavailable={unavailable.includes(id) || (person ? !person.active : true)}
+                        onRemove={() => handleRemove(id)}
+                      />
+                    )}
+                  </Slot>
+                );
+              })}
+            </ol>
+
+            <ListArea base={base}>
+              <label className="block">
+                <span className="sr-only">ค้นหา QC</span>
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="ค้นหาชื่อ / รหัส"
+                  className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 placeholder:text-ti-500 focus:border-ember-500"
+                />
+              </label>
+              {listed.length === 0 ? (
+                <p className="rounded-control border border-dashed border-carbon-600 p-3 text-sm text-ti-400">
+                  {people.size === 0 ? "ยังไม่มีผู้ใช้บทบาท QC Inspector ที่ใช้งานอยู่ — QC ระบบกลางจะขึ้นหลัง login ครั้งแรก" : "ไม่พบชื่อที่ค้นหา"}
+                </p>
+              ) : (
+                <ul className="max-h-96 space-y-2 overflow-y-auto overscroll-contain pr-1" aria-label="QC ที่เลือกได้ (ว่างสุดก่อน)">
+                  {listed.map((person) => (
+                    <Card key={person.id} base={base} person={person} slot={value.indexOf(person.id) + 1} load={load(person)} onToggle={() => toggle(person.id)} />
+                  ))}
+                </ul>
+              )}
+            </ListArea>
+          </div>
         </div>
 
         {/* --- Native Top-Layer <dialog> Modal: Immune to parent transform, stays 100% locked in viewport --- */}
@@ -523,55 +574,6 @@ export function AssigneePicker({
           </div>
         </dialog>
 
-        {/* --- Desktop View (hidden lg:grid): Dynamic Slots (Grows as you press +) + Search List --- */}
-        <div className="hidden lg:grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <ol className="space-y-2 lg:order-2" aria-label="ช่องผู้รับผิดชอบ">
-            {Array.from({ length: desktopSlotCount }, (_, index) => {
-              const id = value[index];
-              const person = id ? people.get(id) : undefined;
-              return (
-                <Slot key={index} base={base} slot={index + 1} required={index < MIN_ASSIGNEES}>
-                  {id && (
-                    <Chip
-                      base={base}
-                      person={person ?? { id, name: id, code: "", open: 0, openUnits: 0, active: false }}
-                      target={targets[index]}
-                      onTargetChange={onTargetsChange ? (val) => handleTargetChange(index, val) : undefined}
-                      load={person ? load(person) : null}
-                      unavailable={unavailable.includes(id) || (person ? !person.active : true)}
-                      onRemove={() => handleRemove(id)}
-                    />
-                  )}
-                </Slot>
-              );
-            })}
-          </ol>
-
-          <ListArea base={base}>
-            <label className="block">
-              <span className="sr-only">ค้นหา QC</span>
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="ค้นหาชื่อ / รหัส"
-                className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 placeholder:text-ti-500 focus:border-ember-500"
-              />
-            </label>
-            {listed.length === 0 ? (
-              <p className="rounded-control border border-dashed border-carbon-600 p-3 text-sm text-ti-400">
-                {people.size === 0 ? "ยังไม่มีผู้ใช้บทบาท QC Inspector ที่ใช้งานอยู่ — QC ระบบกลางจะขึ้นหลัง login ครั้งแรก" : "ไม่พบชื่อที่ค้นหา"}
-              </p>
-            ) : (
-              <ul className="max-h-80 space-y-2 overflow-y-auto overscroll-contain pr-1" aria-label="QC ที่เลือกได้ (ว่างสุดก่อน)">
-                {listed.map((person) => (
-                  <Card key={person.id} base={base} person={person} slot={value.indexOf(person.id) + 1} load={load(person)} onToggle={() => toggle(person.id)} />
-                ))}
-              </ul>
-            )}
-          </ListArea>
-        </div>
-
         {Array.from({ length: hiddenFieldCount }, (_, index) => (
           <input key={`a-${index}`} type="hidden" name={assigneeFieldName(index)} value={value[index] ?? ""} />
         ))}
@@ -597,11 +599,13 @@ function Slot({ base, slot, required, children }: { base: string; slot: number; 
   return (
     <li
       ref={ref}
-      className={`flex min-h-[3.75rem] items-center gap-2 rounded-control border px-2.5 py-2 text-sm ${
+      className={`flex min-h-[3.75rem] gap-2 rounded-control border px-2.5 py-2.5 text-sm ${
+        children ? "items-start" : "items-center"
+      } ${
         isDropTarget ? "border-ember-500 bg-ember-500/10" : children ? "border-carbon-600 bg-carbon-900" : "border-dashed border-carbon-600"
       }`}
     >
-      <span className="w-6 shrink-0 text-center font-mono text-ti-400">
+      <span className={`w-6 shrink-0 text-center font-mono text-ti-400 ${children ? "pt-1" : ""}`}>
         {slot}
         {required && <span className="text-ember-400" aria-label="บังคับ">*</span>}
       </span>
@@ -613,7 +617,7 @@ function Slot({ base, slot, required, children }: { base: string; slot: number; 
 function ListArea({ base, children }: { base: string; children: React.ReactNode }) {
   const { ref, isDropTarget } = useDroppable({ id: `${base}-list` });
   return (
-    <div ref={ref} className={`min-w-0 space-y-2 rounded-panel p-1 lg:order-1 ${isDropTarget ? "outline-2 outline-dashed outline-ember-500/60" : ""}`}>
+    <div ref={ref} className={`min-w-0 space-y-2 rounded-panel p-1 @[44rem]:order-1 ${isDropTarget ? "outline-2 outline-dashed outline-ember-500/60" : ""}`}>
       {children}
     </div>
   );
@@ -657,11 +661,13 @@ function Gauge({
           }`}
           style={{ width: `${percent}%` }}
         />
-        <div className="relative z-10 flex w-full items-center justify-between px-2 text-[11px] font-medium leading-snug text-ti-50 select-none">
-          <span className="font-semibold min-w-0">
-            ค้าง {open} ใบ{models !== undefined ? ` · ${models} รุ่น` : ""} · {(units ?? 0).toLocaleString("th-TH")} เครื่อง
+        <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-2.5 py-1 text-[11px] font-medium leading-snug text-ti-50 select-none">
+          <span className="min-w-0 font-semibold">
+            <span className="whitespace-nowrap">ค้าง {open} ใบ</span>
+            {models !== undefined && <span className="whitespace-nowrap"> · {models} รุ่น</span>}
+            <span className="whitespace-nowrap"> · {(units ?? 0).toLocaleString("th-TH")} เครื่อง</span>
           </span>
-          <span className={`shrink-0 font-mono font-semibold ml-1.5 ${tone.text}`}>
+          <span className={`shrink-0 whitespace-nowrap font-mono font-semibold ${tone.text}`}>
             {percent}% {label}
           </span>
         </div>
@@ -729,27 +735,47 @@ function Chip({
 }) {
   const { ref, handleRef, isDragSource } = useDraggable({ id: `${base}-chosen-${person.id}`, data: { personId: person.id, name: person.name } satisfies DragData });
   return (
-    <span ref={ref} className={`flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center gap-2 ${isDragSource ? "opacity-50" : ""}`}>
-      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+    <div ref={ref} className={`flex min-w-0 flex-1 flex-col gap-2 ${isDragSource ? "opacity-50" : ""}`}>
+      <div className="flex min-w-0 items-center gap-1.5">
         <button
           ref={handleRef}
           type="button"
           aria-label={`ลาก ${person.name} ไปช่องอื่น`}
-          className="flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center text-ti-500 hover:text-ti-200"
+          className="flex h-7 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-ti-500 hover:bg-carbon-700/60 hover:text-ti-200 active:cursor-grabbing"
         >
           <WorkOrderIcon name="grip" />
         </button>
-        <span className="min-w-0 flex-1 space-y-1">
-          <span className="block truncate text-ti-50 text-sm font-medium">
-            {person.name}
-            {unavailable && <span className="ml-1 text-xs text-red-300">(ปิดใช้งาน/ไม่ใช่ QC แล้ว)</span>}
-          </span>
-          {load && <Gauge preview={load.preview} open={load.before} units={load.unitsBefore} models={person.openModels} gauge={load.gauge} />}
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center justify-end gap-1.5 pl-7 sm:pl-0">
-        {onTargetChange && (
-          <span className="flex shrink-0 items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="truncate text-sm font-medium text-ti-50">{person.name}</span>
+            {person.code && <span className="shrink-0 font-mono text-xs text-ti-500">{person.code}</span>}
+          </div>
+          {unavailable && <span className="block text-xs text-red-300">(ปิดใช้งาน/ไม่ใช่ QC แล้ว)</span>}
+        </div>
+        <button
+          type="button"
+          onClick={onRemove}
+          aria-label={`เอา ${person.name} ออก`}
+          className="flex size-7 shrink-0 items-center justify-center rounded-control text-ti-400 hover:bg-carbon-700 hover:text-fail"
+        >
+          <WorkOrderIcon name="close" />
+        </button>
+      </div>
+
+      {load && (
+        <Gauge
+          preview={!onTargetChange ? load.preview : undefined}
+          open={load.before}
+          units={load.unitsBefore}
+          models={person.openModels}
+          gauge={load.gauge}
+        />
+      )}
+
+      {onTargetChange && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+          {load?.preview && <span className="text-[11px] text-ti-400">{load.preview}</span>}
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <span className="text-xs text-ti-400 select-none">จ่ายงาน:</span>
             <input
               type="text"
@@ -763,11 +789,8 @@ function Chip({
             />
             <span className="text-xs text-ti-400 select-none">ตัว</span>
           </span>
-        )}
-        <button type="button" onClick={onRemove} aria-label={`เอา ${person.name} ออก`} className="flex size-8 shrink-0 items-center justify-center rounded-control text-ti-400 hover:bg-carbon-700 hover:text-ti-50">
-          <WorkOrderIcon name="close" />
-        </button>
-      </span>
-    </span>
+        </div>
+      )}
+    </div>
   );
 }

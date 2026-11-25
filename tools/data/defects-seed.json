@@ -1,0 +1,3772 @@
+[
+  {
+    "name_th": "สติ๊กเกอร์ถลอก",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์ชำรุด",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์ไม่ครบ",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์ไม่สะอาด",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์ลอก",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์ไม่ตรงสเปกเครื่อง",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์บอกยี่ห้อ",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์บอกกำลัง",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์ครบชุด",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์ข้อควรปฏิบัติ",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์เกรดAสีทอง",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์ISO9001",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่มีสติ๊กเกอร์ระดับน้ำมัน",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่พบคู่มือรับประกัน",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์NamePlate",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์เนมเพลทชำรุด",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์NamePlateข้อมูลไม่ครบ",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สติ๊กเกอร์NamePlateข้อมูลผิด",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังไม่กลม",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังชำรุด",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังมีรอยบุบ",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พื้นผิวถังไม่เรียบ",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังแนวเชื่อมไม่เรียบร้อย",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังสีถลอก",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังเป็นสนิม",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังสีไม่ผ่าน",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่เจาะรูถังที่เป็นจุดลมเข้าหรือออก",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตัวถังสั่นสะเทือน",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตัวเครื่องสกปรก",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานรองชำรุด",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานรองแนวเชื่อมไม่เรียบร้อย",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานชำรุด",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานรองสีถลอก",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานปั๊มสีถลอก",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานรองสีไม่ผ่าน",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานปั๊มสีไม่ผ่าน",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานมอเตอร์สีถลอก",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฐานมอเตอร์สีไม่ผ่าน",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูท้ายถังชำรุด",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่หูจับท้ายถังมา",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูท้ายถังเชื่อมไม่เรียบรอย",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูจับแนวเชื่อมไม่เรียบร้อย",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูท้ายถังสีถลอก",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูท้ายถังสีไม่ผ่าน",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูจับท้ายถังเป็นสนิม",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขายึดแคปชำรุด",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขาถังชำรุด",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขาถังต่างกัน",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขาถังแนวเชื่อมไม่เรียบร้อย",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขาถังเป็นสนิม",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขาถังสีไม่ผ่าน",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขาถังสีถลอก",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ล้อชำรุด",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ล้อไม่ใส่ตัวล๊อกกันหลุด",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ล้อลูกปืนแตก",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลาล้อคด",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สีเพลาล้อไม่ผ่าน",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สีเพลาล้อถลอก",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่มีรูยึดกิ๊บล๊อค",
+    "category": "หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายระบายสีถลอก",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายระบายเป็นสนิม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่สายระบายท่อทองแดง",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายระบายชำรุด",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายระบายบิดงอ",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายระบายรั่วซึม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หัวแฟรย์สายระบายรั่วซึม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หัวแฟรย์สีถลอก",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หัวแฟรย์เป็นสนิม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ข้อต่อหัวแฟรย์สีถลอก",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หัวแฟรย์ไม่แน่น",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หัวแฟรย์ท่อทองแดงรั่วซึม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ข้อต่อลมเอียง",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ข้อต่อลมแนวเชื่อมไม่เรียบร้อย",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ข้อต่อรวมไม่ตรง",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ข้อต่อรวมสีไม่ผ่าน",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ข้อต่อรวมสีถลอก",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดยึดไม่แน่น",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดยึดน๊อตหรือสกรูไม่ครบ",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดยึดหัวปั๊มหลุดหลวม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดยึดเป็นสนิม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายหรือท่อมีลมรั่วซึม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ท่อบิดงอ",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ท่อทองแดงชำรุด",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ท่อทองแดงรั่วซึม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ จุดยึด และ ท่อทองแดง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รอยต่อหัวปั๊มรั่วซึม",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หัวปั๊มลมสั่นสะเทือน",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มถลอก",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มสีไม่ผ่าน",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มอุปกรณ์ไม่ครบ",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มชำรุด",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มไม่แน่น",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มเป็นสนิม",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มแนวไม่ตรง",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มหมุนหนีศุนย์",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์หัวปั๊มไม่ตรงมาตรฐานJIS",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์มอเตอร์เป็นสนิม",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์มอเตอร์ชำรุด",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์มอเตอร์ไม่แน่น",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์มอเตอร์ไม่ใส่สลักยึดเพลา",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์มอเตอร์ไม่ตรงมาตรฐานJIS",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์กินสายพาน",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "พูลเลย์เสียดสีกับฝาครอบสายพาน",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แผ่นปะเก็นกลางชำรุด",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แผ่นปะเก็นล่างชำรุด",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ปะเก็นไม่ครบ",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาสูบสีไม่ผ่าน",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาสูบสีถลอก",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาสูบเป็นสนิม",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาสูบชำรุด",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ลมรั่วรอยต่อฝาสูบ",
+    "category": "หัวปั๊ม พูลเลย์ ปะเก็น และ ฝาสูบ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หม้อกรองชำรุด",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หม้อกรองอุปกรณ์ไม่ครบ",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หม้อกรองผิดรุ่น",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่พบหม้อกรอง",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไส้กรองเสียหาย",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไส้กรองสกปรก",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เสื้อสูบสีถลอก",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เสื้อสูบสีไม่ผ่าน",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เสื้อสูบเป็นสนิม",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เสื้อสูบชำรุด",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แทงค์สีถลอก",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แทงค์สีไม่ผ่าน",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แทงค์เป็นสนิม",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แทงค์ชำรุด",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แทงค์มีคราบ",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตัวหายใจชำรุด",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่ตัวหายใจ",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตัวหายใจไม่ปล่อยแรงดันออก",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตัวหายใจมีน้ำมันรั่วพุ่งออก",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตัวดักน้ำชำรุด",
+    "category": "หม้อกรอง เสื้อสูบ แทงค์ ตัวหายใจ และ ตัวดักน้ำ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่การ์ดป้องกัน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันชำรุด",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันไม่แน่น",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันมีน๊อตหรือสกรูไม่ครบ",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันถูกับส่วนที่หมุนได้",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดมีขอบคม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันสีถลอก",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันสีไม่ผ่าน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันเป็นสนิม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "การ์ดป้องกันหลุดหลวม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายพานชำรุด",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายพานต่างเบอร์",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายพานต่างแบรนด์",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ความตึงหย่อนสายพานไม่ผ่าน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายพานเป็นผง",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายพานไม่ถูกต้อง",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แนวสายพานไม่ตรง",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายพานสะบัด",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่ตาดูน้ำมัน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตาดูน้ำมันชำรุด",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตาดูน้ำมันโอริงชำรุด",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตาดูน้ำมันไม่แน่นรั่วซึม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รอบตาดูน้ำมันเป็นสนิม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ตาดูน้ำมันไม่ใส",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "น้ำมันรั่วซึม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่เติมน้ำมัน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เป็นรุ่นที่ไม่มีน้ำมัน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MINOR",
+    "severity_puma": "NA",
+    "severity_other": "NA",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สีน้ำมันเข้มเกินไป",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "น้ำมันไม่ใส",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ระดับน้ำมันไม่อยู่ในเกณฑ์",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มีสิ่งสกปรกปะปนในน้ำมัน",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มีคราบน้ำมันรั่วซึม",
+    "category": "การ์ดป้องกัน สายพาน ตาดูน้ำมัน และ น้ำมัน",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วเป็นสนิม",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วชำรุด",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วลมรั่ว",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วตั้งค่าต่ำเกินไป",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วตั่งค่าสูงเกินไป",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เช็กวาล์วสีถลอก",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เช็กวาล์วเป็นสนิม",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เช็กวาล์วสีไม่ผ่าน",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เช็กวาล์วลมย้อน",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เช็กวาล์วไม่ปล่อยลมเข้าถัง",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เช็กวาล์วมีลมรั่วซึม",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รีรีสวาล์วเป็นสนิม",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รีรีสวาล์วชำรุด",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รีรีสวาล์วไม่แน่น",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รีรีสวาล์วรั่วซึม",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รีรีสวาล์วไม่ระบายลมเมื่อเพรชเชอร์สวิตซ์ตัด",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "รีรีสวาล์วมีลมรั่วตลอดเวลาขณะเครื่องทำงาน",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หน้าปัดเกจย์ไม่ใส",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์วัดลมชำรุด",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์วัดลมเปื้อนสี",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่เกจย์วัดลมมา",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์วัดลมไม่ชี้เลขศูนย์",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์วัดลมเข็มสั่นเกิน0.5บาร์",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว รีรีสวาล์ว และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์ชำรุด",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์ใช้งานไม่ได้",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์ไม่มีลมออก",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์เกลียวเสีย",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์เป็นสนิม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์รั่วซึม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมชำรุด",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมใช้งานไม่ได้",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมไม่มีลมออก",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมเกลียวเสีย",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมไม่ตรง",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมเป็นสนิม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมรั่วซึม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วระบายน้ำทิ้งชำรุด",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วระบายน้ำทิ้งลมไม่ออก",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วระบายน้ำทิ้งใช้งานไม่ได้",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่วาล์วระบาย",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วระบายน้ำทิ้งเป็นสนิม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วระบายน้ำทิ้งรั่วซึม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โซลินอยด์เช็ควาล์วเป็นสนิม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โซลินอยด์เช็ควาล์วสีไม่ผ่าน",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โซลินอยด์เช็ควาล์วไม่ปล่อยลมเข้าถัง",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โซลินอยด์เช็ควาล์วระบายลมตลอดเวลา",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โซลินอยด์เช็ควาล์วมีลมรั่วซึม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอยด์โซลินอยด์เสีย",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ปลั๊กคอยด์ชำรุด",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง โซลินอย์ และ คอยด์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์เป็นสนิม",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์สกปรก",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์ไม่ตัดการทำงาน",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์ไม่ต่อการทำงาน",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์รั่วซึม",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์ชำรุด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องเทอร์มินอลสีถลอก",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องเทอมินอลมอเตอร์สีไม่ผ่าน",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องเทอมินอลมอเตอร์ชำรุด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องเทอมินอลมอเตอร์สกรูไม่ครบ",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องใส่แมกเนติกส์ถลอก",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องใส่แมกเนติกส์ชำรุด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องใส่แมกเนติกส์ขาดตัวล๊อค",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กล่องใส่แมกเนติกส์ขาดฝาปิด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แมกเนติกชำรุด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แมกเนติกน๊อตไม่ครบ",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แมกเนติกสายหลวม",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แมกเนติกเสียงผิดปกติ",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แมกเนติกไม่ตรงมาตรฐานการผลิต",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "OLชำรุด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "OLสายหลวม",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "OLไม่ย้ำหางปลา",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "OLกดทริปไม่ได้",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "OLตั้งค่าไม่สัมพันธ์กับโหลด",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "OLทริปเมื่อกระแสยังไม่ถึงตามที่ตั้ง",
+    "category": "เพลสเชอร์สวิตซ์ กล่องเทมินอล แมกเนติกส์ และ โอเวอร์โหลด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์ไฟแลบ",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์สีถลอก",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์สีไม่ผ่าน",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์มีเสียงคราง",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โครงสร้างมอเตอร์ชำรุด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์ไม่ตรงกับใบงาน",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขดลวดมอเตอร์ลงกราวด์",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขดลวดมอเตอร์ช๊อต",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขดลวดมอเตอร์ขาด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายไฟพิกัดกระแสต่ำกว่ากระแสมอเตอร์",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์ไม่ทำงาน",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์สั่นสะเทือน",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์ไหม้",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์ออกตัวไม่ได้",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์มีกลิ่นไหม้",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบแคปสตาร์ทสีถลอก",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบแคปรันสีถลอก",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบใบพัดสีถลอก",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบใบพัดเป็นสนิม",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบใบพัดชำรุด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ใบพัดชำรุด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ใบพัดไม่แน่น",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่ตัวล๊อคใบพัด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หางปลาไม่เรียบร้อย",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สะพานไฟไม่ครบ",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สะพานไฟต่อไม่ตรงเนมเพลท",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สะพานไฟไม่แน่น",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดจั๊มสายหลวม",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดจั๊มสายฉนวนหุ้มไม่ผ่าน",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ปลั๊กไม่ใส่ขากราวด์",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่สายกราวด์",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ปลั๊กชำรุด",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายไฟฟ้าชำรุด",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฉนวนชั้นเดียวโผล่",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่สายไฟมา",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายไฟไฟไม่ตรงมาตรฐานการผลิต",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สวิตซ์ชำรุด",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ต่อวงจรผิด",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เปิดเครื่องไม่ติด",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กระแสสูงเกินเกณฑ์ที่ยอมรับได้",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 1,
+    "value_hint": "กระแสเกินเนมเพลท 10%"
+  },
+  {
+    "name_th": "กระแสสูงเกินเนมเพลท",
+    "category": "ระบบไฟฟ้าและวงจรควบคุม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 1,
+    "value_hint": "กระแสต้องไม่เกินเนมเพลท 10%"
+  },
+  {
+    "name_th": "ไม่มีแรงดูดที่ปากกรอง",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มีลมพ่นย้อนออกจากปากกรองชัดเจน",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ช่องทางลมเข้าถูกอุดตัน",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันลมขึ้นช้ากว่ามาตรฐาน",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มีเสียงดังผิดปกติจากการดูดลม",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันลมที่ตัดสูงกว่าสเปคเครื่อง",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 1,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันลมที่ตัดต่ำกว่าสเปคเครื่อง",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 1,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันค้าง ไม่ขึ้นต่อ หรือไม่ถึงแรงดันตัด",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันลมที่ต่อสูงกว่าสเปคเครื่อง",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 1,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันลมที่ต่อต่ำกว่าสเปคเครื่อง",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 1,
+    "value_hint": null
+  },
+  {
+    "name_th": "ลมรั่วเห็นได้ชัด",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ลมตกเกิน1บาร์",
+    "category": "การทำงานของปั๊มลม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังรั่วซึม",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่จุกปิดแขน",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แขนจับสีถลอก",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แขนจับสีไม่ผ่าน",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูจับสีถลอก",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูจับสีไม่ผ่าน",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ท่อทองแดงเป็นสนิม",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ ท่อทองแดง และ จุดยึด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์ชำรุด",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์เอียง",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์มีลมรั่วซึม",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์เกจย์ไม่ตรง",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์เกจย์ไม่ใส",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์ปรับเพิ่มแรงดันลมไม่ได้",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์ปรับลดแรงดันลมไม่ได้",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์เกจย์ชำรุด",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์พร้อมตัวดักน้ำชำรุด",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เรกูเลเตอร์พร้อมตัวดักน้ำมีลมรั่วซึม",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์ชำรุด",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์มีลมรั่ว",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "MINOR",
+    "severity_puma": "MINOR",
+    "severity_other": "MINOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์ไม่ตัดการทำงาน",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์ไม่ต่อการทำงาน",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์เป็นสนิม",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์สกปรก",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพรสเชอร์สวิตซ์รั่วซึม",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ เกจย์ และ ตัวหายใจ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์เอียง",
+    "category": "คอปเปอร์ วาล์วจ่ายลม และ วาล์วระบายน้ำทิ้ง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์มีขี้เกลือ",
+    "category": "คอปเปอร์ วาล์วจ่ายลม และ วาล์วระบายน้ำทิ้ง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมไม่ครบ",
+    "category": "คอปเปอร์ วาล์วจ่ายลม และ วาล์วระบายน้ำทิ้ง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมเอียง",
+    "category": "คอปเปอร์ วาล์วจ่ายลม และ วาล์วระบายน้ำทิ้ง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมมีขี้เกลือ",
+    "category": "คอปเปอร์ วาล์วจ่ายลม และ วาล์วระบายน้ำทิ้ง",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์สตาร์ทออกตัวไม่ได้",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์เป็นสนิม",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบมอเตอร์ชำรุด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "สายไฟไม่ตรงมาตรฐานการผลิต",
+    "category": "ระบบไฟฟ้า",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไฟรั่วลงกราวด์",
+    "category": "ระบบไฟฟ้า",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "อุปกรณ์หลุดหลวมหลังรันทดสอบ",
+    "category": "การทำงานของปั๊ม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์ชื่อรุ่น",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์ข้อควรระวัง",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์TIM",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์ข้อปฏิบัติถ่ายน้ำ",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ติดสติ๊กเกอร์QR Code",
+    "category": "ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ถังผิวไม่เรียบ",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขอบถังแนวเชื่อมไม่เรียบร้อย",
+    "category": "ถังลม และ ฐานรอง",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่แขนจับ",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แขนจับเป็นสนิม",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แขนจับบังบอลวาล์ว",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แขนจับชำรุด",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แขนจับแนวเชื่อมไม่เรียบร้อย",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "หูท้ายถังเชื่อมไม่เรียบร้อย",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MINOR",
+    "is_concession": 1,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ยางรองขามอเตอร์เสื่อมสภาพ",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ยางรองขามอเตอร์ไม่ครบ",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ยางรองขาเสื่อมสภาพ",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ยางรองขาถังไม่ครบ",
+    "category": "แขนจับ หูท้ายถัง ขาถัง และ ล้อ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกลียวสายระบายชำรุด",
+    "category": "สายระบาย หัวแฟร์ ข้อต่อ และ จุดยึด",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ปะเก็นชำรุด",
+    "category": "หัวปั๊ม หม้อกรอง ประเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ท่อระหว่างสูบชำรุด",
+    "category": "หัวปั๊ม หม้อกรอง ประเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกลียวสวมหม้อกรองชำรุด",
+    "category": "หัวปั๊ม หม้อกรอง ประเก็น และ ฝาสูบ",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วระบายลมตลอดเวลา",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว และ รีรีสวาล์ว",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เซฟตี้วาล์วไม่ตัดการระบายลม",
+    "category": "เซฟตี้วาล์ว เช็กวาล์ว และ รีรีสวาล์ว",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์เรกูเลเตอร์ไม่ใส",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์เรกูเลเตอร์ชำรุด",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์ดิจิตอลสกปรก",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ และ เกจย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เพลสเชอร์สวิตซ์สายไฟชำรุด",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "เกจย์วัดลมหน้าปัดไม่ใส",
+    "category": "เรกูเลเตอร์ เพลสเชอร์ และ เกจย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์ไม่มี",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์จ่ายลมไม่มีลมออก",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์กลียวเสีย",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คอปเปอร์ลมรั่วซึม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วจ่ายลมกลียวเสีย",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ใส่วาล์วระบายน้ำทิ้ง",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "วาล์วระบายน้ำทิ้งมีขี้เกลือ",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "โซลินอยด์เช็ควาล์วป็นสนิม",
+    "category": "คอปเปอร์ วาล์วจ่ายลม วาล์วระบายน้ำทิ้ง และ โซลินอย์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จุดยึดมอเตอร์ไม่แน่น",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์หมุนผิดทาง",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์มีเสียงดัง",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "มอเตอร์ทำงานไม่ครบทุกหัว",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "กระแสสููงเกินเกณฑ์ที่ยอมรับได้",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 1,
+    "value_hint": "กระแสเกินเนมเพลท 10%"
+  },
+  {
+    "name_th": "คาปาซิเตอร์ไม่ครบ",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "คาปาซิเตอร์ชำรุด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ฝาครอบแคปชำรุด",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ขายึดแคปสีไม่ผ่าน",
+    "category": "มอเตอร์ และ คาปาซิเตอร์",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จอดิจิตัลชำรุด",
+    "category": "ระบบไฟฟ้า",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "จอดิจิตัลไม่แสดงผล",
+    "category": "ระบบไฟฟ้า",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ลูกสูบกระแทก",
+    "category": "การทำงานของปั๊ม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ดูดลม1หัว",
+    "category": "การทำงานของปั๊ม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ดูดลม2หัว",
+    "category": "การทำงานของปั๊ม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ดูุดลม3หัว",
+    "category": "การทำงานของปั๊ม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "ไม่ดูุดลม4หัว",
+    "category": "การทำงานของปั๊ม",
+    "severity": "CRITICAL",
+    "severity_puma": "CRITICAL",
+    "severity_other": "CRITICAL",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  },
+  {
+    "name_th": "แรงดันค้างไม่ขึ้นต่อหรือไม่ถึงแรงดันตัด",
+    "category": "การทำงานของปั๊ม",
+    "severity": "MAJOR",
+    "severity_puma": "MAJOR",
+    "severity_other": "MAJOR",
+    "is_concession": 0,
+    "requires_value": 0,
+    "value_hint": null
+  }
+]

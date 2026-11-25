@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { MasterTableView } from "@/components/master/MasterTableView";
@@ -10,7 +11,7 @@ export const metadata = { title: "ข้อมูลหลัก" };
 
 export default function MasterTablePage({ params, searchParams }: { params: Promise<{ table: string }>; searchParams: Promise<MasterTableQuery> }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <MasterTable params={params} searchParams={searchParams} />
     </Suspense>
   );

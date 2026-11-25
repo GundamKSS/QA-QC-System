@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { MasterIndex } from "@/components/master/MasterIndex";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -11,7 +12,7 @@ const CARDS = MASTERS.map(({ slug, label, description }) => ({ slug, label, desc
 
 export default function MasterIndexPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลดข้อมูลหลัก…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลดข้อมูลหลัก…" />}>
       <Master />
     </Suspense>
   );

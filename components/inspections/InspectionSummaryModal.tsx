@@ -16,6 +16,7 @@ import type {
   ItemAnswer,
   UnitAction,
   UnitEvaluation,
+  UnitWalkaroundPhoto,
 } from "@/lib/inspections/types";
 
 type Props = {
@@ -23,6 +24,8 @@ type Props = {
   evaluation: UnitEvaluation;
   items: readonly InspectionItem[];
   answers: Record<number, ItemAnswer | undefined>;
+  unitPhotos?: readonly UnitWalkaroundPhoto[];
+  onEditUnitPhotos?: () => void;
   role?: InspectionRole;
   isSubmitting: boolean;
   errorMessage?: string | null;
@@ -38,6 +41,8 @@ export function InspectionSummaryModal({
   evaluation,
   items,
   answers,
+  unitPhotos = [],
+  onEditUnitPhotos,
   role,
   isSubmitting,
   errorMessage,
@@ -281,18 +286,59 @@ export function InspectionSummaryModal({
           </div>
         )}
 
+        {/* Walkaround Unit Photos Strip (if captured) */}
+        {unitPhotos.length > 0 && (
+          <div className="space-y-2 border-t border-carbon-700 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-ti-300 uppercase">
+                ภาพถ่ายรอบตัวเครื่อง ({unitPhotos.length} รูป)
+              </h3>
+              {onEditUnitPhotos && (
+                <button
+                  type="button"
+                  onClick={onEditUnitPhotos}
+                  disabled={isSubmitting}
+                  className="text-[11px] font-semibold text-ember-400 hover:text-ember-300 underline underline-offset-2 cursor-pointer"
+                >
+                  แก้ไขรูป
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {unitPhotos.map((ph) => (
+                <div
+                  key={ph.slot}
+                  className="w-20 shrink-0 overflow-hidden rounded-lg border border-carbon-600 bg-carbon-900"
+                >
+                  <div className="aspect-[4/3] w-full bg-black">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={ph.uri}
+                      alt={ph.label}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <p className="truncate px-1.5 py-1 text-[10px] text-ti-200 text-center">
+                    {ph.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Decision note on NOT_PASSED */}
         {isNotPassed && (
           <div className="border-t border-carbon-700 pt-3">
             {isQa ? (
               <p className="rounded-control border border-fail/60 bg-fail/10 p-2.5 text-xs text-fail font-medium">
-                สำหรับฝ่าย QA — สามารถเลือกส่งกลับให้ QC แก้ไขเฉพาะข้อที่ไม่ผ่าน (Rework) หรือคัดออก (Reject)
+                QA: เลือกส่งกลับแก้ไข (Rework) หรือคัดออก (Reject)
               </p>
             ) : (
               <div className="space-y-2">
                 {hasCriticalDefect && (
                   <p className="rounded-control border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300 font-medium">
-                    ⚠️ พบอาการระดับวิกฤต — ระบบเสนอให้คัดออก (Reject) แต่สามารถเลือกส่งซ่อม (Rework) ได้ตามดุลยพินิจ
+                    พบอาการวิกฤต — ระบบเสนอคัดออก (Reject) หรือเลือกส่งซ่อม (Rework) ได้
                   </p>
                 )}
                 <div className="flex items-center justify-between text-xs text-ti-300 font-medium">
@@ -412,7 +458,7 @@ export function InspectionSummaryModal({
                 >
                   {isSubmitting && submittingAction === "REWORK"
                     ? "กำลังบันทึก…"
-                    : `${UNIT_ACTION_LABELS.REWORK} (Rework) ❯`}
+                    : `${UNIT_ACTION_LABELS.REWORK} (Rework)`}
                 </button>
               </>
             )

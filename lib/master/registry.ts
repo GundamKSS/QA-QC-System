@@ -15,16 +15,22 @@ type Base = {
   help?: string;
   /** Shown as a column in the list (default true). */
   list?: boolean;
+  /** Span both columns in the 2-column form grid. Overrides the default (text with max > 150). */
+  wide?: boolean;
   /** Filled by the database (a DEFAULT, e.g. DEF00001 from a SEQUENCE): never sent on insert/update, shown read-only. */
   generated?: boolean;
 };
+
+export type RefFilter =
+  | { column: string; value: string; values?: never }
+  | { column: string; values: readonly string[]; value?: never };
 
 export type MasterField =
   | (Base & { kind: "text"; max: number; /** Searched by the list's search box (default true). */ searchable?: boolean })
   | (Base & { kind: "number"; min: number; maxValue: number; default?: number; step?: number })
   | (Base & { kind: "bool"; default: boolean })
   | (Base & { kind: "enum"; options: readonly Option[]; default?: string })
-  | (Base & { kind: "ref"; ref: { table: string; labelColumn: string; filter?: { column: string; value: string } } });
+  | (Base & { kind: "ref"; ref: { table: string; labelColumn: string; filter?: RefFilter } });
 
 export type MasterDef = {
   /** URL segment: /master/<slug> */
@@ -72,7 +78,7 @@ export const MASTERS: readonly MasterDef[] = [
     description: "Supplier สำหรับ KPI Vendor และ NCP",
     orderBy: "t.name",
     fields: [
-      { key: "name", label: "ชื่อ", kind: "text", max: 200, required: true },
+      { key: "name", label: "ชื่อ", kind: "text", max: 200, required: true, wide: false },
       { key: "country", label: "ประเทศ", kind: "text", max: 64 },
     ],
   },
@@ -81,23 +87,25 @@ export const MASTERS: readonly MasterDef[] = [
     table: "checklist_templates",
     label: "เทมเพลตเช็คลิสต์ (Checklist Template)",
     singular: "เทมเพลตเช็คลิสต์",
-    description: "แม่แบบชุดข้อตรวจมาตรฐาน — กดที่รหัส Template เพื่อจัดลำดับข้อตรวจ เพิ่ม/ลบ/แก้ไข และดูประวัติเวอร์ชัน",
+    description: "แม่แบบชุดข้อตรวจมาตรฐาน — เลือกดูรายการตรวจ หรือแก้ไขชื่อและหัวข้อตรวจได้ที่คอลัมน์จัดการ",
     orderBy: "t.role, t.code",
     fields: [
       { key: "code", label: "รหัส Template", kind: "text", max: 64, required: true, help: "เช่น TPL-QC-01, QC-PISTON" },
-      { key: "name", label: "ชื่อ Template", kind: "text", max: 200, required: true, help: "เช่น Template 1 — ปั๊มลูกสูบมาตรฐาน" },
+      { key: "name", label: "ชื่อ Template", kind: "text", max: 200, required: true, wide: false, help: "เช่น Template 1 — ปั๊มลูกสูบมาตรฐาน" },
       {
         key: "role",
         label: "ฝั่งตรวจ",
         kind: "enum",
         required: true,
         default: "QC",
+        help: "เลือก 1 ฝั่ง หรือทั้ง 2 ฝั่ง (QC + QA)",
         options: [
           { value: "QC", label: "QC" },
           { value: "QA", label: "QA" },
+          { value: "BOTH", label: "QC + QA (ทั้ง 2 ฝั่ง)" },
         ],
       },
-      { key: "scope", label: "ขอบเขต / ประเภทปั๊ม", kind: "text", max: 100, help: "เช่น Piston, Oil-free, Rotary หรือแผนก" },
+      { key: "scope", label: "ขอบเขต / ประเภทปั๊ม", kind: "text", max: 100, help: "เช่น Piston, Oil-free, Rotary" },
     ],
   },
   {
@@ -109,30 +117,30 @@ export const MASTERS: readonly MasterDef[] = [
     orderBy: "t.code",
     fields: [
       { key: "code", label: "รหัสรุ่น", kind: "text", max: 64, required: true },
-      { key: "description", label: "คำอธิบาย", kind: "text", max: 400 },
+      { key: "description", label: "คำอธิบาย", kind: "text", max: 400, wide: false },
       { key: "brand_id", label: "ยี่ห้อ", kind: "ref", required: true, ref: { table: "brands", labelColumn: "name" } },
       { key: "pump_type_id", label: "ประเภทปั๊ม", kind: "ref", ref: { table: "pump_types", labelColumn: "name" } },
-      { key: "vendor_id", label: "Vendor ตั้งต้น", kind: "ref", ref: { table: "vendors", labelColumn: "name" }, help: "ตอนเปิดแผนเลือกรุ่นนี้ ระบบจะเติม Vendor นี้ให้ก่อน (เปลี่ยนเองได้)" },
+      { key: "vendor_id", label: "Vendor ตั้งต้น", kind: "ref", ref: { table: "vendors", labelColumn: "name" }, help: "เติมอัตโนมัติตอนเปิดแผน (เปลี่ยนได้)" },
       { key: "origin", label: "แหล่งที่มา", kind: "enum", required: true, default: "IMPORTED", options: [{ value: "IMPORTED", label: "นำเข้า" }, { value: "DOMESTIC", label: "ผลิตเอง" }] },
       {
         key: "default_aql_level", label: "AQL ตั้งต้น", kind: "enum", help: "เว้นว่าง = ตามแหล่งที่มา",
         options: [{ value: "REDUCED", label: "Reduced" }, { value: "NORMAL", label: "Normal" }, { value: "TIGHTENED", label: "Tightened" }],
       },
       { key: "is_scannable", label: "สแกนได้", kind: "bool", default: false },
-      { key: "barcode_pattern", label: "รูปแบบบาร์โค้ด", kind: "text", max: 200, list: false },
+      { key: "barcode_pattern", label: "รูปแบบบาร์โค้ด", kind: "text", max: 200, list: false, wide: true },
       {
         key: "qc_template_id",
         label: "Template เช็คลิสต์ (QC)",
         kind: "ref",
-        ref: { table: "checklist_templates", labelColumn: "name", filter: { column: "role", value: "QC" } },
-        help: "เลือก Template เช็คลิสต์ฝั่ง QC ที่สร้างไว้ใน Checklist Builder",
+        ref: { table: "checklist_templates", labelColumn: "name", filter: { column: "role", values: ["QC", "BOTH"] } },
+        help: "เลือกเทมเพลต QC หรือแบบใช้ร่วม",
       },
       {
         key: "qa_template_id",
         label: "Template เช็คลิสต์ (QA)",
         kind: "ref",
-        ref: { table: "checklist_templates", labelColumn: "name", filter: { column: "role", value: "QA" } },
-        help: "เลือก Template เช็คลิสต์ฝั่ง QA ที่สร้างไว้ใน Checklist Builder",
+        ref: { table: "checklist_templates", labelColumn: "name", filter: { column: "role", values: ["QA", "BOTH"] } },
+        help: "เลือกเทมเพลต QA หรือแบบใช้ร่วม",
       },
       {
         key: "pressure_start_bar",
@@ -141,7 +149,7 @@ export const MASTERS: readonly MasterDef[] = [
         min: 0,
         maxValue: 50,
         step: 0.1,
-        help: "แรงดันต่อให้ปั๊มเริ่มทำงาน (Start) เช่น 5.0, 6.0, 8.0, 16.0",
+        help: "แรงดันเริ่มทำงาน เช่น 5.0, 6.0, 8.0",
       },
       {
         key: "pressure_stop_bar",
@@ -150,14 +158,15 @@ export const MASTERS: readonly MasterDef[] = [
         min: 0,
         maxValue: 50,
         step: 0.1,
-        help: "แรงดันตัดเมื่อลมเต็มถัง (Stop) เช่น 7.0, 8.0, 10.0, 18.0",
+        help: "แรงดันตัดเมื่อเต็มถัง เช่น 7.0, 8.0, 10.0",
       },
       {
         key: "is_pressure_concession",
         label: "อนุโลมเกณฑ์แรงดัน",
         kind: "bool",
         default: false,
-        help: "ติ๊กเมื่อเป็นรุ่นที่อนุโลมให้ผ่านเป็น Concession ได้ (เช่น PP-1, ตระกูล TPP)",
+        wide: true,
+        help: "อนุโลมให้ผ่านเป็น Concession ได้ (เช่น PP-1, ตระกูล TPP)",
       },
     ],
   },
@@ -166,14 +175,64 @@ export const MASTERS: readonly MasterDef[] = [
     table: "defects",
     label: "อาการ / Defect",
     singular: "อาการ",
-    description: "อาการกลางใช้ร่วมทุกชนิดปั๊ม ความซับซ้อน (ค่าแรง) และสาเหตุตั้งต้น · ความรุนแรงและ Disposition ที่ใช้ตัดสินอยู่ที่หัวข้อของ Checklist แต่ละชนิด",
+    description: "อาการกลางใช้ร่วมทุกชนิดปั๊ม ความซับซ้อน (ค่าแรง) และสาเหตุตั้งต้น",
     orderBy: "t.code",
     fields: [
-      { key: "code", label: "รหัส", kind: "text", max: 32, generated: true, help: "ระบบออกให้อัตโนมัติ เช่น DEF00001" },
-      { key: "name_th", label: "ชื่ออาการ (ไทย)", kind: "text", max: 200, required: true },
-      { key: "name_en", label: "ชื่ออาการ (อังกฤษ)", kind: "text", max: 200, list: false },
-      { key: "category", label: "หมวด", kind: "text", max: 64, help: "เช่น Leakage, Assembly Issue, Performance, Cosmetic, Electrical" },
-      { key: "severity", label: "ความรุนแรงตั้งต้น", kind: "enum", required: true, default: "MINOR", help: "ใช้เป็นค่าเริ่มต้นตอนผูกอาการเข้าหัวข้อ Checklist — ค่าที่ใช้ตัดสินตั้งแยกตามชนิดปั๊มและชิ้นส่วน", options: [{ value: "MINOR", label: "Minor" }, { value: "MAJOR", label: "Major" }, { value: "CRITICAL", label: "Critical" }] },
+      { key: "code", label: "รหัส", kind: "text", max: 32, generated: true, help: "ออกอัตโนมัติ เช่น DEF00001" },
+      { key: "name_th", label: "ชื่ออาการ (ไทย)", kind: "text", max: 200, required: true, wide: false },
+      { key: "name_en", label: "ชื่ออาการ (อังกฤษ)", kind: "text", max: 200, list: false, wide: false },
+      { key: "category", label: "หมวด", kind: "text", max: 64, help: "เช่น Leakage, Assembly, Electrical" },
+      {
+        key: "severity_puma",
+        label: "Severity (PUMA)",
+        kind: "enum",
+        required: true,
+        default: "MINOR",
+        help: "กลุ่ม PUMA (เลือก N/A หากไม่ใช้)",
+        options: [
+          { value: "MINOR", label: "Minor" },
+          { value: "MAJOR", label: "Major" },
+          { value: "CRITICAL", label: "Critical" },
+          { value: "NA", label: "N/A" },
+        ],
+      },
+      {
+        key: "severity_other",
+        label: "Severity (Other)",
+        kind: "enum",
+        required: true,
+        default: "MINOR",
+        help: "ยี่ห้ออื่น (เลือก N/A หากไม่ใช้)",
+        options: [
+          { value: "MINOR", label: "Minor" },
+          { value: "MAJOR", label: "Major" },
+          { value: "CRITICAL", label: "Critical" },
+          { value: "NA", label: "N/A" },
+        ],
+      },
+      {
+        key: "is_concession",
+        label: "เคสอนุโลม",
+        kind: "bool",
+        default: false,
+        help: "ผ่านแบบ Concession ได้",
+      },
+      {
+        key: "requires_value",
+        label: "ต้องใส่ค่า",
+        kind: "bool",
+        default: false,
+        help: "บังคับกรอกค่าที่วัดได้ (เช่น กระแส, แรงดัน)",
+      },
+      {
+        key: "value_hint",
+        label: "คำแนะนำค่าที่ต้องใส่",
+        kind: "text",
+        max: 200,
+        list: false,
+        wide: true,
+        help: "เช่น ค่ากระแสเกินเนมเพลท 10% หรือ แรงดัน (Bar)",
+      },
       { key: "complexity", label: "ความซับซ้อน (1–4)", kind: "number", required: true, min: 1, maxValue: 4, default: 1 },
       { key: "requires_video", label: "ต้องมีวิดีโอ", kind: "bool", default: false },
       { key: "is_claimable", label: "เคลมได้", kind: "bool", default: true },
@@ -190,14 +249,14 @@ export const MASTERS: readonly MasterDef[] = [
     singular: "วิธีแก้ไข",
     description: "เปลี่ยน, ซ่อม/ปรับแต่ง, พ่นสี, อื่นๆ",
     orderBy: "t.name",
-    fields: [{ key: "name", label: "ชื่อ", kind: "text", max: 100, required: true }],
+    fields: [{ key: "name", label: "ชื่อ", kind: "text", max: 100, required: true, wide: true }],
   },
   {
     slug: "aql-table",
     table: "aql_table",
     label: "ตารางสุ่มตรวจ AQL (AQL Table)",
     singular: "เกณฑ์ AQL",
-    description: "ตารางมาตรฐานการคำนวณจำนวนสุ่มตรวจ QA ตามระดับ (ผ่อนคลาย / ปกติ / เคร่งครัด) และขนาดล็อต",
+    description: "ตารางมาตรฐานการคำนวณจำนวนสุ่มตรวจ QA ตามระดับ (ปกติ / ผ่อนคลาย / เคร่งครัด) และขนาดล็อต",
     orderBy: "t.level, t.lot_min",
     fields: [
       {
@@ -206,6 +265,7 @@ export const MASTERS: readonly MasterDef[] = [
         kind: "enum",
         required: true,
         default: "NORMAL",
+        wide: true,
         options: [
           { value: "REDUCED", label: "ผ่อนคลาย (Reduced)" },
           { value: "NORMAL", label: "ปกติ (Normal)" },

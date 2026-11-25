@@ -1,0 +1,41 @@
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .app-panel:hover .menu-icon--fix-methods {
+    transform-origin: 70% 27%;
+    animation: menu-tool-turn 420ms ease-in-out;
+  }
+  .app-panel:hover .menu-icon--brands {
+    transform-origin: 31% 31%;
+    animation: menu-tag-swing 460ms ease-out;
+  }
+  .app-panel:hover .menu-icon--pump-types .pump-head {
+    animation: menu-piston 210ms ease-in-out 2;
+  }
+  .app-panel:hover .menu-icon--models .menu-scan-line {
+    animation: menu-scan 480ms ease-in-out;
+  }
+  .app-panel:hover .menu-icon--vendors .factory-windows {
+    animation: menu-light 440ms ease-in-out;
+  }
+  .app-panel:hover .menu-icon--checklist-templates path:last-child {
+    stroke-dasharray: 8;
+    animation: menu-write 420ms ease-out;
+  }
+  .app-panel:hover .menu-icon--defects {
+    animation: menu-alert 380ms ease-in-out;
+  }
+  .app-panel:hover .menu-icon--aql-table .menu-sample-cell {
+    animation: menu-sample 520ms ease-in-out;
+  }
+}
+@keyframes menu-tool-turn { 50% { transform: rotate(-11deg); } }
+@keyframes menu-tag-swing { 35% { transform: rotate(8deg); } 70% { transform: rotate(-3deg); } }
+@keyframes menu-piston { 50% { transform: translateY(1.4px); } }
+@keyframes menu-scan {
+  from { opacity: 0; transform: translateY(-4px); }
+  25%, 75% { opacity: .9; }
+  to { opacity: 0; transform: translateY(4px); }
+}
+@keyframes menu-light { 50% { stroke-width: 3; } }
+@keyframes menu-write { from { stroke-dashoffset: 8; } to { stroke-dashoffset: 0; } }
+@keyframes menu-alert { 30% { transform: translateX(-1px); } 65% { transform: translateX(1px); } }
+@keyframes menu-sample { 50% { opacity: .45; } }

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { UNIT_PHOTO_SLOTS } from "@/lib/inspections/types";
 import { PLAN_STATUSES, WORK_ORDER_STATUSES } from "@/lib/plans/rules";
 
 /**
@@ -25,6 +26,9 @@ for (const file of files) {
     const current = columns.get(`${table}.${column}`);
     columns.set(`${table}.${column}`, { ...current, length: Number(length) });
   }
+  for (const [, table, column, length, rest] of sql.matchAll(/ALTER TABLE dbo\.(\w+) ADD (\w+) N?(?:VAR)?CHAR\((\d+)\)([^\n;]*)/gi)) {
+    columns.set(`${table}.${column}`, { length: Number(length), defaultValue: /DEFAULT \('([^']*)'\)/i.exec(rest)?.[1] });
+  }
 }
 
 const longest = (values: readonly string[]) => Math.max(...values.map((value) => value.length));
@@ -46,6 +50,11 @@ describe("db column lengths", () => {
     ["plans.status", PLAN_STATUSES],
     ["plan_status_history.from_status", PLAN_STATUSES],
     ["plan_status_history.to_status", PLAN_STATUSES],
+    ["checklist_templates.role", ["QC", "QA", "BOTH"]],
+    ["defects.severity_puma", ["MINOR", "MAJOR", "CRITICAL", "NA"]],
+    ["defects.severity_other", ["MINOR", "MAJOR", "CRITICAL", "NA"]],
+    ["media.owner_type", ["INSPECTION_ITEM", "REWORK_ORDER", "PLAN", "UNIT_INSPECTION"]],
+    ["media.photo_slot", UNIT_PHOTO_SLOTS],
   ] as const)("%s holds every value the app writes", (name, values) => {
     expect(columns.get(name)?.length ?? 0).toBeGreaterThanOrEqual(longest(values));
   });

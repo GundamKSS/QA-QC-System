@@ -100,10 +100,10 @@ export function SharedDeviceSection() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="shared-device-heading" className="text-base font-semibold text-ti-50">
-            ทะเบียนและโหมดเครื่องส่วนกลาง (Shared Device · FR-AUTH-05)
+            เครื่องส่วนกลาง (Shared Device)
           </h2>
           <p className="text-xs text-ti-400">
-            ผูกแท็บเล็ต/เครื่องคอมหน้างานเป็นเครื่องส่วนกลาง เพื่อเปิดระบบออกจากระบบอัตโนมัติเมื่อไม่ใช้งาน
+            ผูกเครื่องหน้างานเพื่อเปิดระบบออกจากระบบอัตโนมัติเมื่อไม่ใช้งาน
           </p>
         </div>
 

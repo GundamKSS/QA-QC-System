@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { SignOutButton } from "@/components/dom/SignOutButton";
@@ -21,7 +22,7 @@ const MORE_MENU = [
 ] as const satisfies readonly { label: string; href: string; page: AppPage }[];
 
 export default function MorePage() {
-  return <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลดบัญชี…</p>}><Account /></Suspense>;
+  return <Suspense fallback={<CompressorLoader label="กำลังโหลดบัญชี…" />}><Account /></Suspense>;
 }
 
 async function Account() {
@@ -54,9 +55,9 @@ async function Account() {
       </p>
       {isImpersonating && (
         <div className="rounded-lg border border-amber-500/50 bg-amber-950/40 p-3 text-xs text-amber-300">
-          ⚠️ คุณกำลังอยู่ในโหมด Dev สวมบทบาท: {user.fullName} ({user.employeeCode})
+          โหมด Dev สวมบทบาท: {user.fullName} ({user.employeeCode})
           <Link href="/settings" className="ml-2 block sm:inline mt-1 sm:mt-0 underline font-semibold text-amber-200">
-            ไปที่การตั้งค่า และอุปกรณ์ เพื่อสลับบทบาท →
+            สลับบทบาท →
           </Link>
         </div>
       )}

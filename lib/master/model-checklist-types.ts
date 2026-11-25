@@ -1,15 +1,81 @@
 import {
   ANIMATION_TYPES,
+  BRAND_SEVERITIES,
   INPUT_TYPES,
   PHOTO_RULES,
+  TEMPLATE_ROLES,
   VIDEO_RULES,
   type AnimationType,
+  type BrandSeverity,
+  type Disposition,
   type InputType,
   type InspectionItem,
   type InspectionRole,
   type PhotoRule,
+  type TemplateRole,
   type VideoRule,
 } from "@/lib/inspections/types";
+
+export const TEMPLATE_ROLE_LABELS: Record<TemplateRole, string> = {
+  QC: "ฝั่ง QC",
+  QA: "ฝั่ง QA",
+  BOTH: "ทั้ง 2 ฝั่ง (QC + QA)",
+};
+
+export const BRAND_SEVERITY_LABELS: Record<BrandSeverity, string> = {
+  MINOR: "Minor",
+  MAJOR: "Major",
+  CRITICAL: "Critical",
+  NA: "N/A",
+};
+
+/** Normalize a raw DB/query string into a valid TemplateRole. */
+export function normalizeTemplateRole(raw: unknown, fallback: TemplateRole = "QC"): TemplateRole {
+  if (raw === "QA" || raw === "QC" || raw === "BOTH") return raw;
+  return fallback;
+}
+
+/** True when a template of `templateRole` can be used for `inspectionRole` (QC or QA). */
+export function templateSupportsRole(templateRole: TemplateRole, inspectionRole: InspectionRole): boolean {
+  return templateRole === "BOTH" || templateRole === inspectionRole;
+}
+
+/** Map brand-specific severity + concession flag to default inspection disposition. */
+export function defaultDispositionForDefect(
+  severity: BrandSeverity,
+  isConcession: boolean,
+): Disposition {
+  if (isConcession) return "CONCESSION";
+  if (severity === "CRITICAL") return "REJECT";
+  return "REWORK";
+}
+
+/** Active master defect item (from dbo.defects) used in Template Builder & two-way sync. */
+export type MasterDefectCatalogItem = {
+  defectId: number;
+  code: string;
+  nameTh: string;
+  category: string | null;
+  severityPuma: BrandSeverity;
+  severityOther: BrandSeverity;
+  isConcession: boolean;
+  requiresValue: boolean;
+  valueHint: string | null;
+  requiresVideo: boolean;
+};
+
+/** Defect binding submitted per checklist step when saving a template version. */
+export type ChecklistItemDefectInput = {
+  defectId: number;
+  part?: string | null;
+};
+
+/** Hydrated defect bound to a checklist step, enriched with live Master Defect properties. */
+export type ChecklistItemDefectDetail = MasterDefectCatalogItem & {
+  itemDefectId?: number | null;
+  part: string | null;
+  seq: number;
+};
 
 export type ModelChecklistItemInput = {
   topicCode: string | null;
@@ -20,6 +86,8 @@ export type ModelChecklistItemInput = {
   videoRule: VideoRule;
   animationType: AnimationType;
   helpText: string | null;
+  /** Explicitly configured defects for this step. Undefined preserves legacy auto-copy behavior. */
+  defects?: ChecklistItemDefectInput[];
 };
 
 export type ChecklistTemplateLinkedModel = {
@@ -27,13 +95,15 @@ export type ChecklistTemplateLinkedModel = {
   modelCode: string;
   modelDescription: string | null;
   brandName: string;
+  /** Which side(s) of this model point to this template (QC, QA, or both). */
+  roles?: InspectionRole[];
 };
 
 export type ChecklistTemplateSummary = {
   templateId: number;
   templateCode: string;
   templateName: string;
-  role: InspectionRole;
+  role: TemplateRole;
   scope: string | null;
   versionId: number;
   versionNo: number;
@@ -48,8 +118,10 @@ export type ModelChecklistSummary = {
   modelDescription: string | null;
   brandName: string;
   pumpTypeName: string | null;
-  role: InspectionRole;
+  role: TemplateRole;
   templateId: number | null;
+  qcTemplateId?: number | null;
+  qaTemplateId?: number | null;
   templateCode: string;
   templateName?: string;
   versionId: number;
@@ -63,10 +135,21 @@ export type ModelChecklistPayload = {
   selectedTemplateId: number;
   models: ModelChecklistSummary[];
   selectedModelId: number;
-  role: InspectionRole;
+  role: TemplateRole;
   activeVersionNo: number;
   items: InspectionItem[];
+  /** Active defects bound to each item in `items` (keyed by item.id). */
+  itemDefects: Record<number, ChecklistItemDefectDetail[]>;
+  /** All active Master Defects available for the "+ Defect" picker. */
+  defectCatalog: MasterDefectCatalogItem[];
   masterPool: readonly ModelChecklistItemInput[];
+};
+
+export type ChecklistVersionHistoryDefect = {
+  defectId: number;
+  code: string;
+  nameTh: string;
+  part: string | null;
 };
 
 export type ChecklistVersionHistoryItem = {
@@ -79,6 +162,7 @@ export type ChecklistVersionHistoryItem = {
   videoRule: VideoRule;
   animationType: AnimationType | null;
   helpText: string | null;
+  defects?: ChecklistVersionHistoryDefect[];
 };
 
 export type ChecklistVersionHistoryEntry = {
@@ -112,7 +196,7 @@ export type ModelChecklistHistoryPayload = {
   modelId: number;
   modelCode: string;
   modelDescription: string | null;
-  role: InspectionRole;
+  role: TemplateRole;
   currentVersionNo: number;
   versions: ChecklistVersionHistoryEntry[];
   auditLogs: ModelChecklistAuditEntry[];
@@ -232,23 +316,54 @@ export type SaveChecklistData = {
   templateName?: string;
   scope?: string | null;
   modelId?: number;
-  role: InspectionRole;
+  role: TemplateRole;
   items: ModelChecklistItemInput[];
 };
 
 export type AssignModelTemplateData = {
   action: "assign_model_template";
   modelId: number;
-  role: InspectionRole;
+  role: TemplateRole;
   templateId: number | null;
 };
 
+export type UpdateMasterDefectData = {
+  defectId: number;
+  nameTh?: string;
+  severityPuma: BrandSeverity;
+  severityOther: BrandSeverity;
+  isConcession: boolean;
+  requiresValue: boolean;
+  valueHint: string | null;
+};
+
 export type ParsedSaveChecklist =
-  | {
-      ok: true;
-      data: SaveChecklistData;
-    }
+  | { ok: true; data: SaveChecklistData }
   | { ok: false; message: string };
+
+export type ParsedUpdateMasterDefect =
+  | { ok: true; data: UpdateMasterDefectData }
+  | { ok: false; message: string };
+
+function parseItemDefects(rawDefects: unknown): ChecklistItemDefectInput[] | undefined {
+  if (rawDefects === undefined) return undefined;
+  if (!Array.isArray(rawDefects)) return [];
+  const seen = new Set<string>();
+  const parsed: ChecklistItemDefectInput[] = [];
+  for (const entry of rawDefects) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Record<string, unknown>;
+    const defectId = Number(obj.defectId);
+    if (!Number.isInteger(defectId) || defectId <= 0) continue;
+    const partRaw = typeof obj.part === "string" ? obj.part.trim().slice(0, 100) : "";
+    const part = partRaw || null;
+    const dedupKey = `${defectId}:${part ?? ""}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    parsed.push({ defectId, part });
+  }
+  return parsed;
+}
 
 /**
  * Validate payload when Admin saves/publishes a checklist template (or creates a new template).
@@ -263,7 +378,10 @@ export function parseSaveModelChecklistInput(raw: {
   role?: unknown;
   items?: unknown;
 }): ParsedSaveChecklist {
-  const role: InspectionRole = raw.role === "QA" ? "QA" : "QC";
+  if (raw.role !== undefined && raw.role !== null && raw.role !== "" && !(TEMPLATE_ROLES as readonly string[]).includes(String(raw.role))) {
+    return { ok: false, message: "ฝั่งตรวจไม่ถูกต้อง (ต้องเป็น QC, QA หรือ BOTH)" };
+  }
+  const role: TemplateRole = normalizeTemplateRole(raw.role, "QC");
   const isNewTemplate = raw.isNewTemplate === true || raw.isNewTemplate === "true" || raw.isNewTemplate === "1";
 
   const rawTemplateId = raw.templateId !== undefined && raw.templateId !== null && raw.templateId !== "" ? Number(raw.templateId) : undefined;
@@ -346,6 +464,8 @@ export function parseSaveModelChecklistInput(raw: {
     const helpTextRaw = typeof row.helpText === "string" ? row.helpText.trim() : "";
     const helpText = helpTextRaw ? helpTextRaw.slice(0, 1000) : null;
 
+    const defects = parseItemDefects(row.defects);
+
     items.push({
       topicCode,
       title,
@@ -355,6 +475,7 @@ export function parseSaveModelChecklistInput(raw: {
       videoRule,
       animationType,
       helpText,
+      ...(defects !== undefined ? { defects } : {}),
     });
   }
 
@@ -369,6 +490,51 @@ export function parseSaveModelChecklistInput(raw: {
       modelId,
       role,
       items,
+    },
+  };
+}
+
+/** Validate payload for inline Master Defect edits triggered from Template Builder (two-way sync). */
+export function parseUpdateMasterDefectInput(raw: Record<string, unknown>): ParsedUpdateMasterDefect {
+  const defectId = Number(raw.defectId);
+  if (!Number.isInteger(defectId) || defectId <= 0) {
+    return { ok: false, message: "รหัส Defect ไม่ถูกต้อง" };
+  }
+
+  let nameTh: string | undefined;
+  if (raw.nameTh !== undefined) {
+    const trimmed = typeof raw.nameTh === "string" ? raw.nameTh.trim() : "";
+    if (!trimmed) return { ok: false, message: "กรุณาระบุชื่ออาการ (Defect)" };
+    if (trimmed.length > 200) return { ok: false, message: "ชื่ออาการยาวเกิน 200 ตัวอักษร" };
+    nameTh = trimmed;
+  }
+
+  const sevPuma = String(raw.severityPuma ?? "");
+  if (!(BRAND_SEVERITIES as readonly string[]).includes(sevPuma)) {
+    return { ok: false, message: "ระดับความรุนแรง (PUMA) ไม่ถูกต้อง" };
+  }
+  const sevOther = String(raw.severityOther ?? "");
+  if (!(BRAND_SEVERITIES as readonly string[]).includes(sevOther)) {
+    return { ok: false, message: "ระดับความรุนแรง (Other) ไม่ถูกต้อง" };
+  }
+
+  const isConcession = raw.isConcession === true || raw.isConcession === "true" || raw.isConcession === "1";
+  const requiresValue = raw.requiresValue === true || raw.requiresValue === "true" || raw.requiresValue === "1";
+  const hintRaw = typeof raw.valueHint === "string" ? raw.valueHint.trim() : "";
+  if (hintRaw.length > 200) {
+    return { ok: false, message: "คำแนะนำค่าที่ต้องใส่ยาวเกิน 200 ตัวอักษร" };
+  }
+
+  return {
+    ok: true,
+    data: {
+      defectId,
+      ...(nameTh !== undefined ? { nameTh } : {}),
+      severityPuma: sevPuma as BrandSeverity,
+      severityOther: sevOther as BrandSeverity,
+      isConcession,
+      requiresValue,
+      valueHint: requiresValue ? (hintRaw || null) : (hintRaw || null),
     },
   };
 }

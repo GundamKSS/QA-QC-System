@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { requirePageAccess } from "@/lib/auth/dal";
 import { ReportsListView } from "@/components/reports/ReportsListView";
@@ -9,7 +10,7 @@ export const metadata = {
 
 export default function ReportsPage() {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <ReportsContent />
     </Suspense>
   );

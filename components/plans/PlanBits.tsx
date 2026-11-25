@@ -41,7 +41,7 @@ export function Deadline({ deadline, today, docType, compact }: { deadline: stri
   const left = daysLeft(deadline, today);
   const tone = left < 0 ? "text-red-300" : left <= 14 ? "text-ember-400" : "text-ti-400";
   const count = left < 0 ? `เลย ${-left} วัน` : `เหลือ ${left} วัน`;
-  if (compact) return <span className={tone}>⏱ {count}</span>;
+  if (compact) return <span className={tone}>{count}</span>;
   return (
     <>
       <span className="block text-ti-200">{dateText(deadline)}</span>

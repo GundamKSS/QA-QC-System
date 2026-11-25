@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { SignOutButton } from "@/components/dom/SignOutButton";
@@ -11,7 +12,7 @@ export const metadata = { title: "รอการกำหนดสิทธิ�
 
 export default function NoAccessPage() {
   return (
-    <Suspense fallback={<div className="min-h-dvh bg-carbon-900" />}>
+    <Suspense fallback={<CompressorLoader />}>
       <NoAccessContent />
     </Suspense>
   );
@@ -35,8 +36,7 @@ async function NoAccessContent() {
         <div className="space-y-2">
           <h1 className="text-xl font-medium text-ti-50">ยังไม่ได้รับสิทธิ์ย่อยในโปรแกรม</h1>
           <p className="text-sm leading-relaxed text-ti-300">
-            ระบบยืนยันตัวตนและบันทึกข้อมูลบัญชีของคุณเรียบร้อยแล้ว แต่ยังไม่ได้รับการกำหนดบทบาทการทำงานใน QCheck
-            กรุณาติดต่อ <strong className="text-ti-100">Admin</strong> หรือ <strong className="text-ti-100">Dev</strong> เพื่อกำหนดสิทธิ์ย่อยให้บัญชีของคุณ
+            บัญชียืนยันตัวตนแล้ว แต่ยังไม่มีบทบาทใน QCheck — ติดต่อ <strong className="text-ti-100">Admin</strong> หรือ <strong className="text-ti-100">Dev</strong> เพื่อกำหนดสิทธิ์
           </p>
         </div>
 

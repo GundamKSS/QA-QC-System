@@ -271,7 +271,7 @@ export function SubmitToQaButton({
               </div>
               {hasRework ? (
                 <div className="flex items-center justify-between text-fail font-semibold">
-                  <span>⚠ ยังรอ Rework แก้ไข</span>
+                  <span>รอ Rework</span>
                   <span className="font-mono bg-fail/20 px-1.5 py-0.5 rounded border border-fail/40">
                     {reworkCount} เครื่อง
                   </span>
@@ -305,26 +305,26 @@ export function SubmitToQaButton({
                 ))}
               </ul>
               <p className="text-[11px] text-ti-400 pt-0.5">
-                * ต้องรอให้ทุกใบงานตรวจครบตาม Need และไม่มีงานค้างซ่อม จึงจะสามารถส่งต่อ QA ได้
+                ต้องตรวจครบทุกใบงานและไม่มีงานค้างซ่อมก่อนส่ง QA
               </p>
             </div>
           )}
 
           {hasRework && (
             <p role="alert" className="text-xs text-fail bg-fail/10 border border-fail/30 rounded-control p-2.5">
-              ⚠ ยังมีเครื่องที่รอ Rework แก้ไข {reworkCount} เครื่อง — ต้องแก้ไขให้เสร็จสิ้นและประเมินผ่านก่อนจึงจะส่งต่อ QA ได้
+              รอ Rework {reworkCount} เครื่อง — ต้องแก้ไขและตรวจผ่านก่อนส่ง QA
             </p>
           )}
 
           {quotaShort && (
             <p role="alert" className="text-xs text-ember-400 bg-ember-500/10 border border-ember-500/30 rounded-control p-2.5">
-              ⚠ ตรวจยังไม่ครบตามเป้าหมาย ({qcDoneTotal}/{qcRequired} เครื่อง)
+              ตรวจยังไม่ครบเป้าหมาย ({qcDoneTotal}/{qcRequired} เครื่อง)
             </p>
           )}
 
           {!hasRework && !quotaShort && !workOrdersIncomplete && (
             <p className="text-xs text-ti-300 leading-relaxed">
-              คุณได้ตรวจทานผลตรวจ, รายการ Defect และรูปหลักฐานเรียบร้อยแล้ว กด <b>ยืนยัน</b> เพื่อส่งแผนตรวจนี้เข้าสู่คิวงานสุ่มตรวจของฝ่าย QA
+              กด <b>ยืนยัน</b> เพื่อส่งแผนนี้เข้าคิวสุ่มตรวจ QA
             </p>
           )}
 

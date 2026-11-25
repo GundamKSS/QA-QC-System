@@ -76,4 +76,12 @@ describe("masterTableHref", () => {
   it("encodes the search text", () => {
     expect(masterTableHref("brands", { ...base, q: "a&b" })).toBe("/master/brands?q=a%26b");
   });
+
+  it("parses, serializes, and preserves AQL level tab filters", () => {
+    expect(parseMasterTableQuery({ level: "reduced" }).level).toBe("REDUCED");
+    expect(parseMasterTableQuery({ level: "TIGHTENED" }).level).toBe("TIGHTENED");
+    expect(parseMasterTableQuery({ level: "BOGUS" }).level).toBeUndefined();
+    expect(masterTableApiQuery({ ...base, level: "TIGHTENED" })).toBe("level=TIGHTENED");
+    expect(masterTableHref("aql-table", { ...base, level: "REDUCED" }, { page: 2 })).toBe("/master/aql-table?level=REDUCED&page=2");
+  });
 });

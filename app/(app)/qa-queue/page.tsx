@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { JobsView } from "@/components/jobs/JobsView";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -14,9 +15,7 @@ export default function QaQueuePage({ searchParams }: { searchParams: Promise<Se
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-4xl p-6 text-sm text-ti-400">
-          กำลังโหลดคิวงาน QA…
-        </div>
+        <CompressorLoader label="กำลังโหลดคิวงาน QA…" />
       }
     >
       <QaQueueContent searchParams={searchParams} />

@@ -132,6 +132,9 @@ export type SymptomGroup = {
   nameTh: string;
   severity: Severity;
   disposition: Disposition;
+  isConcession: boolean;
+  requiresValue: boolean;
+  valueHint: string | null;
   variants: SymptomVariant[];
   hasMultipleParts: boolean;
 };
@@ -287,11 +290,18 @@ export function DefectSelector({
       );
       const hasChoose = data.dispositions.includes("CHOOSE");
       const disposition = hasChoose ? "CHOOSE" : data.dispositions[0];
+      const isConcession = data.variants.some(
+        (v) => v.defect.isConcession || v.defect.disposition === "CONCESSION",
+      );
+      const valVariant = data.variants.find((v) => v.defect.requiresValue);
 
       groups.push({
         nameTh,
         severity: highestSeverity,
         disposition,
+        isConcession,
+        requiresValue: Boolean(valVariant),
+        valueHint: valVariant?.defect.valueHint ?? null,
         variants: data.variants,
         hasMultipleParts: data.variants.length > 1,
       });
@@ -458,6 +468,14 @@ export function DefectSelector({
     );
   }
 
+  function handleMeasuredValueChange(target: SelectedDefect, measuredValue: string) {
+    onChange(
+      selectedDefects.map((d) =>
+        defectMatches(d, target) ? { ...d, measuredValue } : d,
+      ),
+    );
+  }
+
   function handleToggleLocationPreset(target: SelectedDefect, chip: string) {
     triggerHaptic("tap");
     const current = selectedDefects.find((d) => defectMatches(d, target))?.locationNote;
@@ -491,7 +509,7 @@ export function DefectSelector({
           <span className="min-w-0">อาการที่พบ · รูปเฉพาะจุด</span>
           <span aria-hidden="true" className="text-fail">*</span>
           <HelpTip label="คำแนะนำ Flow ตรวจ Defect">
-            เลือกสิ่งที่พบ → เลือกจุดที่พบ (เช่น ถัง, ฐาน, แขนจับ) → ระบบจะบังคับเปิดกล้องถ่ายรูปเจาะจงจุดนั้นทันที และผูกรูปเข้ากับ Defect โดยตรง
+            เลือกอาการ → เลือกจุดที่พบ → ถ่ายรูปเฉพาะจุดนั้น
           </HelpTip>
         </h3>
         <span
@@ -600,7 +618,7 @@ export function DefectSelector({
                             {finding.nameTh}
                           </span>
                           <span className="rounded-md border border-amber-500/50 bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                            🏷️ จุด: {finding.part || "ไม่ระบุ"}
+                            จุด: {finding.part || "ไม่ระบุ"}
                           </span>
                           <span className="text-[11px] font-mono text-ti-400">
                             ({finding.code})
@@ -608,6 +626,7 @@ export function DefectSelector({
                         </div>
                         <span className="block text-xs text-ti-300 wrap-break-word">
                           {DISPOSITION_LABELS[finding.disposition]}
+                          {finding.measuredValue ? ` · ค่าที่วัดได้: ${finding.measuredValue}` : ""}
                           {finding.locationNote ? ` · รายละเอียด: ${finding.locationNote}` : ""}
                         </span>
                       </span>
@@ -618,7 +637,7 @@ export function DefectSelector({
                       <div className="min-w-0 space-y-2 rounded-xl border border-carbon-700 bg-carbon-900/90 p-2 sm:p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 text-xs font-bold text-ti-100">
-                            <span>📷 รูปหลักฐานเฉพาะจุด ({finding.part || "จุดนี้"})</span>
+                            <span>รูปหลักฐาน ({finding.part || "จุดนี้"})</span>
                             <span className="text-fail">*</span>
                           </span>
                           <span className="text-[11px] font-mono text-ti-400">
@@ -670,29 +689,60 @@ export function DefectSelector({
                                 onClick={() => handleOpenSpotCamera(finding, "add")}
                                 className="min-h-11 inline-flex items-center gap-1.5 rounded-lg border border-carbon-600 bg-carbon-800 px-3 py-2 text-xs font-semibold text-ti-200 hover:border-amber-400 hover:text-amber-300 transition-colors"
                               >
-                                <span>📷</span>
-                                <span>ถ่ายรูปเพิ่มสำหรับจุดนี้</span>
+                                <span>ถ่ายรูปเพิ่ม</span>
                               </button>
                             </div>
                           </div>
                         ) : (
                           /* If NO photo captured yet: prominent mandatory warning & snap button */
                           <div className="space-y-2 rounded-lg border border-fail/40 bg-fail/10 p-2.5">
-                            <div className="flex items-center gap-2 text-xs font-bold text-fail">
-                              <span className="text-base">⚠️</span>
-                              <span>ยังไม่มีรูปหลักฐานเฉพาะจุด (ระบบบังคับถ่ายรูปจุดนี้)</span>
+                            <div className="text-xs font-bold text-fail">
+                              ยังไม่มีรูปหลักฐาน (บังคับถ่าย)
                             </div>
                             <button
                               type="button"
                               onClick={() => handleOpenSpotCamera(finding, "add")}
                               className="w-full min-h-12 inline-flex items-center justify-center gap-2 rounded-xl border border-fail bg-fail/25 px-4 text-xs sm:text-sm font-bold text-fail shadow-xs hover:bg-fail/35 transition-all touch-manipulation cursor-pointer"
                             >
-                              <span className="text-base">📷</span>
-                              <span>เปิดกล้องถ่ายรูปจุด {finding.part || "นี้"} ทันที (บังคับ)</span>
+                              <span>ถ่ายรูปจุด {finding.part || "นี้"} (บังคับ)</span>
                             </button>
                           </div>
                         )}
                       </div>
+
+                      {/* Measured Value Input (for Defects configured with requiresValue = true) */}
+                      {(finding.requiresValue || template?.requiresValue) && (
+                        <div className="space-y-1.5 rounded-xl border border-cyan-500/45 bg-cyan-500/10 p-3">
+                          <label className="block space-y-1">
+                            <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-cyan-700 dark:text-cyan-300">
+                              <span>ค่าที่วัดได้</span>
+                              <span className="text-fail">*</span>
+                              {(finding.valueHint || template?.valueHint) && (
+                                <span className="font-normal text-ti-200">
+                                  ({finding.valueHint || template?.valueHint})
+                                </span>
+                              )}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              maxLength={100}
+                              value={finding.measuredValue ?? ""}
+                              onChange={(e) => handleMeasuredValueChange(finding, e.target.value)}
+                              placeholder={
+                                finding.valueHint || template?.valueHint || "เช่น 12.5 A หรือ 9.2 Bar"
+                              }
+                              aria-label={`ค่าที่วัดได้ของ ${finding.nameTh}`}
+                              className="min-h-11 w-full min-w-0 rounded-lg border border-carbon-600 bg-carbon-900 px-3 font-mono text-base sm:text-sm text-ti-50 placeholder:text-ti-400 focus:border-cyan-400 focus:outline-none"
+                            />
+                          </label>
+                          {!finding.measuredValue?.trim() && (
+                            <p className="text-[11px] font-medium text-fail">
+                              บังคับกรอกค่าที่วัดได้ก่อนไปขั้นตอนถัดไป
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                       {/* Disposition Selector */}
                       <div className="space-y-2">
@@ -887,7 +937,7 @@ export function DefectSelector({
                     <span className="block text-sm font-semibold text-ti-50 wrap-break-word">
                       {group.nameTh}
                     </span>
-                    <div className="flex items-center gap-1.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       {hasSelection ? (
                         <span className="font-bold text-fail">
                           เลือกแล้ว {selectedCount} จุด (แตะเพื่อดู/เพิ่มจุด)
@@ -895,6 +945,16 @@ export function DefectSelector({
                       ) : (
                         <span className="text-ti-400">
                           แตะเลือกจุดที่พบ (เช่น ถัง, ฐาน, แขนจับ)
+                        </span>
+                      )}
+                      {group.isConcession && (
+                        <span className="rounded border border-pass/40 bg-pass/15 px-1.5 py-0.2 text-[10px] font-semibold text-pass">
+                          เคสอนุโลม
+                        </span>
+                      )}
+                      {group.requiresValue && (
+                        <span className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.2 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300">
+                          ใส่ค่า{group.valueHint ? `: ${group.valueHint}` : ""}
                         </span>
                       )}
                     </div>
@@ -959,7 +1019,7 @@ export function DefectSelector({
                                   : "border border-carbon-500 text-ti-400"
                               }`}
                             >
-                              {checked ? "✓" : "📷"}
+                              {checked ? "✓" : "+"}
                             </span>
                             <span>{partName}</span>
                           </button>

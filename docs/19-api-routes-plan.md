@@ -40,7 +40,7 @@
 | 6 | `POST /api/auth/login` · `POST /api/auth/logout` (ย้ายจาก `/auth/logout`) | `login`, route ออกจากระบบเดิม | ✅ เลือกทาง A (รอ hydrate) — ดู §6 · ลบ `login/actions.ts` แล้ว: **ไม่เหลือ Server Action ในโปรเจกต์** |
 | 7 | เก็บกวาด: README/docs/คอมเมนต์ให้ตรงกับของจริง, ตรวจลิงก์เอกสาร, ตรวจรวมสุดท้าย (§8) | | ✅ |
 
-`/api/notifications` (GET) และ `POST /api/notifications/read` (บันทึกสถานะอ่านแล้ว + ประวัติแจ้งเตือนข้ามอุปกรณ์ลง `dbo.notification_reads`) ✅ · `GET/POST /api/admin/devices` · `PATCH /api/admin/devices/[id]` · `POST /api/admin/devices/unbind` (ทะเบียนอุปกรณ์ส่วนกลาง + Idle Timeout FR-AUTH-05) ✅ · `GET /api/admin/audit` (Audit Log Viewer แบ่งหน้า + กรอง) ✅ · ขั้น 0 = โครงกลาง `lib/api/` (✅)
+`/api/notifications` (GET) และ `POST /api/notifications/read` (บันทึกสถานะอ่านแล้ว + ประวัติแจ้งเตือนข้ามอุปกรณ์ลง `dbo.notification_reads`) ✅ · `GET/POST /api/admin/devices` · `PATCH /api/admin/devices/[id]` · `POST /api/admin/devices/unbind` (ทะเบียนอุปกรณ์ส่วนกลาง + Idle Timeout FR-AUTH-05) ✅ · `GET /api/admin/audit` (Audit Log Viewer แบ่งหน้า + กรอง) ✅ · `GET/POST /api/master/model-checklists` (สร้างชื่อเทมเพลตและข้อตรวจพร้อมกันในเวอร์ชันแรกด้วย `isNewTemplate` (รหัสซ้ำตอบ 409), รองรับ Template ฝั่งตรวจ `QC` / `QA` / `BOTH`, ผูก Defect เจาะจงรายหัวข้อ, สลับเวอร์ชัน, และ `action: "update_master_defect"` อัปเดตกลับ Master Defect แบบ Two-Way Sync) ✅ · ขั้น 0 = โครงกลาง `lib/api/` (✅)
 
 **ฝั่งอ่าน (§9):** `GET /api/jobs` ✅ · `GET /api/history` ✅ · `GET /api/master` ✅ · `GET /api/plans` ✅ · `GET /api/home` ✅ · `GET /api/admin/users` ✅ · `GET /api/master/[table]` ✅ · `GET /api/plans/options` ✅ · `GET /api/plans/[id]/work-orders` ✅ · `GET /api/plans/[id]` ✅ · `GET /api/plans/[id]/work-order-list` ✅ (**10/10 — ครบทุกหน้า**) — endpoint อ่านที่เหลือและลำดับอยู่ในตารางของ §9
 
@@ -160,7 +160,7 @@ export async function POST(request: Request) {
 
 | # | หน้า | endpoint ที่เพิ่ม | ตรวจในเบราว์เซอร์ | สถานะ |
 |---|---|---|---|---|
-| 1 | `/jobs` | `GET /api/jobs` | โหมดสาธิต | ✅ 26 ต.ค. 2026 |
+| 1 | `/jobs` | `GET /api/jobs` — `assignees[].assignedAt` เป็นเวลาจ่ายงานรายคน (UTC ISO); วันค้างนับตามวันที่ไทยจากเวลานี้ ไม่ใช้วันเรียกเข้า | โหมดสาธิต | ✅ 26 ต.ค. 2026 |
 | 2 | `/history` | `GET /api/history` (ตัวกรอง + แบ่งหน้า) | โหมดสาธิต | ✅ 26 ต.ค. 2026 |
 | 3 | `/master` | `GET /api/master` (จำนวนรายการของแต่ละตาราง) | เฉพาะกรณีไม่มี DB — เลขจริงต้องใช้ SQL Server | ✅ 26 ต.ค. 2026 |
 | 4 | `/plans` | `GET /api/plans` (ตัวกรองหลายตัว) | โหมดสาธิต | ✅ 26 ต.ค. 2026 |

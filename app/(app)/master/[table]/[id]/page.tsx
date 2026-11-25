@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ModelChecklistConfiguratorView } from "@/components/master/ModelChecklistConfiguratorView";
@@ -14,7 +15,7 @@ export default function MasterTableItemDetailPage({
   params: Promise<{ table: string; id: string }>;
 }) {
   return (
-    <Suspense fallback={<p className="p-6 text-ti-400">กำลังโหลด…</p>}>
+    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
       <MasterTableItemDetailContent params={params} />
     </Suspense>
   );

@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { AppBack } from "@/components/ui/AppBack";
 import { Suspense } from "react";
 import { ReworkRunnerView } from "@/components/inspections/ReworkRunnerView";
@@ -17,7 +18,7 @@ export default function ReworkRunnerPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense fallback={<ReworkSkeleton />}>
+    <Suspense fallback={<CompressorLoader />}>
       <ReworkRunnerContent params={params} />
     </Suspense>
   );
@@ -28,7 +29,7 @@ async function ReworkRunnerContent({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePageAccess("scan", "/scan");
+  const user = await requirePageAccess("scan", "/scan");
   const { id } = await params;
 
   let details = null;
@@ -56,24 +57,10 @@ async function ReworkRunnerContent({
     );
   }
 
-  return <ReworkRunnerView details={details} />;
-}
-
-function ReworkSkeleton() {
   return (
-    <div
-      className="min-w-0 w-full max-w-xl mx-auto p-3 sm:p-5 space-y-4"
-      role="status"
-      aria-label="กำลังโหลดหน้าตัวตรวจ Rework"
-      aria-busy="true"
-    >
-      <div className="rounded-3xl border border-carbon-700 bg-carbon-800 p-6 space-y-4 animate-pulse">
-        <div className="h-3 w-32 bg-carbon-700 rounded-full mx-auto" />
-        <div className="h-8 w-48 bg-carbon-700 rounded-xl mx-auto" />
-        <div className="h-3 w-28 bg-carbon-700 rounded-full mx-auto" />
-        <div className="h-36 w-full bg-carbon-900/60 rounded-2xl" />
-        <div className="h-24 w-full bg-carbon-900/40 rounded-2xl" />
-      </div>
-    </div>
+    <ReworkRunnerView
+      details={details}
+      inspectorName={user.fullName || user.employeeCode}
+    />
   );
 }

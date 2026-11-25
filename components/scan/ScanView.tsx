@@ -118,7 +118,7 @@ export function ScanView({ side }: ScanViewProps = {}) {
       <div className="mb-6">
         <h1 className="text-xl font-bold tracking-tight text-ti-50 sm:text-2xl">สแกนตรวจเครื่อง</h1>
         <p className="mt-1 text-xs text-ti-400 sm:text-sm">
-          สแกน QR หรือบาร์โค้ดบนตัวปั๊ม/มอเตอร์ เพื่อเปิดใบงานและเริ่มตรวจได้ทันที
+          สแกน QR หรือบาร์โค้ดเพื่อเปิดใบงาน
         </p>
       </div>
 
@@ -128,7 +128,7 @@ export function ScanView({ side }: ScanViewProps = {}) {
       {cameraOpen && (
         <CameraScanDialog
           title="สแกน QR / บาร์โค้ดเครื่อง"
-          hint="เล็งกล้องไปที่ QR ฝั่งขวาของสติ๊กเกอร์ (ปั๊มผลิตเอง) หรือบาร์โค้ดบนตัวเครื่อง"
+          hint="เล็งกล้องไปที่ QR หรือบาร์โค้ดบนตัวเครื่อง"
           onRead={handleCameraRead}
           onClose={() => setCameraOpen(false)}
         />
@@ -179,15 +179,9 @@ export function ScanView({ side }: ScanViewProps = {}) {
           </form>
 
           {/* Quick Info Tips */}
-          <div className="mt-4 space-y-1.5 rounded-control bg-carbon-900/60 p-3 text-xs text-ti-400">
-            <p className="flex items-start gap-1.5">
-              <span className="text-ember-400 shrink-0">✦</span>
-              <span><strong>ปั๊มผลิตเอง:</strong> สแกน QR ขวาบนสติ๊กเกอร์ ระบบจะดึงเลข WO, Model และวิ่งเข้าใบงานให้อัตโนมัติ</span>
-            </p>
-            <p className="flex items-start gap-1.5">
-              <span className="text-sky-400 shrink-0">✦</span>
-              <span><strong>ปั๊มนำเข้า / ทั่วไป:</strong> สแกน Serial แล้วจิ้มเลือกใบงานที่ต้องการตรวจได้ทันที</span>
-            </p>
+          <div className="mt-4 space-y-1 rounded-control bg-carbon-900/60 p-3 text-xs text-ti-400">
+            <p><strong>ผลิตเอง:</strong> สแกน QR ขวาบนสติ๊กเกอร์เพื่อเข้าใบงานอัตโนมัติ</p>
+            <p><strong>นำเข้า / ทั่วไป:</strong> สแกน Serial แล้วเลือกใบงาน</p>
           </div>
         </div>
       )}
@@ -256,10 +250,7 @@ export function ScanView({ side }: ScanViewProps = {}) {
             {scanResult.matchedJob ? (
               <div className="mt-5 rounded-card border border-ember-500/50 bg-ember-500/10 p-4">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg">✨</span>
-                    <span className="text-sm font-semibold text-ember-300">พบใบงานที่ตรงกันอัตโนมัติ!</span>
-                  </div>
+                  <span className="text-sm font-semibold text-ember-300">พบใบงานที่ตรงกัน</span>
                   <span className="rounded-full bg-ember-500/20 px-2.5 py-0.5 text-xs font-medium text-ember-300">
                     {scanResult.matchedJob.woNo}
                   </span>
@@ -292,15 +283,15 @@ export function ScanView({ side }: ScanViewProps = {}) {
                   <span>ตรวจครบตามยอดที่ได้รับมอบหมายแล้ว</span>
                 </div>
                 <p className="mt-1.5 text-ti-300">
-                  {scanResult.completedNote} — ยอดในส่วนที่คุณได้รับมอบหมายตรวจครบเรียบร้อยแล้ว ไม่ต้องตรวจเพิ่มค่ะ ✨
+                  {scanResult.completedNote} — ตรวจครบยอดแล้ว
                 </p>
               </div>
             ) : (
               /* Sub-case 3: In-house pump but no active job found */
               <div className="mt-5 rounded-card border border-ti-700 bg-carbon-900/80 p-4 text-xs text-ti-300">
-                <p className="font-semibold text-ti-100">⚠️ ไม่พบใบงานที่ตรงกับ WO {scanResult.parsed.woNo} ในรายการงานของคุณ</p>
+                <p className="font-semibold text-ti-100">ไม่พบใบงาน WO {scanResult.parsed.woNo} ในงานของคุณ</p>
                 <p className="mt-1 text-ti-400">
-                  คุณสามารถเลือกใบงานอื่นของคุณด้านล่างนี้เพื่อนำ Serial {scanResult.parsed.serial} ไปเริ่มตรวจได้ค่ะ:
+                  เลือกใบงานด้านล่างเพื่อตรวจ Serial {scanResult.parsed.serial}
                 </p>
               </div>
             )}
@@ -363,7 +354,7 @@ export function ScanView({ side }: ScanViewProps = {}) {
             </div>
 
             <p className="mt-4 text-xs font-medium text-ti-200">
-              👇 กรุณากดเลือกใบงานที่ต้องการนำรหัสนี้ไปเริ่มตรวจ:
+              เลือกใบงานที่ต้องการตรวจ:
             </p>
           </div>
 
@@ -393,7 +384,7 @@ export function ScanView({ side }: ScanViewProps = {}) {
             </div>
           ) : (
             <div className="rounded-card border border-carbon-700 bg-carbon-800/60 p-6 text-center text-xs text-ti-400">
-              ไม่พบใบงานที่พร้อมตรวจในขณะนี้ กรุณาตรวจสอบในหน้า &quot;งานของฉัน&quot; หรือติดต่อหัวหน้างานค่ะ
+              ไม่พบใบงานที่พร้อมตรวจ ตรวจสอบที่หน้า &quot;งานของฉัน&quot; หรือติดต่อหัวหน้างาน
             </div>
           )}
         </div>

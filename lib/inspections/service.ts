@@ -1,5 +1,8 @@
 import {
   evalUnitResult,
+  formatMissingUnitPhotosMessage,
+  missingUnitPhotoSlots,
+  normalizeUnitPhotos,
   unansweredRequiredItems,
   validateSerial,
 } from "./rules";
@@ -15,9 +18,11 @@ import type {
   EntryMode,
   InspectionRole,
   ItemAnswer,
+  RequiredUnitPhotoSlot,
   SerialEntryMode,
   UnitAction,
   UnitEvaluation,
+  UnitWalkaroundPhoto,
 } from "./types";
 
 export type InspectionContext = {
@@ -126,6 +131,7 @@ export type SubmitInspectionInput = {
   role?: InspectionRole;
   answers: Record<number, ItemAnswer>;
   decision?: UnitAction | null;
+  unitPhotos?: UnitWalkaroundPhoto[];
 };
 
 export type SubmitInspectionResult =
@@ -137,6 +143,7 @@ export type SubmitInspectionResult =
       qtyNeed: number;
     }
   | { kind: "incomplete"; message: string; missingItemIds: number[] }
+  | { kind: "missing_unit_photos"; message: string; missingSlots: RequiredUnitPhotoSlot[] }
   | { kind: "decision_required"; message: string }
   | { kind: "forced_reject"; message: string }
   | { kind: "not_found"; message: string }
@@ -187,6 +194,17 @@ export async function submitUnitInspection(
   // 3. Evaluate machine outcome (BR-04)
   const evaluation = evalUnitResult(items, input.answers, { role });
 
+  // 3.5 Validate 4-side walkaround photos when PASS/CONCESSION on required role
+  const unitPhotos = normalizeUnitPhotos(input.unitPhotos);
+  const missingSlots = missingUnitPhotoSlots(evaluation.result, unitPhotos, role);
+  if (missingSlots.length > 0) {
+    return {
+      kind: "missing_unit_photos",
+      message: formatMissingUnitPhotosMessage(missingSlots)!,
+      missingSlots,
+    };
+  }
+
   // 4. Validate decision for NOT_PASSED
   let action: UnitAction | null = null;
   if (evaluation.result === "NOT_PASSED") {
@@ -210,6 +228,7 @@ export async function submitUnitInspection(
     action,
     suggestedAction: evaluation.suggestedAction,
     inspectorId: context.actorId,
+    unitPhotos: evaluation.result === "NOT_PASSED" ? [] : unitPhotos,
   };
 
   const outcome = await store.submitResult(completedInput);

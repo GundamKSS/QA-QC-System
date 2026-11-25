@@ -14,6 +14,12 @@ export type Disposition = (typeof DISPOSITIONS)[number];
 export const SEVERITIES = ["MINOR", "MAJOR", "CRITICAL"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
+export const BRAND_SEVERITIES = ["MINOR", "MAJOR", "CRITICAL", "NA"] as const;
+export type BrandSeverity = (typeof BRAND_SEVERITIES)[number];
+
+export const TEMPLATE_ROLES = ["QC", "QA", "BOTH"] as const;
+export type TemplateRole = (typeof TEMPLATE_ROLES)[number];
+
 export const VIDEO_RULES = ["NONE", "ON_FAIL", "ALWAYS"] as const;
 export type VideoRule = (typeof VIDEO_RULES)[number];
 
@@ -43,6 +49,28 @@ export type EntryMode = (typeof ENTRY_MODES)[number];
 export const CAUSE_TAGS = ["SUPPLIER", "TRANSPORT", "INTERNAL", "UNKNOWN"] as const;
 export type CauseTag = (typeof CAUSE_TAGS)[number];
 
+export const REQUIRED_UNIT_PHOTO_SLOTS = ["FRONT", "BACK", "LEFT", "RIGHT"] as const;
+export type RequiredUnitPhotoSlot = (typeof REQUIRED_UNIT_PHOTO_SLOTS)[number];
+
+export const EXTRA_UNIT_PHOTO_SLOTS = ["EXTRA_1", "EXTRA_2", "EXTRA_3"] as const;
+export type ExtraUnitPhotoSlot = (typeof EXTRA_UNIT_PHOTO_SLOTS)[number];
+
+export const UNIT_PHOTO_SLOTS = [
+  ...REQUIRED_UNIT_PHOTO_SLOTS,
+  ...EXTRA_UNIT_PHOTO_SLOTS,
+] as const;
+export type UnitPhotoSlot = (typeof UNIT_PHOTO_SLOTS)[number];
+
+/** Whole-machine walkaround photo captured after passing checklist (4 required angles + up to 3 extras). */
+export type UnitWalkaroundPhoto = {
+  id?: string;
+  slot: UnitPhotoSlot;
+  label: string;
+  uri: string;
+  timestamp: string;
+  bytes?: number | null;
+};
+
 export type InspectionRole = "QC" | "QA";
 export type BrandGroup = "PUMA" | "OTHER";
 
@@ -69,6 +97,12 @@ export type SelectedDefect = {
   nameTh: string;
   part?: string | null;
   severity: Severity;
+  severityPuma?: BrandSeverity;
+  severityOther?: BrandSeverity;
+  isConcession?: boolean;
+  requiresValue?: boolean;
+  valueHint?: string | null;
+  measuredValue?: string | null;
   disposition: Disposition;
   requiresVideo?: boolean;
   causeTag?: CauseTag | null;
@@ -190,6 +224,7 @@ export type StoredInspection = {
   parentInspectionId?: string | null;
   status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   answers?: Record<number, ItemAnswer>;
+  unitPhotos?: UnitWalkaroundPhoto[];
 };
 
 export type InspectionTemplateData = {
@@ -239,6 +274,7 @@ export type SubmitReworkInput = {
   parentInspectionId: string;
   answers: Record<number, ReworkItemAnswer>;
   decision?: UnitAction | null;
+  unitPhotos?: UnitWalkaroundPhoto[];
 };
 
 /** Summary metrics of inspected units under a plan (for Head QC dashboard / Plan details). */

@@ -1,3 +1,4 @@
+import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignOutButton } from "@/components/dom/SignOutButton";
@@ -27,7 +28,7 @@ export default function ChangePasswordPage() {
         <Suspense fallback={<div className="mt-3 h-6 w-48 rounded-md bg-carbon-700" />}>
           <SignedInAs />
         </Suspense>
-        <Suspense fallback={null}>
+        <Suspense fallback={<CompressorLoader />}>
           <ChangeBody />
         </Suspense>
         <SignOutButton className="mt-6 w-full" />

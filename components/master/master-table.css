@@ -7,6 +7,53 @@
 }
 
 .master-content { display: grid; min-width: 0; gap: 20px; }
+
+/* The top layer escapes page containment while retaining the current app theme. */
+.master-form-dialog {
+  position: fixed;
+  inset: 0;
+  height: fit-content;
+  width: min(760px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-carbon-600);
+  border-radius: var(--radius-panel);
+  background: var(--color-carbon-800);
+  color: var(--color-ti-50);
+  box-shadow: 0 24px 80px rgb(0 0 0 / .3);
+}
+.master-form-dialog[open] { display: flex; flex-direction: column; }
+.master-form-dialog::backdrop { background: rgb(21 39 31 / .22); backdrop-filter: blur(2px); }
+@media (prefers-reduced-motion: no-preference) {
+  .master-form-dialog[open] { animation: master-dialog-open 280ms cubic-bezier(.22, 1, .36, 1) both; }
+  .master-form-dialog[open]::backdrop { animation: master-dialog-backdrop-open 220ms ease-out both; }
+}
+@keyframes master-dialog-open {
+  from { opacity: 0; transform: translateY(12px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes master-dialog-backdrop-open {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.master-form-dialog-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--color-carbon-700); }
+.master-form-dialog-header h2 { font-size: 18px; font-weight: 600; }
+.master-form-dialog-close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--color-carbon-600); border-radius: var(--radius-control); font-size: 26px; cursor: pointer; }
+.master-form-dialog-close:disabled { opacity: .5; cursor: wait; }
+.master-form-dialog-close:focus-visible { outline: 2px solid var(--color-ember-500); outline-offset: 2px; }
+.master-form--modal { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.master-form-dialog-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px; }
+.master-form-dialog-body > [role="alert"] { margin-top: 16px; }
+.master-form-dialog-footer { flex: none; margin: 0; padding: 16px 20px; background: var(--color-carbon-800); }
+.master-form-dialog-message { overflow-y: auto; padding: 20px; }
+@media (max-width: 639px) {
+  .master-form-dialog { width: calc(100% - 16px); max-height: calc(100dvh - 16px); }
+  .master-form-dialog-header, .master-form-dialog-body, .master-form-dialog-footer { padding: 16px; }
+}
+
 .master-page .master-back {
   justify-self: start;
   align-self: start;
@@ -108,7 +155,7 @@
 .master-count { border: 1px solid var(--color-carbon-600); border-radius: var(--radius-inset); background: var(--color-carbon-900); padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-ti-200); }
 .master-description { margin-top: 6px; max-width: 70ch; font-size: 13px; line-height: 1.7; color: var(--color-ti-400); overflow-wrap: anywhere; }
 .master-add { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border-radius: var(--radius-control); padding: 0 18px; flex-shrink: 0; font-size: 14px; font-weight: 600; }
-.master-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; padding: 16px; border: 1px solid var(--color-carbon-700); border-radius: var(--radius-panel); }
+.master-filters { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 12px; padding: 16px; border: 1px solid var(--color-carbon-700); border-radius: var(--radius-panel); }
 .master-search-field { grid-column: 1 / -1; }
 .master-filter-label { display: grid; min-width: 0; gap: 7px; font-size: 12px; font-weight: 500; color: var(--color-ti-400); }
 .master-input-wrap { position: relative; min-width: 0; }
@@ -234,7 +281,7 @@
 .topbar-filter-slot { flex: 1; min-width: 0; margin-left: auto; }
 .app-theme-sand .master-filters--docked {
   display: grid;
-  grid-template-columns: minmax(80px, 1fr) clamp(96px, 12vw, 128px) auto;
+  grid-template-columns: minmax(80px, 1fr) clamp(96px, 12vw, 128px);
   align-items: center;
   width: 100%;
   gap: 8px;
@@ -305,7 +352,7 @@
 @media (min-width: 640px) { .master-page { padding: 28px 24px; } }
 @media (min-width: 1280px) { .master-page { padding: 32px; } }
 @container (min-width: 36rem) {
-  .master-filters { grid-template-columns: minmax(0, 1fr) 150px auto; }
+  .master-filters { grid-template-columns: minmax(0, 1fr) 160px; }
   .master-search-field { grid-column: auto; }
   .master-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -321,3 +368,30 @@
   .master-dense .master-table tbody th, .master-dense .master-table tbody td { padding-inline: 10px; }
 }
 @media (pointer: coarse) { .master-table .master-edit, .master-table .master-toggle { min-height: 44px; } }
+
+.master-form-dialog.master-preparing {
+  width: min(320px, calc(100% - 32px));
+  background: rgb(41 70 53 / .78);
+  backdrop-filter: blur(10px);
+  border-color: #536c54;
+  color: #fff2d9;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .master-form-dialog.master-preparing[open] { animation: master-dialog-backdrop-open 160ms ease-out; }
+}
+.compressor-cancel { align-self: center; min-height: 44px; padding-inline: 18px; margin: -18px 0 10px; color: #dbdfce; font-size: 13px; cursor: pointer; }
+
+.master-form-dialog.master-dialog-wide { width: min(72rem, calc(100% - 1rem)); }
+
+.master-filters--aql .master-aql-tabs { justify-self: start; align-self: end; }
+.master-filters--aql .master-search-field { grid-column: auto; }
+@container (min-width: 48rem) {
+  .master-filters--aql { grid-template-columns: auto minmax(160px, 1fr) 160px; }
+}
+.app-theme-sand .master-filters--aql.master-filters--docked { grid-template-columns: auto minmax(100px, 1fr) 110px; }
+.master-filters--aql.master-filters--docked .master-aql-tabs button { padding-inline: 12px; }
+@media (max-width: 767px) {
+  .app-theme-sand .master-filters--aql.master-filters--docked { grid-template-columns: minmax(0, 1fr) 110px; }
+  .master-filters--aql.master-filters--docked .master-aql-tabs { grid-column: 1 / -1; }
+  .app-topbar:has(.master-filters--aql.master-filters--docked)::before { bottom: -114px; }
+}

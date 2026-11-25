@@ -1,4 +1,4 @@
-import type { MasterDef, MasterField } from "./registry";
+import type { MasterDef, MasterField, RefFilter } from "./registry";
 import { isEditable, isSearchable } from "./registry";
 import type { MasterValues } from "./form";
 
@@ -6,7 +6,7 @@ import type { MasterValues } from "./form";
 export type Param = { name: string; kind: "nvarchar" | "int" | "bigint" | "bit" | "decimal"; value: string | number | boolean | null };
 export type Query = { text: string; params: Param[] };
 
-export type ListOptions = { q?: string; status?: "all" | "active" | "inactive"; page?: number; pageSize?: number };
+export type ListOptions = { q?: string; status?: "all" | "active" | "inactive"; level?: string; page?: number; pageSize?: number };
 
 const paramKind = (field: MasterField): Param["kind"] =>
   field.kind === "bool"
@@ -24,10 +24,14 @@ function refs(def: MasterDef) {
 
 const columns = (def: MasterDef) => def.fields.map((field) => `t.${field.key}`).join(", ");
 
-function where(def: MasterDef, { q, status = "all" }: ListOptions, params: Param[]): string {
+function where(def: MasterDef, { q, status = "all", level }: ListOptions, params: Param[]): string {
   const clauses: string[] = [];
   if (status === "active") clauses.push("t.is_active = 1");
   if (status === "inactive") clauses.push("t.is_active = 0");
+  if (level && def.fields.some((field) => field.key === "level" && field.kind === "enum")) {
+    params.push({ name: "level", kind: "nvarchar", value: level });
+    clauses.push("t.level = @level");
+  }
   const term = (q ?? "").trim();
   const searchable = def.fields.filter(isSearchable);
   if (term && searchable.length > 0) {
@@ -94,14 +98,45 @@ export function buildSetActive(def: MasterDef, id: number, active: boolean, by: 
   };
 }
 
-export function buildOptions(table: string, labelColumn: string, filter?: { column: string; value: string }): Query {
+export function buildOptions(table: string, labelColumn: string, filter?: RefFilter): Query {
   if (filter) {
-    return {
-      text: `SELECT id, ${labelColumn} AS label, is_active FROM dbo.${table} WHERE ${filter.column} = @filterVal ORDER BY ${labelColumn}`,
-      params: [{ name: "filterVal", kind: "nvarchar", value: filter.value }],
-    };
+    if (filter.values && filter.values.length > 0) {
+      const params: Param[] = filter.values.map((value, idx) => ({
+        name: `filterVal${idx}`,
+        kind: "nvarchar",
+        value,
+      }));
+      const placeholders = params.map((p) => `@${p.name}`).join(", ");
+      return {
+        text: `SELECT id, ${labelColumn} AS label, is_active FROM dbo.${table} WHERE ${filter.column} IN (${placeholders}) ORDER BY ${labelColumn}`,
+        params,
+      };
+    }
+    if (filter.value !== undefined) {
+      return {
+        text: `SELECT id, ${labelColumn} AS label, is_active FROM dbo.${table} WHERE ${filter.column} = @filterVal ORDER BY ${labelColumn}`,
+        params: [{ name: "filterVal", kind: "nvarchar", value: filter.value }],
+      };
+    }
   }
   return { text: `SELECT id, ${labelColumn} AS label, is_active FROM dbo.${table} ORDER BY ${labelColumn}`, params: [] };
+}
+
+const SEVERITY_RANK: Record<string, number> = { MINOR: 1, MAJOR: 2, CRITICAL: 3 };
+
+/** Derives legacy single `defects.severity` from PUMA & Other severities (ignoring NA). */
+export function deriveDefectSeverity(
+  puma: unknown,
+  other: unknown,
+): "MINOR" | "MAJOR" | "CRITICAL" {
+  const candidates = [puma, other].filter(
+    (v): v is "MINOR" | "MAJOR" | "CRITICAL" =>
+      v === "MINOR" || v === "MAJOR" || v === "CRITICAL",
+  );
+  if (candidates.length === 0) return "MINOR";
+  return candidates.reduce((best, cur) =>
+    (SEVERITY_RANK[cur] ?? 0) > (SEVERITY_RANK[best] ?? 0) ? cur : best,
+  );
 }
 
 export function buildCounts(def: MasterDef): Query {

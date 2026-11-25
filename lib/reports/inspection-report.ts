@@ -8,6 +8,7 @@ import type {
   ReportsListItem,
   ReportsListResponse,
   ReportUnitItem,
+  ReportUnitPhoto,
 } from "./types";
 
 /**
@@ -233,6 +234,75 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     inspectorName: String(row.inspector_name),
   }));
 
+  // 4.5 Unit Walkaround Photos (owner_type = 'UNIT_INSPECTION')
+  const unitPhotos: ReportUnitPhoto[] = [];
+  const slotColCheck = await pool.request().query(`
+    SELECT COL_LENGTH(N'dbo.media', N'photo_slot') AS has_slot
+  `);
+  if (slotColCheck.recordset[0]?.has_slot != null) {
+    const unitPhotosRes = await pool
+      .request()
+      .input("planId", sql.BigInt, planId)
+      .query(`
+        SELECT TOP (200)
+          CAST(m.id AS VARCHAR(36)) AS id,
+          CAST(ui.id AS VARCHAR(36)) AS unit_id,
+          ui.role,
+          ui.round_no,
+          ui.cycle_no,
+          ui.serial_pump,
+          ui.serial_motor,
+          ui.result,
+          COALESCE(m.photo_slot, 'FRONT') AS photo_slot,
+          COALESCE(m.caption, m.photo_slot, N'ภาพตัวเครื่อง') AS caption,
+          m.storage_key AS uri,
+          m.mime,
+          CONVERT(VARCHAR(33), m.captured_at, 126) AS captured_at,
+          COALESCE(u.full_name, u.employee_code, N'ผู้ตรวจ') AS inspector_name
+        FROM dbo.media m
+        JOIN dbo.unit_inspections ui ON ui.id = m.owner_id
+        LEFT JOIN dbo.users u ON u.id = m.created_by
+        WHERE ui.plan_id = @planId
+          AND m.owner_type = 'UNIT_INSPECTION'
+          AND m.kind = 'PHOTO'
+          AND m.status = 'ACTIVE'
+        ORDER BY
+          ui.started_at ASC,
+          ui.round_no ASC,
+          CASE m.photo_slot
+            WHEN 'FRONT' THEN 1
+            WHEN 'BACK' THEN 2
+            WHEN 'LEFT' THEN 3
+            WHEN 'RIGHT' THEN 4
+            WHEN 'EXTRA_1' THEN 5
+            WHEN 'EXTRA_2' THEN 6
+            WHEN 'EXTRA_3' THEN 7
+            ELSE 8
+          END,
+          m.captured_at ASC
+      `);
+
+    for (const row of unitPhotosRes.recordset) {
+      unitPhotos.push({
+        id: String(row.id),
+        unitId: String(row.unit_id),
+        role: row.role === "QA" ? "QA" : "QC",
+        roundNo: Number(row.round_no ?? 1),
+        cycleNo: Number(row.cycle_no ?? 1),
+        modelCode: modelCodeStr,
+        serialPump: String(row.serial_pump ?? "-"),
+        serialMotor: row.serial_motor ? String(row.serial_motor) : null,
+        result: String(row.result ?? "PASS"),
+        slot: String(row.photo_slot),
+        caption: String(row.caption),
+        uri: String(row.uri),
+        mime: String(row.mime ?? "image/jpeg"),
+        capturedAt: String(row.captured_at),
+        inspectorName: String(row.inspector_name),
+      });
+    }
+  }
+
   // 5. Calculate QC Metrics
   const qcUnits = inspectedUnits.filter((u) => u.role === "QC" && u.roundNo === 1);
   const totalInspected = qcUnits.length;
@@ -347,6 +417,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     },
     defectBreakdown,
     defectPhotos,
+    unitPhotos,
     inspectedUnits,
     approvals,
   };

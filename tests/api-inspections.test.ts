@@ -304,7 +304,7 @@ describe("POST /api/inspections/[id]/submit", () => {
     const claimRes = await postClaim(claimReq);
     const { inspection } = await claimRes.json();
 
-    // 2. Submit complete PASS
+    // 2. Submit complete PASS with 4 required unitPhotos
     const submitReq = new Request(`http://localhost:3000/api/inspections/${inspection.id}/submit`, {
       method: "POST",
       headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
@@ -315,6 +315,12 @@ describe("POST /api/inspections/[id]/submit", () => {
           1: { status: "NORMAL" },
           2: { status: "NORMAL" },
         },
+        unitPhotos: [
+          { slot: "FRONT", label: "ด้านหน้า", uri: "data:image/jpeg;base64,f1", timestamp: "2026-11-24T08:00:00Z" },
+          { slot: "BACK", label: "ด้านหลัง", uri: "data:image/jpeg;base64,b1", timestamp: "2026-11-24T08:01:00Z" },
+          { slot: "LEFT", label: "ด้านซ้าย", uri: "data:image/jpeg;base64,l1", timestamp: "2026-11-24T08:02:00Z" },
+          { slot: "RIGHT", label: "ด้านขวา", uri: "data:image/jpeg;base64,r1", timestamp: "2026-11-24T08:03:00Z" },
+        ],
       }),
     });
     const submitRes = await postSubmit(submitReq, { params: Promise.resolve({ id: inspection.id }) });
@@ -326,9 +332,81 @@ describe("POST /api/inspections/[id]/submit", () => {
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "unit_inspection.submit",
-        after: expect.objectContaining({ result: "PASS", qtyDone: 1 }),
+        after: expect.objectContaining({ result: "PASS", qtyDone: 1, unitPhotoCount: 4 }),
       }),
       expect.anything(),
     );
+  });
+
+  it("rejects QC PASS with 422 missingSlots when walkaround photos are missing", async () => {
+    const claimReq = new Request("http://localhost:3000/api/inspections/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        serialPump: "SN-2611-002",
+      }),
+    });
+    const claimRes = await postClaim(claimReq);
+    const { inspection } = await claimRes.json();
+
+    const submitReq = new Request(`http://localhost:3000/api/inspections/${inspection.id}/submit`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        answers: {
+          1: { status: "NORMAL" },
+          2: { status: "NORMAL" },
+        },
+        unitPhotos: [],
+      }),
+    });
+    const submitRes = await postSubmit(submitReq, { params: Promise.resolve({ id: inspection.id }) });
+    expect(submitRes.status).toBe(422);
+    const err = await submitRes.json();
+    expect(err.missingSlots).toEqual(["FRONT", "BACK", "LEFT", "RIGHT"]);
+  });
+
+  it("allows QA PASS without walkaround photos", async () => {
+    memStore.seedTemplate(10, "QA", testItems);
+    mocks.resolveActorId.mockResolvedValue("102");
+    mocks.getCurrentUser.mockResolvedValue({
+      id: "102",
+      employeeCode: "QA001",
+      fullName: "QA Inspector",
+      roles: ["QA_INSPECTOR"],
+      mustChangePassword: false,
+    });
+    const claimReq = new Request("http://localhost:3000/api/inspections/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        serialPump: "SN-2611-QA-1",
+        role: "QA",
+      }),
+    });
+    const claimRes = await postClaim(claimReq);
+    const { inspection } = await claimRes.json();
+
+    const submitReq = new Request(`http://localhost:3000/api/inspections/${inspection.id}/submit`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        role: "QA",
+        answers: {
+          1: { status: "NORMAL" },
+          2: { status: "NORMAL" },
+        },
+      }),
+    });
+    const submitRes = await postSubmit(submitReq, { params: Promise.resolve({ id: inspection.id }) });
+    expect(submitRes.status).toBe(200);
   });
 });

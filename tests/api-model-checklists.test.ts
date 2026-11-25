@@ -230,6 +230,19 @@ describe("/api/master/model-checklists", () => {
     expect(body.message).toContain("กรุณาระบุรหัสเทมเพลต");
   });
 
+  it("refuses to create over an existing template code", async () => {
+    const response = await POST(new Request("http://localhost:3000/api/master/model-checklists", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000", host: "localhost:3000" },
+      body: JSON.stringify({
+        isNewTemplate: true, templateCode: "TPL-QC-01", templateName: "Duplicate", role: "QC",
+        items: [{ title: "ตรวจสภาพ", inputType: "PASS_FAIL", photoRule: "ON_FAIL", videoRule: "NONE" }],
+      }),
+    }));
+    expect(response.status).toBe(409);
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it("creates a new checklist template (Template 4) and assigns a Master Model to it", async () => {
     const createRes = await POST(
       new Request("http://localhost:3000/api/master/model-checklists", {
@@ -466,5 +479,163 @@ describe("/api/master/model-checklists", () => {
     expect(latestLog.actorName).toBe(masterAdmin.fullName);
     expect(latestLog.description).toContain("สลับกลับมาใช้เวอร์ชัน v1");
     expect(latestLog.at).toBeDefined();
+  });
+
+  it("supports shared QC+QA (BOTH) templates, per-topic defect binding, and two-way Master Defect sync", async () => {
+    // 1. Create a shared BOTH template with explicit defects bound to each topic
+    const createRes = await POST(
+      new Request("http://localhost:3000/api/master/model-checklists", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          host: "localhost:3000",
+        },
+        body: JSON.stringify({
+          isNewTemplate: true,
+          templateCode: "TPL-BOTH-01",
+          templateName: "เทมเพลตใช้ร่วม QC + QA",
+          scope: "Piston",
+          role: "BOTH",
+          items: [
+            {
+              title: "1. ตรวจเอกสาร / รุ่นสินค้า / ความครบถ้วนเบื้องต้น",
+              inputType: "PASS_FAIL",
+              photoRule: "ON_FAIL",
+              videoRule: "NONE",
+              animationType: "SCAN_PUMP",
+              defects: [{ defectId: 5 }, { defectId: 11 }],
+            },
+            {
+              title: "12. ระบบไฟฟ้าและวงจรควบคุม",
+              inputType: "PASS_FAIL",
+              photoRule: "ON_FAIL",
+              videoRule: "NONE",
+              animationType: "MOTOR_BELT",
+              defects: [{ defectId: 121 }],
+            },
+          ],
+        }),
+      }),
+    );
+    expect(createRes.status).toBe(200);
+    const created = await createRes.json();
+    expect(created).toMatchObject({ status: "done", role: "BOTH", itemCount: 2 });
+
+    // 2. Assign the BOTH template to Model 1 for BOTH QC and QA sides
+    const assignBoth = await POST(
+      new Request("http://localhost:3000/api/master/model-checklists", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          host: "localhost:3000",
+        },
+        body: JSON.stringify({
+          action: "assign_model_template",
+          modelId: 1,
+          role: "BOTH",
+          templateId: created.templateId,
+        }),
+      }),
+    );
+    expect(assignBoth.status).toBe(200);
+
+    // Verify GET by templateId returns role BOTH, linkedModels with ["QC","QA"], itemDefects, and defectCatalog
+    const getTpl = await GET(
+      new Request(`http://localhost:3000/api/master/model-checklists?templateId=${created.templateId}`),
+    );
+    expect(getTpl.status).toBe(200);
+    const payload = await getTpl.json();
+    expect(payload.role).toBe("BOTH");
+    expect(payload.defectCatalog.length).toBeGreaterThanOrEqual(5);
+    const tplSummary = payload.templates.find(
+      (t: { templateId: number }) => t.templateId === created.templateId,
+    );
+    expect(tplSummary.linkedModels[0].roles).toEqual(["QC", "QA"]);
+    const step1Id = payload.items[0].id;
+    const step2Id = payload.items[1].id;
+    expect(payload.itemDefects[step1Id].map((d: { defectId: number }) => d.defectId)).toEqual([5, 11]);
+    expect(payload.itemDefects[step2Id][0]).toMatchObject({
+      defectId: 121,
+      requiresValue: true,
+    });
+
+    // 3. Inline edit a Defect from Template Builder -> updates Master Defect (two-way sync) & audits it
+    mocks.getCurrentUser.mockResolvedValueOnce(pmViewer);
+    const forbidUpdate = await POST(
+      new Request("http://localhost:3000/api/master/model-checklists", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          host: "localhost:3000",
+        },
+        body: JSON.stringify({
+          action: "update_master_defect",
+          defectId: 121,
+          severityPuma: "CRITICAL",
+          severityOther: "MAJOR",
+          isConcession: false,
+          requiresValue: true,
+          valueHint: "ห้ามเกิน 10%",
+        }),
+      }),
+    );
+    expect(forbidUpdate.status).toBe(403);
+
+    mocks.audit.mockClear();
+    const updateRes = await POST(
+      new Request("http://localhost:3000/api/master/model-checklists", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          host: "localhost:3000",
+        },
+        body: JSON.stringify({
+          action: "update_master_defect",
+          defectId: 121,
+          nameTh: "กระแสสูงเกินเกณฑ์ที่ยอมรับได้ (อัปเดต)",
+          severityPuma: "CRITICAL",
+          severityOther: "MAJOR",
+          isConcession: true,
+          requiresValue: true,
+          valueHint: "วัดแคลมป์มิเตอร์ (ไม่เกิน 10%)",
+        }),
+      }),
+    );
+    expect(updateRes.status).toBe(200);
+    const updatedJson = await updateRes.json();
+    expect(updatedJson.defect).toMatchObject({
+      defectId: 121,
+      nameTh: "กระแสสูงเกินเกณฑ์ที่ยอมรับได้ (อัปเดต)",
+      severityPuma: "CRITICAL",
+      severityOther: "MAJOR",
+      isConcession: true,
+      requiresValue: true,
+      valueHint: "วัดแคลมป์มิเตอร์ (ไม่เกิน 10%)",
+    });
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "master.update",
+        entity: { type: "defects", id: "121" },
+      }),
+      expect.any(Object),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/master/defects");
+
+    // 4. Subsequent GET reflects the updated Master Defect inside BOTH defectCatalog and itemDefects
+    const getAfterSync = await GET(
+      new Request(`http://localhost:3000/api/master/model-checklists?templateId=${created.templateId}`),
+    );
+    const syncedPayload = await getAfterSync.json();
+    expect(syncedPayload.itemDefects[step2Id][0]).toMatchObject({
+      defectId: 121,
+      nameTh: "กระแสสูงเกินเกณฑ์ที่ยอมรับได้ (อัปเดต)",
+      severityOther: "MAJOR",
+      isConcession: true,
+      valueHint: "วัดแคลมป์มิเตอร์ (ไม่เกิน 10%)",
+    });
   });
 });

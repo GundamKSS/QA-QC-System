@@ -304,7 +304,7 @@ export function EvidenceCapture({
       {/* Camera-only rule notice */}
       {!hidePhotoCapture && (
         <p className="text-[11px] text-ti-400">
-          ระบบบังคับเปิดกล้องถ่ายสดหน้างานเท่านั้น (ไม่อนุญาตให้แนบไฟล์ภาพหรือวิดีโอจากเครื่อง)
+          ถ่ายจากกล้องสดเท่านั้น (ไม่รองรับอัปโหลดไฟล์)
         </p>
       )}
 
@@ -336,8 +336,7 @@ export function EvidenceCapture({
                   : "border-ti-600 bg-carbon-800 text-ti-100 hover:border-ti-400 hover:bg-carbon-700"
               }`}
             >
-              <span aria-hidden="true">📷</span>
-              <span>เปิดกล้องถ่ายรูป ({photos.length})</span>
+              <span className="font-medium">เปิดกล้องถ่ายรูป ({photos.length})</span>
             </button>
           )}
 
@@ -351,7 +350,6 @@ export function EvidenceCapture({
                   : "border-carbon-600 bg-carbon-800 text-ti-300 hover:border-carbon-500"
               }`}
             >
-              <span aria-hidden="true">🎥</span>
               <span>เปิดกล้องถ่ายวิดีโอ {requiresVideo ? "*" : ""}</span>
             </button>
           )}
@@ -364,8 +362,8 @@ export function EvidenceCapture({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-ember-300">
               {cameraMode === "PHOTO"
-                ? "📷 กล้องถ่ายรูปหลักฐานสด"
-                : `🎥 กล้องถ่ายวิดีโอสด (${recordingSeconds} / ${MAX_VIDEO_SECONDS} วินาที)`}
+                ? "กล้องถ่ายรูปหลักฐาน"
+                : `กล้องถ่ายวิดีโอ (${recordingSeconds} / ${MAX_VIDEO_SECONDS} วิ)`}
             </span>
             <div className="flex items-center gap-1.5">
               {!isRecording && (
@@ -429,7 +427,7 @@ export function EvidenceCapture({
                     onClick={handleSnapPhoto}
                     className="h-11 w-full rounded-control bg-ember-500 hover:bg-ember-400 disabled:opacity-50 text-carbon-950 font-bold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
                   >
-                    📸 กดชัตเตอร์ถ่ายรูป
+                    ถ่ายรูป
                   </button>
                 ) : !isRecording ? (
                   <button
@@ -438,7 +436,7 @@ export function EvidenceCapture({
                     onClick={handleStartVideoRecording}
                     className="h-11 w-full rounded-control bg-fail hover:bg-fail/90 disabled:opacity-50 text-white font-bold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
                   >
-                    ⏺ เริ่มถ่ายวิดีโอ (สูงสุด {MAX_VIDEO_SECONDS} วินาที)
+                    เริ่มถ่ายวิดีโอ (สูงสุด {MAX_VIDEO_SECONDS} วิ)
                   </button>
                 ) : (
                   <button
@@ -446,7 +444,7 @@ export function EvidenceCapture({
                     onClick={handleStopVideoRecording}
                     className="h-11 w-full rounded-control bg-ember-500 hover:bg-ember-400 text-carbon-950 font-bold text-xs sm:text-sm transition-colors shadow-sm cursor-pointer"
                   >
-                    ⏹ หยุดและบันทึกวิดีโอ ({recordingSeconds} วินาที)
+                    หยุดและบันทึกวิดีโอ ({recordingSeconds} วิ)
                   </button>
                 )}
               </div>

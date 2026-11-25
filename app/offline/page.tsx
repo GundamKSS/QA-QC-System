@@ -24,7 +24,7 @@ export default function OfflinePage() {
           </p>
           <h1 className="text-2xl font-medium text-ti-50">ไม่มีการเชื่อมต่ออินเทอร์เน็ต</h1>
           <p className="text-sm leading-relaxed text-ti-400">
-            ไม่สามารถติดต่อเซิร์ฟเวอร์ QA &amp; QC System ได้ในขณะนี้ กรุณาตรวจสอบสัญญาณ Wi-Fi หรือเครือข่ายโรงงานแล้วลองใหม่อีกครั้ง
+            ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบ Wi-Fi หรือเครือข่ายโรงงานแล้วลองใหม่
           </p>
         </div>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MasterMenuIcon } from "@/components/master/MasterMenuIcon";
 import { AppBack } from "@/components/ui/AppBack";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useMasterCounts } from "./useMasterCounts";
@@ -38,16 +39,21 @@ export function MasterIndex({ canEdit, masters }: Props) {
           const count = data?.counts[def.slug];
           return (
             <li key={def.slug}>
-              <Link href={`/master/${def.slug}`} className="block h-full space-y-2 app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-5 transition-colors hover:border-ti-500">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="text-base font-medium text-ti-50">{def.label}</span>
-                  {count ? (
-                    <span className="shrink-0 font-mono text-sm text-ti-400">{count.active}<span className="text-ti-500">/{count.total}</span></span>
-                  ) : (
-                    loading && <span aria-hidden="true" className="h-4 w-10 shrink-0 animate-pulse rounded bg-carbon-700" />
-                  )}
+              <Link href={`/master/${def.slug}`} className="group grid h-full grid-cols-[auto_minmax(0,1fr)] app-panel rounded-panel border border-carbon-700 bg-carbon-800 transition-colors hover:border-ti-500">
+                <span className="grid w-14 place-items-center rounded-l-panel border-r border-carbon-700 bg-carbon-700/40 text-ti-300 transition-colors duration-150 group-hover:bg-ember-500/10 group-hover:text-ember-400 group-focus-visible:text-ember-400 sm:w-16">
+                  <MasterMenuIcon slug={def.slug} />
                 </span>
-                <span className="block text-sm text-ti-400">{def.description}</span>
+                <span className="flex min-w-0 flex-col justify-center gap-2 p-4">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="min-w-0 text-base font-medium text-ti-50">{def.label}</span>
+                    {count ? (
+                      <span className="shrink-0 font-mono text-sm text-ti-400">{count.active}<span className="text-ti-500">/{count.total}</span></span>
+                    ) : (
+                      loading && <span aria-hidden="true" className="h-4 w-10 shrink-0 animate-pulse rounded bg-carbon-700" />
+                    )}
+                  </span>
+                  <span className="text-sm text-ti-400">{def.description}</span>
+                </span>
               </Link>
             </li>
           );

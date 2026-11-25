@@ -4,8 +4,13 @@ import { apiData, apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { canInspectSide } from "@/lib/auth/roles";
 import { actorIdOf, NO_ACCOUNT, revalidateInspections } from "@/lib/inspections/api";
+import {
+  formatMissingUnitPhotosMessage,
+  missingUnitPhotoSlots,
+  normalizeUnitPhotos,
+} from "@/lib/inspections/rules";
 import { getInspectionStore } from "@/lib/inspections/runtime";
-import type { SubmitReworkInput } from "@/lib/inspections/types";
+import type { InspectionRole, SubmitReworkInput } from "@/lib/inspections/types";
 
 /**
  * Screen S08: Rework Runner API (docs/02 §M06, docs/03 §BR-06).
@@ -77,11 +82,28 @@ export async function POST(
         return apiError(403, side === "QA" ? "บัญชีนี้ไม่มีสิทธิ์บันทึกงานซ่อมฝั่ง QA" : "บัญชีนี้ไม่มีสิทธิ์บันทึกงานซ่อมฝั่ง QC");
       }
     }
+
+    const allPassed = Object.values(payload.answers).every(
+      (a) => a.status === "NORMAL" || a.status === "NA",
+    );
+    const reworkRole: InspectionRole = details?.inspection.role === "QA" ? "QA" : "QC";
+    const unitPhotos = allPassed ? normalizeUnitPhotos(payload.unitPhotos) : [];
+
+    if (allPassed) {
+      const missingSlots = missingUnitPhotoSlots("PASS", unitPhotos, reworkRole);
+      if (missingSlots.length > 0) {
+        return apiError(422, formatMissingUnitPhotosMessage(missingSlots)!, {
+          missingSlots,
+        });
+      }
+    }
+
     const outcome = await store.submitRework(
       {
         parentInspectionId: id,
         answers: payload.answers,
         decision: payload.decision,
+        unitPhotos,
       },
       actorId,
     );
@@ -101,6 +123,7 @@ export async function POST(
           roundNo: outcome.inspection.roundNo,
           result: outcome.inspection.result,
           action: outcome.inspection.action,
+          unitPhotoCount: unitPhotos.length,
         },
       },
       auditContext(request.headers),

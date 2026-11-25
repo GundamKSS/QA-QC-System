@@ -3,7 +3,8 @@
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { AppBack } from "@/components/ui/AppBack";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import type { PlanListItem, PlanListPayload } from "@/lib/plans/list";
@@ -12,6 +13,7 @@ import { CHECKLIST_STATUSES, PROGRESS_LABELS, type ChecklistStatus, type PlanSor
 import { MoreFilters } from "./MoreFilters";
 import { ChecklistBadge, Deadline, ProgressBadge, planProgress, QcBar, when } from "./PlanBits";
 import { usePlanList } from "./usePlanList";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 
 const SORT_LABELS: Record<PlanSort, string> = { opened: "เปิดล่าสุดก่อน", plan_no: "เลขแผน น้อย → มาก", deadline: "กำหนด 90 วัน ใกล้สุดก่อน" };
 const fieldClass = "h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500 md:w-auto";
@@ -30,9 +32,28 @@ type Props = {
  */
 export function PlanList({ canOpen, values }: Props) {
   const { data, loading, error, reload } = usePlanList(values);
-  const filtered = Boolean(values.q) || activeFilterCount(values) > 0;
+  const extraFilters = activeFilterCount(values);
+  const filtered = Boolean(values.q) || extraFilters > 0;
+  const totalFilters = (values.q ? 1 : 0) + extraFilters;
+  const statusLabel = values.status ? CHECKLIST_STATUSES[values.status as ChecklistStatus]?.label : undefined;
+
   return (
     <Shell canOpen={canOpen} total={data?.total} dimmed={loading && data !== null}>
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title="รายการแผนตรวจ"
+        countLabel={data ? `${data.total.toLocaleString("th-TH")} แผน` : undefined}
+        expandIcon="search"
+        expandLabel="ค้นหาและกรองแผนตรวจ"
+        activeFilterCount={totalFilters}
+        filterSummary={values.q || statusLabel}
+        primaryAction={
+          canOpen
+            ? { label: "เปิดแผน", shortLabel: "เปิดแผน", href: "/plans/new", icon: "plus" }
+            : undefined
+        }
+        expandedContent={<PlanIslandFilter values={values} filtered={filtered} />}
+      />
       {error && <LoadError message={error} onRetry={reload} />}
       {data ? (
         <>
@@ -48,6 +69,93 @@ export function PlanList({ canOpen, values }: Props) {
         )
       )}
     </Shell>
+  );
+}
+
+function PlanIslandFilter({ values, filtered }: { values: PlanListValues; filtered: boolean }) {
+  const router = useRouter();
+  const { collapse } = useDynamicIslandActions();
+  const [query, setQuery] = useState(values.q);
+  const [prevQ, setPrevQ] = useState(values.q);
+  if (values.q !== prevQ) {
+    setPrevQ(values.q);
+    setQuery(values.q);
+  }
+  const composing = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const apply = useCallback(
+    (changes: Partial<PlanListValues>) => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      router.replace(planListHref(values, { ...changes, page: 1 }), { scroll: false });
+    },
+    [router, values],
+  );
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const scheduleQuery = (nextQ: string) => {
+    setQuery(nextQ);
+    if (composing.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => apply({ q: nextQ.trim() }), 250);
+  };
+
+  return (
+    <form
+      role="search"
+      aria-label="ค้นหาแผนตรวจ"
+      className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_170px] items-center"
+      onSubmit={(event) => {
+        event.preventDefault();
+        apply({ q: query.trim() });
+        collapse();
+      }}
+    >
+      <input
+        name="q"
+        type="search"
+        value={query}
+        onChange={(event) => scheduleQuery(event.target.value)}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          scheduleQuery(event.currentTarget.value);
+        }}
+        maxLength={100}
+        placeholder="ค้นหาเลขแผน / Invoice / Model…"
+        className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 placeholder:text-ti-500 focus:border-ember-500"
+      />
+      <SearchSelect
+        name="status"
+        value={values.status}
+        onChange={(next) => apply({ status: next as PlanListValues["status"] })}
+        className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500"
+        options={[
+          { value: "", label: "ทุกสถานะ" },
+          ...(Object.keys(CHECKLIST_STATUSES) as ChecklistStatus[]).map((key) => ({
+            value: key,
+            label: CHECKLIST_STATUSES[key].label,
+          })),
+        ]}
+      />
+      {filtered && (
+        <div className="flex items-center justify-end sm:col-span-2">
+          <Link
+            href="/plans"
+            onClick={() => collapse()}
+            className="text-xs font-medium text-ember-500 hover:underline"
+          >
+            ล้างตัวกรองทั้งหมด
+          </Link>
+        </div>
+      )}
+    </form>
   );
 }
 
@@ -100,42 +208,125 @@ function Results({ data, values, filtered, canOpen, loading }: { data: PlanListP
  * come with the data, so the form is drawn only once they are here and the selected option is always in them.
  */
 function Filters({ values, options, filtered }: { values: PlanListValues; options: PlanListPayload["options"]; filtered: boolean }) {
+  const router = useRouter();
+  const [query, setQuery] = useState(values.q);
+  const composing = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastQ = useRef(values.q);
+
+  const apply = useCallback(
+    (changes: Partial<PlanListValues>) => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      if (changes.q !== undefined) lastQ.current = changes.q;
+      router.replace(planListHref(values, { ...changes, page: 1 }), { scroll: false });
+    },
+    [router, values],
+  );
+
+  useEffect(() => {
+    if (values.q !== lastQ.current) {
+      setQuery(values.q);
+      lastQ.current = values.q;
+    }
+  }, [values.q]);
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const scheduleQuery = (nextQ: string) => {
+    setQuery(nextQ);
+    if (composing.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => apply({ q: nextQ.trim() }), 250);
+  };
+
   return (
-    <form method="get" action="/plans" role="search" className="flex flex-wrap items-end gap-3">
+    <form
+      method="get"
+      action="/plans"
+      role="search"
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        apply({ q: query.trim() });
+      }}
+    >
       <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-sm text-ti-400">
         <span>ค้นหา</span>
-        <input key={`q:${values.q}`} name="q" type="search" defaultValue={values.q} maxLength={100} placeholder="เลขแผน / Invoice / PO / Model / Vendor" className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 placeholder:text-ti-500 focus:border-ember-500" />
+        <input
+          name="q"
+          type="search"
+          value={query}
+          onChange={(event) => scheduleQuery(event.target.value)}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={(event) => {
+            composing.current = false;
+            scheduleQuery(event.currentTarget.value);
+          }}
+          maxLength={100}
+          placeholder="เลขแผน / Invoice / PO / Model / Vendor"
+          className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 placeholder:text-ti-500 focus:border-ember-500"
+        />
       </label>
       <MoreFilters active={activeFilterCount(values)}>
         <label className="flex flex-col gap-1 text-sm text-ti-400">
           <span>สถานะ</span>
-          <SearchSelect key={`status:${values.status}`} name="status" defaultValue={values.status} className={fieldClass} options={[{ value: "", label: "ทั้งหมด (ยกเว้นยกเลิก)" }, ...(Object.keys(CHECKLIST_STATUSES) as ChecklistStatus[]).map((key) => ({ value: key, label: CHECKLIST_STATUSES[key].label }))]} />
+          <SearchSelect
+            name="status"
+            value={values.status}
+            onChange={(next) => apply({ status: next as PlanListValues["status"] })}
+            className={fieldClass}
+            options={[{ value: "", label: "ทั้งหมด (ยกเว้นยกเลิก)" }, ...(Object.keys(CHECKLIST_STATUSES) as ChecklistStatus[]).map((key) => ({ value: key, label: CHECKLIST_STATUSES[key].label }))]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm text-ti-400">
           <span>Vendor</span>
-          <SearchSelect key={`vendor:${values.vendor}`} name="vendor" defaultValue={values.vendor} className={fieldClass} options={[{ value: "", label: "ทั้งหมด" }, { value: "none", label: "ยังไม่ระบุ Vendor" }, ...options.vendors.map((vendor) => ({ value: String(vendor.id), label: vendor.name }))]} />
+          <SearchSelect
+            name="vendor"
+            value={values.vendor}
+            onChange={(next) => apply({ vendor: next })}
+            className={fieldClass}
+            options={[{ value: "", label: "ทั้งหมด" }, { value: "none", label: "ยังไม่ระบุ Vendor" }, ...options.vendors.map((vendor) => ({ value: String(vendor.id), label: vendor.name }))]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm text-ti-400">
           <span>ประเภทปั๊ม</span>
-          <SearchSelect key={`ptype:${values.ptype}`} name="ptype" defaultValue={values.ptype} className={fieldClass} options={[{ value: "", label: "ทั้งหมด" }, ...options.pumpTypes]} />
+          <SearchSelect
+            name="ptype"
+            value={values.ptype}
+            onChange={(next) => apply({ ptype: next })}
+            className={fieldClass}
+            options={[{ value: "", label: "ทั้งหมด" }, ...options.pumpTypes]}
+          />
         </label>
         <label className="flex flex-col gap-1 text-sm text-ti-400">
           <span>เปิดตั้งแต่</span>
-          <input key={`from:${values.from}`} name="from" type="date" defaultValue={values.from} className={fieldClass} />
+          <input name="from" type="date" value={values.from} onChange={(event) => apply({ from: event.target.value })} className={fieldClass} />
         </label>
         <label className="flex flex-col gap-1 text-sm text-ti-400">
           <span>ถึง</span>
-          <input key={`to:${values.to}`} name="to" type="date" defaultValue={values.to} className={fieldClass} />
+          <input name="to" type="date" value={values.to} onChange={(event) => apply({ to: event.target.value })} className={fieldClass} />
         </label>
         <label className="flex flex-col gap-1 text-sm text-ti-400">
           <span>เรียง</span>
-          <SearchSelect key={`sort:${values.sort}`} name="sort" defaultValue={values.sort} className={fieldClass} options={(Object.keys(SORT_LABELS) as PlanSort[]).map((sort) => ({ value: sort, label: SORT_LABELS[sort] }))} />
+          <SearchSelect
+            name="sort"
+            value={values.sort}
+            onChange={(next) => apply({ sort: next as PlanSort })}
+            className={fieldClass}
+            options={(Object.keys(SORT_LABELS) as PlanSort[]).map((sort) => ({ value: sort, label: SORT_LABELS[sort] }))}
+          />
         </label>
       </MoreFilters>
-      <div className="flex gap-2">
-        <button type="submit" className="h-11 rounded-control border border-ti-600 px-4 text-sm text-ti-200 hover:border-ti-400">ค้นหา</button>
-        {filtered && <Link href={planListHref(values, { q: "", status: "", vendor: "", ptype: "", from: "", to: "", page: 1 })} className="inline-flex h-11 items-center px-2 text-sm text-ti-400 underline-offset-4 hover:underline">ล้าง</Link>}
-      </div>
+      {filtered && (
+        <div className="flex gap-2">
+          <Link href={planListHref(values, { q: "", status: "", vendor: "", ptype: "", from: "", to: "", page: 1 })} className="inline-flex h-11 items-center px-2 text-sm text-ti-400 underline-offset-4 hover:underline">ล้าง</Link>
+        </div>
+      )}
     </form>
   );
 }

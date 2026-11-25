@@ -223,7 +223,7 @@ function FormBody({
           <div className="text-right lg:text-left">
             <div className="flex items-center justify-end gap-1 text-xs text-ti-400 lg:justify-start">ต้องตรวจ
               <HelpTip label="วิธีคำนวณจำนวนที่ต้องตรวจ">
-                {preview.type === "CALLIN_FIX" ? "QC ของล็อตครบแล้ว เรียกเข้าแก้ไขโดยไม่ต้องตรวจในแอป และเลือกตรวจเพิ่มได้" : `เป้า ${plan.qcPercent}% ของล็อต ${plan.qcRequired} เครื่อง หักตรวจแล้ว ${plan.qcDoneTotal} เครื่อง และเลือกตรวจเกินได้`}
+                {preview.type === "CALLIN_FIX" ? "QC ครบแล้ว เรียกเข้าแก้ไขโดยไม่ต้องตรวจเพิ่ม (เลือกตรวจเพิ่มได้)" : `เป้า ${plan.qcPercent}% (${plan.qcRequired} เครื่อง) หักตรวจแล้ว ${plan.qcDoneTotal} เครื่อง`}
               </HelpTip>
             </div>
             <p className="font-mono text-3xl leading-tight text-ti-50">{preview.need}</p>
@@ -309,7 +309,7 @@ function FormBody({
             </div>
             {plan.qcDoneTotal >= plan.qcRequired ? (
               <p className="border-t border-carbon-700/80 pt-2 text-amber-400 leading-relaxed">
-                ล็อตนี้ตรวจครบ Max ตามเกณฑ์แล้ว ({plan.qcDoneTotal}/{plan.qcRequired} เครื่อง) — การเปิดใบงานครั้งนี้จะเป็นการตรวจเพิ่มพิเศษ (เกินเกณฑ์)
+                ตรวจครบเกณฑ์แล้ว ({plan.qcDoneTotal}/{plan.qcRequired} เครื่อง) — ใบงานนี้จะเป็นการตรวจเพิ่มพิเศษ
               </p>
             ) : (
               <div className="border-t border-carbon-700/80 pt-2 flex justify-between text-amber-400">

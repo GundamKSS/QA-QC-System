@@ -54,5 +54,6 @@ export async function POST(request: Request, context: { params: Promise<{ table:
   }
   revalidatePath("/master");
   revalidatePath(`/master/${def.slug}`);
-  return apiJson({ status: "done", redirectTo: `/master/${def.slug}?saved=${savedId}` }, 201);
+  const levelParam = def.slug === "aql-table" && typeof parsed.values.level === "string" ? `level=${encodeURIComponent(parsed.values.level)}&` : "";
+  return apiJson({ status: "done", redirectTo: `/master/${def.slug}?${levelParam}saved=${savedId}` }, 201);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AppBack } from "@/components/ui/AppBack";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
@@ -142,12 +142,41 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
   const { data, loading, error, reload } = useAuditLogs(query);
 
   const [q, setQ] = useState(query.q);
-  const [group, setGroup] = useState<AuditActionGroup>(query.group);
-  const [from, setFrom] = useState(query.from);
-  const [to, setTo] = useState(query.to);
+  const [prevPropQ, setPrevPropQ] = useState(query.q);
+  if (query.q !== prevPropQ) {
+    setPrevPropQ(query.q);
+    setQ(query.q);
+  }
+  const group = query.group;
+  const from = query.from;
+  const to = query.to;
+  const composing = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  function navigate(next: AuditQuery) {
-    router.push(`/admin/audit${auditQueryString(next)}`);
+  const navigate = useCallback(
+    (next: AuditQuery, replace = true) => {
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      const href = `/admin/audit${auditQueryString(next)}`;
+      if (replace) router.replace(href, { scroll: false });
+      else router.push(href);
+    },
+    [router],
+  );
+
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  function scheduleQuery(nextQ: string) {
+    setQ(nextQ);
+    if (composing.current) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      navigate({ q: nextQ.trim(), group, from, to, page: 1 });
+    }, 250);
   }
 
   function handleSubmit(event: FormEvent) {
@@ -157,9 +186,6 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
 
   function handleReset() {
     setQ("");
-    setGroup("");
-    setFrom("");
-    setTo("");
     navigate({ q: "", group: "", from: "", to: "", page: 1 });
   }
 
@@ -177,7 +203,7 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
             </p>
             <h1 className="text-2xl font-medium text-ti-50">ประวัติการใช้งานระบบ (Audit Log)</h1>
             <p className="text-sm text-ti-400">
-              บันทึกการเข้าสู่ระบบ การเปิด/แก้ไขแผน ใบงาน ผลตรวจ ข้อมูลหลัก และสิทธิ์ผู้ใช้ (แก้ไขหรือลบย้อนหลังไม่ได้)
+              บันทึกการใช้งาน แผน ใบงาน ผลตรวจ ข้อมูลหลัก และสิทธิ์ผู้ใช้ (ลบ/แก้ไขไม่ได้)
             </p>
           </div>
           <button
@@ -205,7 +231,12 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
               id="audit-q"
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => scheduleQuery(e.target.value)}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={(e) => {
+                composing.current = false;
+                scheduleQuery(e.currentTarget.value);
+              }}
               maxLength={100}
               placeholder="เช่น TRW1001, F0001, plan.open, 192.168..."
               className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 placeholder:text-ti-500 focus:border-ember-500 focus:outline-none"
@@ -219,7 +250,10 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
             <select
               id="audit-group"
               value={group}
-              onChange={(e) => setGroup(e.target.value as AuditActionGroup)}
+              onChange={(e) => {
+                const next = e.target.value as AuditActionGroup;
+                navigate({ q: q.trim(), group: next, from, to, page: 1 });
+              }}
               className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500 focus:outline-none"
             >
               {AUDIT_ACTION_GROUPS.map((opt) => (
@@ -239,7 +273,9 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
                 id="audit-from"
                 type="date"
                 value={from}
-                onChange={(e) => setFrom(e.target.value)}
+                onChange={(e) => {
+                  navigate({ q: q.trim(), group, from: e.target.value, to, page: 1 });
+                }}
                 className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2 text-xs text-ti-50 focus:border-ember-500 focus:outline-none"
               />
             </div>
@@ -251,7 +287,9 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
                 id="audit-to"
                 type="date"
                 value={to}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(e) => {
+                  navigate({ q: q.trim(), group, from, to: e.target.value, page: 1 });
+                }}
                 className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2 text-xs text-ti-50 focus:border-ember-500 focus:outline-none"
               />
             </div>
@@ -264,23 +302,15 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
               ? `พบทั้งหมด ${data.total.toLocaleString("th-TH")} รายการ (หน้า ${data.page} / ${data.totalPages})`
               : "กำลังโหลดรายการ…"}
           </p>
-          <div className="flex items-center gap-2">
-            {hasFilters && (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="min-h-9 rounded-control border border-carbon-600 px-3 text-xs text-ti-300 hover:border-ti-400 hover:text-ti-50 cursor-pointer"
-              >
-                ล้างตัวกรอง
-              </button>
-            )}
+          {hasFilters && (
             <button
-              type="submit"
-              className="min-h-9 rounded-control bg-ember-500 px-4 text-xs font-semibold text-carbon-950 transition-colors hover:bg-ember-400 cursor-pointer"
+              type="button"
+              onClick={handleReset}
+              className="min-h-9 rounded-control border border-carbon-600 px-3 text-xs text-ti-300 hover:border-ti-400 hover:text-ti-50 cursor-pointer"
             >
-              ค้นหา
+              ล้างตัวกรอง
             </button>
-          </div>
+          )}
         </div>
       </form>
 

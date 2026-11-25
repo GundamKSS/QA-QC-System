@@ -7,7 +7,13 @@ import { AppBack } from "@/components/ui/AppBack";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useApiRead } from "@/lib/api/client";
 import { planStatusLabel, type PlanStatus } from "@/lib/plans/rules";
-import type { InspectionReportData, ReportDefectItem, ReportPhoto, ReportUnitItem } from "@/lib/reports/types";
+import type {
+  InspectionReportData,
+  ReportDefectItem,
+  ReportPhoto,
+  ReportUnitItem,
+  ReportUnitPhoto,
+} from "@/lib/reports/types";
 
 type Props = {
   planId: number;
@@ -34,6 +40,28 @@ function formatTopicHeader(itemSeq?: number | null, topicCode?: string | null, i
   return itemTitle ? `${prefix}: ${itemTitle}` : prefix;
 }
 
+function unitPhotoToReportPhoto(photo: ReportUnitPhoto): ReportPhoto {
+  return {
+    id: photo.id,
+    unitId: photo.unitId,
+    kind: "PHOTO",
+    role: photo.role,
+    roundNo: photo.roundNo,
+    cycleNo: photo.cycleNo,
+    modelCode: photo.modelCode,
+    serialPump: photo.serialPump,
+    serialMotor: photo.serialMotor ?? undefined,
+    defectName: photo.caption,
+    part: photo.slot,
+    isUnitPhoto: true,
+    photoSlot: photo.slot,
+    uri: photo.uri,
+    mime: photo.mime,
+    capturedAt: photo.capturedAt,
+    inspectorName: photo.inspectorName,
+  };
+}
+
 export function InspectionReportView({ planId, canViewPlan = true }: Props) {
   const { data, error, reload } = useApiRead<InspectionReportData>(`/api/plans/${planId}/report`);
   const [evidenceModal, setEvidenceModal] = useState<EvidenceModalState | null>(null);
@@ -55,6 +83,29 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
   }
 
   const { plan, qcSummary, qaSummary, defectBreakdown, defectPhotos, inspectedUnits, approvals } = data;
+  const unitPhotos = data.unitPhotos ?? [];
+  const unitPhotosAsReport = unitPhotos.map(unitPhotoToReportPhoto);
+
+  const unitPhotoGroups = (() => {
+    const groups = new Map<string, { unitId: string; serialPump: string; role: "QC" | "QA"; roundNo: number; result: string; inspectorName: string; photos: ReportUnitPhoto[] }>();
+    for (const ph of unitPhotos) {
+      const existing = groups.get(ph.unitId);
+      if (existing) {
+        existing.photos.push(ph);
+      } else {
+        groups.set(ph.unitId, {
+          unitId: ph.unitId,
+          serialPump: ph.serialPump,
+          role: ph.role,
+          roundNo: ph.roundNo,
+          result: ph.result,
+          inspectorName: ph.inspectorName,
+          photos: [ph],
+        });
+      }
+    }
+    return Array.from(groups.values());
+  })();
 
   const isCompleted = plan.status === "COMPLETED";
   const isQaAccepted = qaSummary.decision === "ACCEPT";
@@ -68,11 +119,10 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
   };
 
   const getMediaForUnit = (unit: ReportUnitItem): ReportPhoto[] => {
-    return defectPhotos.filter(
-      (m) =>
-        (m.unitId && m.unitId === unit.id) ||
-        (m.serialPump === unit.serialPump && (m.role ?? "QC") === unit.role && (m.roundNo ?? 1) === unit.roundNo)
-    );
+    const matchFn = (m: ReportPhoto) =>
+      (m.unitId && m.unitId === unit.id) ||
+      (m.serialPump === unit.serialPump && (m.role ?? "QC") === unit.role && (m.roundNo ?? 1) === unit.roundNo);
+    return [...defectPhotos.filter(matchFn), ...unitPhotosAsReport.filter(matchFn)];
   };
 
   const filteredGalleryMedia = defectPhotos.filter((m) => {
@@ -125,7 +175,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                 : "border-carbon-700 bg-carbon-800 text-ti-200 hover:border-carbon-600 hover:text-ti-50"
             }`}
           >
-            <span>{printPreview ? "← กลับมุมมองหน้าจอปกติ" : "📄 ดูตัวอย่างเอกสารทางการ (A4 Preview)"}</span>
+            <span>{printPreview ? "← มุมมองปกติ" : "ตัวอย่างเอกสาร A4"}</span>
           </button>
 
           <button
@@ -136,7 +186,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
             </svg>
-            <span>พิมพ์รายงานทางการ / บันทึก PDF (A4)</span>
+            <span>พิมพ์ / บันทึก PDF (A4)</span>
           </button>
         </div>
       </div>
@@ -518,7 +568,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                           </span>
                         )}
                         <span className="rounded bg-carbon-800 px-1.5 py-0.5 font-mono text-ti-300 print:border print:bg-white print:text-black">
-                          {photo.kind === "VIDEO" ? "▶ VIDEO" : "📷 PHOTO"}
+                          {photo.kind === "VIDEO" ? "VIDEO" : "PHOTO"}
                         </span>
                       </div>
                     </div>
@@ -616,6 +666,102 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                     </div>
                   </div>
                 ))}
+              </div>
+            </section>
+          )}
+
+          {/* Unit Walkaround Delivery Photos Gallery (4 sides + optional extras) */}
+          {unitPhotoGroups.length > 0 && (
+            <section aria-labelledby="unit-walkaround-gallery" className="mt-8">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 id="unit-walkaround-gallery" className="text-sm font-semibold text-ti-200 print:text-black">
+                    ภาพถ่ายรอบตัวเครื่องหลังตรวจผ่าน (Unit Delivery Photos)
+                  </h2>
+                  <p className="text-xs text-ti-400 print:text-gray-600">
+                    บันทึกภาพรอบตัวเครื่อง 4 ด้านและจุดสำคัญพร้อมลายน้ำ รุ่น / Serial / ผู้ตรวจ / วันเวลา ({unitPhotos.length} ภาพจาก {unitPhotoGroups.length} เครื่อง)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEvidenceModal({
+                      title: `ภาพถ่ายรอบตัวเครื่องทั้งหมด (${unitPhotos.length} ภาพ)`,
+                      subtitle: `แผน ${plan.planNo} · โมเดล ${plan.modelCode} (${plan.brandName})`,
+                      items: unitPhotosAsReport,
+                      index: 0,
+                    })
+                  }
+                  className="rounded-lg border border-pass/40 bg-pass/10 px-2.5 py-1 text-xs font-medium text-pass transition-colors hover:bg-pass hover:text-white print:hidden cursor-pointer"
+                >
+                  เปิดดูสไลด์ทั้งหมด ↗
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                {unitPhotoGroups.map((group) => {
+                  const groupItems = group.photos.map(unitPhotoToReportPhoto);
+                  return (
+                    <div
+                      key={group.unitId}
+                      className="rounded-xl border border-carbon-700 bg-carbon-800/70 p-3.5 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-carbon-700/60 pb-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-ti-50">
+                            S/N: {group.serialPump}
+                          </span>
+                          <span className="rounded bg-carbon-900 px-2 py-0.5 font-mono text-[10px] text-ti-300">
+                            {formatStageLabel(group.role, group.roundNo)}
+                          </span>
+                          <span
+                            className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                              group.result === "CONCESSION"
+                                ? "bg-amber-500/20 text-amber-300"
+                                : "bg-pass/20 text-pass"
+                            }`}
+                          >
+                            {group.result}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-ti-400">
+                          ผู้ตรวจ: {group.inspectorName} · {group.photos.length} ภาพ
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        {group.photos.map((photo, idx) => (
+                          <button
+                            key={photo.id}
+                            type="button"
+                            onClick={() =>
+                              setEvidenceModal({
+                                title: `ภาพถ่ายรอบตัวเครื่อง — S/N: ${group.serialPump}`,
+                                subtitle: `${formatStageLabel(group.role, group.roundNo)} · โมเดล ${photo.modelCode}`,
+                                items: groupItems,
+                                index: idx,
+                              })
+                            }
+                            className="group overflow-hidden rounded-lg border border-carbon-700 bg-carbon-900 text-left transition-all hover:border-ember-500/70 cursor-pointer"
+                          >
+                            <div className="relative aspect-[4/3] w-full bg-black overflow-hidden">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={photo.uri}
+                                alt={`${photo.caption} - ${photo.serialPump}`}
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                loading="lazy"
+                              />
+                              <span className="absolute top-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-ti-100">
+                                {photo.caption}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1247,6 +1393,74 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                   </section>
                 )}
 
+                {/* Section 5.5: Official Unit Walkaround Delivery Photos (A4 Print) */}
+                {unitPhotos.length > 0 && (
+                  <section className="mt-5 break-before-page">
+                    <div className="mb-2 flex items-center justify-between border-b border-slate-400 pb-1">
+                      <h3 className="border-l-4 border-slate-900 pl-2 text-xs font-bold uppercase tracking-wide text-slate-900">
+                        ภาพถ่ายรอบตัวเครื่องหลังตรวจผ่าน (Unit Delivery Photo Record)
+                      </h3>
+                      <span className="font-mono text-[10px] font-semibold text-slate-700">
+                        รวม {unitPhotos.length} ภาพ ({unitPhotoGroups.length} เครื่อง)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3.5">
+                      {unitPhotos.map((photo, idx) => (
+                        <div
+                          key={photo.id}
+                          className="break-inside-avoid border border-slate-500 bg-white"
+                        >
+                          <div className="flex items-center justify-between border-b border-slate-400 bg-slate-100 px-2.5 py-1 text-[10px]">
+                            <span className="font-bold text-slate-900">
+                              ภาพตัวเครื่อง #{idx + 1} · {photo.caption}
+                            </span>
+                            <span className="font-mono font-bold text-emerald-800">
+                              {photo.result}
+                            </span>
+                          </div>
+                          <div className="flex h-44 w-full items-center justify-center border-b border-slate-300 bg-slate-50 p-1.5">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={photo.uri}
+                              alt={`${photo.caption} - ${photo.serialPump}`}
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          </div>
+                          <table className="w-full border-collapse text-[10px]">
+                            <tbody>
+                              <tr className="border-b border-slate-300">
+                                <th className="w-[30%] bg-slate-50 px-2 py-1 text-left font-semibold text-slate-700">
+                                  รุ่น / Serial ปั๊ม:
+                                </th>
+                                <td className="px-2 py-1 font-mono font-semibold text-slate-950">
+                                  {photo.modelCode} · S/N: {photo.serialPump}
+                                </td>
+                              </tr>
+                              <tr className="border-b border-slate-300">
+                                <th className="bg-slate-50 px-2 py-1 text-left font-semibold text-slate-700">
+                                  มุมกล้อง / จุดถ่าย:
+                                </th>
+                                <td className="px-2 py-1 font-semibold text-slate-900">
+                                  {photo.caption} ({photo.slot})
+                                </td>
+                              </tr>
+                              <tr>
+                                <th className="bg-slate-50 px-2 py-1 text-left font-semibold text-slate-700">
+                                  ผู้ตรวจ / วัน-เวลา:
+                                </th>
+                                <td className="px-2 py-1 text-slate-800">
+                                  {photo.inspectorName} · {new Date(photo.capturedAt).toLocaleString("th-TH")}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 {/* Section 6: Official Certification & Signatures */}
                 <section className="mt-6 break-inside-avoid pt-2">
                   <h3 className="mb-2 border-l-4 border-slate-900 pl-2 text-xs font-bold uppercase tracking-wide text-slate-900">
@@ -1478,67 +1692,90 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                           </div>
                         </div>
 
-                        {/* 3. Checklist Topic & Item */}
-                        <div className="rounded-xl border border-carbon-700 bg-carbon-800/60 p-3 space-y-1">
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-ti-400">
-                            3. หัวข้อและรายการที่ตรวจ (Checklist Topic & Item)
-                          </p>
-                          <p className="text-sm font-semibold text-ti-50">
-                            {formatTopicHeader(activeItem.itemSeq, activeItem.topicCode, activeItem.itemTitle)}
-                          </p>
-                          {activeItem.topicCode && (
-                            <p className="font-mono text-[11px] text-ti-400">
-                              รหัสหัวข้ออ้างอิง: {activeItem.topicCode}
+                        {/* 3 & 4: Checklist Topic + Defect OR Walkaround Angle Details */}
+                        {activeItem.isUnitPhoto ? (
+                          <div className="rounded-xl border border-pass/30 bg-pass/10 p-3 space-y-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-pass">
+                              3. ประเภทหลักฐานและมุมกล้อง (Unit Delivery Photo)
                             </p>
-                          )}
-                        </div>
-
-                        {/* 4. Defect & Part Details */}
-                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                              4. อาการและจุดบกพร่องที่พบ (Defect & Part)
-                            </p>
-                            {activeItem.severity && (
-                              <span
-                                className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
-                                  activeItem.severity === "CRITICAL"
-                                    ? "bg-red-500/30 text-red-200"
-                                    : activeItem.severity === "MAJOR"
-                                    ? "bg-amber-500/30 text-amber-200"
-                                    : "bg-blue-500/30 text-blue-200"
-                                }`}
-                              >
-                                {activeItem.severity}
-                              </span>
+                            <div>
+                              <span className="text-[11px] text-ti-300">มุมกล้อง / คำอธิบายภาพ:</span>
+                              <p className="text-sm font-bold text-ti-50">{activeItem.defectName}</p>
+                            </div>
+                            {activeItem.photoSlot && (
+                              <div>
+                                <span className="text-[11px] text-ti-300">ตำแหน่งภาพ (Slot):</span>
+                                <p className="font-mono text-xs font-semibold text-pass">
+                                  {activeItem.photoSlot}
+                                </p>
+                              </div>
                             )}
                           </div>
-                          <div>
-                            <span className="text-[11px] text-ti-300">อาการที่ตรวจพบ:</span>
-                            <p className="text-sm font-bold text-amber-300">
-                              {activeItem.defectCode ? `${activeItem.defectCode} · ` : ""}
-                              {activeItem.defectName}
-                            </p>
-                          </div>
-                          <div className="grid grid-cols-2 gap-2">
-                            <div>
-                              <span className="text-[11px] text-ti-300">จุด / รายการย่อย (Part):</span>
-                              <p className="font-semibold text-ti-50">{activeItem.part ?? "ไม่ระบุชิ้นส่วนย่อย"}</p>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-ti-300">การจัดการ (Disposition):</span>
-                              <p className="font-mono font-semibold text-ti-100">
-                                {activeItem.dispositionApplied ?? "REWORK"}
+                        ) : (
+                          <>
+                            {/* 3. Checklist Topic & Item */}
+                            <div className="rounded-xl border border-carbon-700 bg-carbon-800/60 p-3 space-y-1">
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-ti-400">
+                                3. หัวข้อและรายการที่ตรวจ (Checklist Topic & Item)
                               </p>
+                              <p className="text-sm font-semibold text-ti-50">
+                                {formatTopicHeader(activeItem.itemSeq, activeItem.topicCode, activeItem.itemTitle)}
+                              </p>
+                              {activeItem.topicCode && (
+                                <p className="font-mono text-[11px] text-ti-400">
+                                  รหัสหัวข้ออ้างอิง: {activeItem.topicCode}
+                                </p>
+                              )}
                             </div>
-                          </div>
-                          {activeItem.itemRemark && (
-                            <div className="border-t border-amber-500/20 pt-1.5">
-                              <span className="text-[11px] text-ti-300">หมายเหตุผู้ตรวจ:</span>
-                              <p className="italic text-ti-100">“{activeItem.itemRemark}”</p>
+
+                            {/* 4. Defect & Part Details */}
+                            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                                  4. อาการและจุดบกพร่องที่พบ (Defect & Part)
+                                </p>
+                                {activeItem.severity && (
+                                  <span
+                                    className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold ${
+                                      activeItem.severity === "CRITICAL"
+                                        ? "bg-red-500/30 text-red-200"
+                                        : activeItem.severity === "MAJOR"
+                                        ? "bg-amber-500/30 text-amber-200"
+                                        : "bg-blue-500/30 text-blue-200"
+                                    }`}
+                                  >
+                                    {activeItem.severity}
+                                  </span>
+                                )}
+                              </div>
+                              <div>
+                                <span className="text-[11px] text-ti-300">อาการที่ตรวจพบ:</span>
+                                <p className="text-sm font-bold text-amber-300">
+                                  {activeItem.defectCode ? `${activeItem.defectCode} · ` : ""}
+                                  {activeItem.defectName}
+                                </p>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <span className="text-[11px] text-ti-300">จุด / รายการย่อย (Part):</span>
+                                  <p className="font-semibold text-ti-50">{activeItem.part ?? "ไม่ระบุชิ้นส่วนย่อย"}</p>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] text-ti-300">การจัดการ (Disposition):</span>
+                                  <p className="font-mono font-semibold text-ti-100">
+                                    {activeItem.dispositionApplied ?? "REWORK"}
+                                  </p>
+                                </div>
+                              </div>
+                              {activeItem.itemRemark && (
+                                <div className="border-t border-amber-500/20 pt-1.5">
+                                  <span className="text-[11px] text-ti-300">หมายเหตุผู้ตรวจ:</span>
+                                  <p className="italic text-ti-100">“{activeItem.itemRemark}”</p>
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
+                          </>
+                        )}
                       </div>
 
                       {/* 5. Inspector & Timestamp Footer */}

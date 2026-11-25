@@ -30,5 +30,6 @@ export async function PATCH(request: Request, context: { params: Promise<{ table
   }
   revalidatePath("/master");
   revalidatePath(`/master/${def.slug}`);
-  return apiJson({ status: "done", redirectTo: `/master/${def.slug}?saved=${id}` });
+  const levelParam = def.slug === "aql-table" && typeof parsed.values.level === "string" ? `level=${encodeURIComponent(parsed.values.level)}&` : "";
+  return apiJson({ status: "done", redirectTo: `/master/${def.slug}?${levelParam}saved=${id}` });
 }

@@ -1,4 +1,5 @@
 import { revalidatePath } from "next/cache";
+import { masterWriteProblem } from "@/lib/master/repo";
 import { readFields } from "@/lib/api/body";
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
@@ -6,20 +7,25 @@ import { readQuery } from "@/lib/api/query";
 import { apiData, apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { canAccessPage } from "@/lib/auth/page-access";
-import type { InspectionRole } from "@/lib/inspections/types";
-import { parseSaveModelChecklistInput } from "@/lib/master/model-checklist-types";
 import {
+  TEMPLATE_ROLE_LABELS,
+  normalizeTemplateRole,
+  parseSaveModelChecklistInput,
+  parseUpdateMasterDefectInput,
+} from "@/lib/master/model-checklist-types";
+import {
+  DuplicateTemplateCode,
   assignModelChecklistTemplate,
   loadModelChecklistHistory,
   loadModelChecklistPayload,
   saveModelChecklist,
   switchChecklistTemplateVersion,
+  updateMasterDefectFromChecklist,
 } from "@/lib/master/model-checklists";
 
 /**
  * GET /api/master/model-checklists
- * Load checklist templates (Template 1, 2, 3...), models, active checklist items for the selected template & role,
- * and the common master checklist pool.
+ * Load checklist templates, models, active checklist items + bound defects, and active Master Defect catalog.
  * When `history=1`, returns the complete version timeline and audit logs for that template (or model + role).
  */
 export async function GET(request: Request) {
@@ -34,7 +40,7 @@ export async function GET(request: Request) {
   const templateId = rawTemplateId && Number.isFinite(rawTemplateId) && rawTemplateId > 0 ? rawTemplateId : undefined;
   const rawModelId = typeof query.modelId === "string" ? Number(query.modelId) : undefined;
   const modelId = rawModelId && Number.isFinite(rawModelId) && rawModelId > 0 ? rawModelId : undefined;
-  const role: InspectionRole = query.role === "QA" ? "QA" : "QC";
+  const role = normalizeTemplateRole(query.role, "QC");
 
   const isHistory = query.history === "1" || query.history === "true";
   if (isHistory) {
@@ -63,7 +69,9 @@ export async function GET(request: Request) {
 /**
  * POST /api/master/model-checklists
  * 1) Create a new Checklist Template OR save & publish a new version of an existing Checklist Template.
- * 2) When `action = "assign_model_template"`, bind a Master Model to a Checklist Template.
+ * 2) When `action = "assign_model_template"`, bind a Master Model to a Checklist Template (QC, QA, or BOTH).
+ * 3) When `action = "switch_template_version"`, switch active version to a past version.
+ * 4) When `action = "update_master_defect"`, update Master Defect attributes inline from Template Builder (two-way sync).
  */
 export async function POST(request: Request) {
   const guard = await guardApi(request, {
@@ -104,7 +112,56 @@ export async function POST(request: Request) {
       modelId: fields.get("modelId"),
       role: fields.get("role"),
       items: fields.get("items"),
+      defectId: fields.get("defectId"),
+      nameTh: fields.get("nameTh"),
+      severityPuma: fields.get("severityPuma"),
+      severityOther: fields.get("severityOther"),
+      isConcession: fields.get("isConcession"),
+      requiresValue: fields.get("requiresValue"),
+      valueHint: fields.get("valueHint"),
     };
+  }
+
+  if (rawBody.action === "update_master_defect") {
+    const parsedDefect = parseUpdateMasterDefectInput(rawBody);
+    if (!parsedDefect.ok) {
+      return apiError(422, parsedDefect.message);
+    }
+
+    try {
+      const updated = await updateMasterDefectFromChecklist(user.id, parsedDefect.data);
+      if (!updated) {
+        return apiError(404, "ไม่พบรายการอาการ (Defect) ที่ระบุใน Master Defect");
+      }
+
+      audit(
+        {
+          action: "master.update",
+          employeeCode: user.employeeCode,
+          userId: user.id,
+          entity: {
+            type: "defects",
+            id: String(parsedDefect.data.defectId),
+          },
+          before: updated.before,
+          after: updated.after,
+        },
+        auditContext(request.headers),
+      );
+
+      revalidatePath("/master");
+      revalidatePath("/master/defects");
+      revalidatePath("/master/checklist-templates");
+      revalidatePath("/master/model-checklists");
+
+      return apiJson({
+        status: "done",
+        message: `อัปเดตอาการ “${updated.after.nameTh}” (${updated.after.code}) และซิงก์ไปที่ Master Defect เรียบร้อยแล้ว`,
+        defect: updated.after,
+      });
+    } catch (error) {
+      return dbFailure(error, "update master defect from checklist");
+    }
   }
 
   if (rawBody.action === "switch_template_version") {
@@ -183,7 +240,7 @@ export async function POST(request: Request) {
     if (!Number.isInteger(modelId) || modelId <= 0) {
       return apiError(422, "กรุณาเลือกโมเดลที่ต้องการผูก Template");
     }
-    const role: InspectionRole = rawBody.role === "QA" ? "QA" : "QC";
+    const role = normalizeTemplateRole(rawBody.role, "QC");
     const rawTplId = rawBody.templateId;
     const templateId =
       rawTplId === null || rawTplId === "" || rawTplId === undefined ? null : Number(rawTplId);
@@ -198,7 +255,7 @@ export async function POST(request: Request) {
         templateId,
       });
       if (!assigned) {
-        return apiError(404, "ไม่พบโมเดลหรือ Template ที่ระบุ");
+        return apiError(404, "ไม่พบโมเดลหรือ Template ที่รองรับฝั่งที่เลือก");
       }
 
       audit(
@@ -224,11 +281,12 @@ export async function POST(request: Request) {
       revalidatePath("/master/models");
       revalidatePath("/master/model-checklists");
 
+      const roleText = TEMPLATE_ROLE_LABELS[role];
       return apiJson({
         status: "done",
         message: assigned.templateName
-          ? `ผูกรุ่น ${assigned.modelCode} (${role}) เข้ากับ “${assigned.templateName}” เรียบร้อยแล้ว`
-          : `ยกเลิกการผูก Template ของรุ่น ${assigned.modelCode} (${role}) แล้ว`,
+          ? `ผูกรุ่น ${assigned.modelCode} (${roleText}) เข้ากับ “${assigned.templateName}” เรียบร้อยแล้ว`
+          : `ยกเลิกการผูก Template ของรุ่น ${assigned.modelCode} (${roleText}) แล้ว`,
         modelId: assigned.modelId,
         templateId: assigned.templateId,
       });
@@ -252,6 +310,7 @@ export async function POST(request: Request) {
       return apiError(404, "ไม่พบเทมเพลตหรือโมเดลที่ต้องการบันทึกเช็คลิสต์");
     }
 
+    const roleLabel = TEMPLATE_ROLE_LABELS[saved.role];
     audit(
       {
         action: parsed.data.isNewTemplate ? "master.create" : "master.update",
@@ -259,21 +318,21 @@ export async function POST(request: Request) {
         userId: user.id,
         entity: {
           type: "model_checklist",
-          id: parsed.data.modelId ? `${parsed.data.modelId}:${parsed.data.role}` : `tpl:${saved.templateId}`,
+          id: parsed.data.modelId ? `${parsed.data.modelId}:${saved.role}` : `tpl:${saved.templateId}`,
         },
         after: {
           templateId: saved.templateId,
           templateCode: saved.templateCode,
           templateName: saved.templateName,
           modelCode: saved.modelCode,
-          role: parsed.data.role,
+          role: saved.role,
           versionNo: saved.versionNo,
           itemCount: saved.itemCount,
           actorCode: user.employeeCode,
           actorName: user.fullName,
           description: parsed.data.isNewTemplate
-            ? `สร้างเทมเพลตใหม่ ${saved.templateCode} และเผยแพร่เวอร์ชันแรก v1 (${saved.itemCount} ขั้นตอน)`
-            : `บันทึกและเผยแพร่เวอร์ชันใหม่ v${saved.versionNo} (${saved.itemCount} ขั้นตอน)`,
+            ? `สร้างเทมเพลตใหม่ ${saved.templateCode} (${roleLabel}) และเผยแพร่เวอร์ชันแรก v1 (${saved.itemCount} ขั้นตอน)`
+            : `บันทึกและเผยแพร่เวอร์ชันใหม่ v${saved.versionNo} (${roleLabel} · ${saved.itemCount} ขั้นตอน)`,
         },
       },
       auditContext(request.headers),
@@ -288,15 +347,19 @@ export async function POST(request: Request) {
       status: "done",
       message: parsed.data.isNewTemplate
         ? `สร้างเทมเพลต “${saved.templateName}” (${saved.templateCode}) เวอร์ชัน v1 (${saved.itemCount} ขั้นตอน) เรียบร้อยแล้ว`
-        : `บันทึกและเผยแพร่เทมเพลต “${saved.templateName}” (${parsed.data.role}) เวอร์ชัน v${saved.versionNo} (${saved.itemCount} ขั้นตอน) เรียบร้อยแล้ว`,
+        : `บันทึกและเผยแพร่เทมเพลต “${saved.templateName}” (${roleLabel}) เวอร์ชัน v${saved.versionNo} (${saved.itemCount} ขั้นตอน) เรียบร้อยแล้ว`,
       templateId: saved.templateId,
       templateCode: saved.templateCode,
       templateName: saved.templateName,
+      role: saved.role,
       versionId: saved.versionId,
       versionNo: saved.versionNo,
       itemCount: saved.itemCount,
     });
   } catch (error) {
+    if (error instanceof DuplicateTemplateCode || masterWriteProblem(error) === "duplicate") {
+      return apiError(409, "บันทึกไม่ได้ เพราะมีรหัสหรือรายการซ้ำ กรุณาตรวจสอบอีกครั้ง");
+    }
     return dbFailure(error, "save model checklist");
   }
 }
