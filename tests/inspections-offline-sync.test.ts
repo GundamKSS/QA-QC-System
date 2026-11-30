@@ -21,6 +21,8 @@ describe("offline-sync — automatic ping detection and background upload", () =
     globalThis.fetch = vi.fn();
 
     const mockLocalStorage = {
+      get length() { return storage.size; },
+      key: (index: number) => Array.from(storage.keys())[index] ?? null,
       getItem: (key: string) => storage.get(key) ?? null,
       setItem: (key: string, val: string) => {
         storage.set(key, val);
@@ -103,6 +105,7 @@ describe("offline-sync — automatic ping detection and background upload", () =
 
     const insp = enqueueOfflineClaim({
       planId: 5,
+      role: "QC",
       workOrderId: "11111111-2222-4333-8444-555555555555",
       woNo: "QP-2610-0005-1",
       modelCode: "FALCON-22150M",
@@ -139,5 +142,55 @@ describe("offline-sync — automatic ping detection and background upload", () =
     const syncedSnap = await checkNetworkAndSync();
     expect(syncedSnap.status).toBe("synced");
     expect(syncedSnap.pendingCount).toBe(0);
+  });
+
+  async function startQueued(serialPump = "SN-QA-DRAFT") {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    await checkNetworkAndSync();
+    return enqueueOfflineClaim({ role: "QA", workOrderId: "qa-wo", planId: 12, serialPump, serialEntryMode: "MANUAL" });
+  }
+
+  it.each([401, 409, 503])("keeps the original QA draft and never reports synced on HTTP %i", async (status) => {
+    const inspection = await startQueued();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "ok" }))
+      .mockResolvedValueOnce(Response.json({ status: "error", message: "รอส่ง" }, { status }));
+    const snapshot = await checkNetworkAndSync();
+    expect(snapshot).toMatchObject({ status: "online", pendingCount: 1 });
+    expect(snapshot.syncError).toContain(inspection.serialPump);
+    expect(getOfflineInspection(inspection.id)?.role).toBe("QA");
+    expect(readOfflineOutbox()[0]).toMatchObject({ id: inspection.id, role: "QA" });
+    if (status === 503) {
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "claimed", inspection }));
+      await processOutboxGradually();
+      expect(JSON.parse(String(vi.mocked(fetch).mock.lastCall?.[1]?.body))).toMatchObject({ inspectionId: inspection.id, role: "QA" });
+      expect(readOfflineOutbox()).toHaveLength(0);
+    }
+  });
+
+  it("keeps a draft if the server resumes a different claim id", async () => {
+    const inspection = await startQueued();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "claimed", inspection: { ...inspection, id: "other" } }));
+    await processOutboxGradually();
+    expect(readOfflineOutbox().map((item) => item.id)).toEqual([inspection.id]);
+  });
+
+  it("fails atomically when storage is full and preserves prior claims", async () => {
+    const first = await startQueued("FIRST-SERIAL");
+    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    expect(() => enqueueOfflineClaim({ role: "QA", workOrderId: "qa-wo", planId: 12, serialPump: "SECOND", serialEntryMode: "MANUAL" })).toThrow();
+    expect(readOfflineOutbox().map((item) => item.id)).toEqual([first.id]);
+    expect(getOfflineInspection(first.id)?.serialPump).toBe("FIRST-SERIAL");
+  });
+
+  it("acknowledges legacy entries once and retains their original draft", async () => {
+    const inspection = await startQueued();
+    const pending = readOfflineOutbox();
+    storage.clear();
+    storage.set("qcheck.offlineOutbox.v1", JSON.stringify(pending));
+    storage.set("qcheck.offlineInspections.v1", JSON.stringify({ [inspection.id]: inspection }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "claimed", inspection }));
+    await processOutboxGradually();
+    expect(readOfflineOutbox()).toEqual([]);
+    expect(getOfflineInspection(inspection.id)?.serialPump).toBe(inspection.serialPump);
   });
 });

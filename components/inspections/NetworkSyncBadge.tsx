@@ -15,7 +15,7 @@ type Props = {
  * - Tap/Click opens a helpful popover with network diagnostics, outbox count, and retry action.
  */
 export function NetworkSyncBadge({ className = "" }: Props) {
-  const { status, isOnline, pingMs, pendingCount, syncingProgress, recheck } = useNetworkSync();
+  const { status, isOnline, pingMs, pendingCount, syncingProgress, syncError, recheck } = useNetworkSync();
   const [isOpen, setIsOpen] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -224,7 +224,7 @@ export function NetworkSyncBadge({ className = "" }: Props) {
                       : "text-[#16a34a]"
                 }`}
               >
-                {isSyncing
+                {syncError ? "รอตรวจสอบ" : isSyncing
                   ? "กำลังอัปโหลด…"
                   : hasPending
                     ? `รออัปโหลด ${pendingCount} รายการ`
@@ -232,12 +232,12 @@ export function NetworkSyncBadge({ className = "" }: Props) {
               </span>
             </div>
             <p className="text-[11px] text-ti-300">
-              {isSyncing
+              {syncError ? syncError : isSyncing
                 ? syncingProgress
                   ? `กำลังทยอยส่งข้อมูล ${syncingProgress.done}/${syncingProgress.total} รายการ…`
                   : "กำลังส่งผลการตรวจขึ้นเซิร์ฟเวอร์เบื้องหลัง…"
                 : hasPending
-                  ? "เก็บไว้ในเครื่องแล้ว จะส่งอัตโนมัติเมื่อมีเน็ต"
+                  ? "เก็บไว้ในเครื่องแล้ว ระบบจะลองส่งเมื่อเชื่อมต่อได้"
                   : "บันทึกข้อมูลลงระบบแล้ว"}
             </p>
           </div>
@@ -283,7 +283,7 @@ export function NetworkSyncBadge({ className = "" }: Props) {
                     <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
                     <path d="M16 21h5v-5" />
                   </svg>
-                  <span>ทดสอบการเชื่อมต่อใหม่</span>
+                  <span>{hasPending ? "ลองส่งรายการที่ค้างอีกครั้ง" : "ทดสอบการเชื่อมต่อใหม่"}</span>
                 </>
               )}
             </button>

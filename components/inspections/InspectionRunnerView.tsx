@@ -9,7 +9,7 @@ import {
   fetchInspectionTemplate,
   submitInspectionApi,
 } from "@/lib/inspections/client";
-import { getOfflineInspection, useNetworkSync } from "@/lib/inspections/offline-sync";
+import { finishOfflineInspection, getOfflineInspection, useNetworkSync } from "@/lib/inspections/offline-sync";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import {
   areAllItemsDone,
@@ -45,13 +45,14 @@ import {
   TopicDefectChecklist,
   type DefectCheckChoice,
 } from "@/components/inspections/TopicDefectChecklist";
-import { useReducedMotion } from "@/lib/hooks/useBrowserState";
+import { useHydrated, useReducedMotion } from "@/lib/hooks/useBrowserState";
 
 type Props = {
   id: string;
   initialInspection: StoredInspection | null;
   initialTemplate?: InspectionTemplateData | null;
   inspectorName?: string;
+  onPauseOffline?: () => void;
 };
 
 function getEmptySnapshot(): string {
@@ -74,21 +75,28 @@ export function InspectionRunnerView({
   initialInspection,
   initialTemplate,
   inspectorName,
+  onPauseOffline,
 }: Props) {
   useNetworkSync();
   const router = useRouter();
   const reducedMotion = useReducedMotion();
 
-  const inspection = initialInspection ?? getOfflineInspection(id);
+  const hydrated = useHydrated();
+  const inspection = initialInspection ?? (hydrated ? getOfflineInspection(id) : null);
   const [template, setTemplate] = useState<InspectionTemplateData | null>(
     initialTemplate ?? null,
   );
-  const [loadingTemplate, setLoadingTemplate] = useState(!initialTemplate);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const planId = inspection?.planId;
+  const role = inspection?.role;
 
   const draftKey = `qcheck_draft_${id}`;
   const rawDraft = useSyncExternalStore(
     subscribeStorage,
-    () => (typeof window === "undefined" ? "{}" : (localStorage.getItem(draftKey) ?? "{}")),
+    () => {
+      try { return window.localStorage.getItem(draftKey) ?? "{}"; } catch { return "{}"; }
+    },
     getEmptySnapshot,
   );
   const savedState = useMemo(() => parseInspectionDraft(rawDraft), [rawDraft]);
@@ -120,6 +128,7 @@ export function InspectionRunnerView({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   function dismissBlock() {
@@ -150,22 +159,18 @@ export function InspectionRunnerView({
 
   // 1. Load template if not provided server-side
   useEffect(() => {
-    if (template || !inspection) return;
+    if (template || !planId || !role) return;
+    const request = fetchInspectionTemplate(planId, role, id);
     let cancelled = false;
 
     async function load() {
       try {
-        const data = await fetchInspectionTemplate(
-          inspection!.planId,
-          inspection!.role,
-        );
+        const data = await request;
         if (!cancelled) {
           setTemplate(data);
         }
-      } catch {
-        // Fallback handled below
-      } finally {
-        if (!cancelled) setLoadingTemplate(false);
+      } catch (error) {
+        if (!cancelled) setTemplateError(error instanceof Error ? error.message : "โหลดแบบตรวจไม่สำเร็จ");
       }
     }
 
@@ -173,11 +178,12 @@ export function InspectionRunnerView({
     return () => {
       cancelled = true;
     };
-  }, [inspection, template]);
+  }, [planId, role, template, attempt, id]);
 
   // 2. Listen for TopAppBar `พัก / ยกเลิกตรวจ` action
   useEffect(() => {
     function onCancel() {
+      setCancelError(null);
       setConfirmCancel(true);
     }
 
@@ -246,7 +252,11 @@ export function InspectionRunnerView({
   }
 
   function handlePauseInspection() {
-    if (!saveDraft(draft)) return;
+    if (!saveDraft(draft)) {
+      setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่อง");
+      return;
+    }
+    if (onPauseOffline) { onPauseOffline(); return; }
     router.push(inspection?.role === "QA" ? "/qa-queue" : "/jobs");
   }
 
@@ -254,14 +264,71 @@ export function InspectionRunnerView({
     if (!inspection) return;
     setCancelling(true);
     try {
-      await cancelClaimApi(inspection.id);
+      setCancelError(null);
+      const response = await cancelClaimApi(inspection.id);
+      if (response.status !== "cancelled") {
+        setCancelError(response.message);
+        return;
+      }
+      finishOfflineInspection(inspection.id, "CANCELLED");
       handleClearDraft();
       router.push(inspection.role === "QA" ? "/qa-queue" : "/jobs");
     } catch {
+      setCancelError("ยังยืนยันการคืนเครื่องไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง");
+    } finally {
       setCancelling(false);
-      setConfirmCancel(false);
     }
   }
+
+  const leaveDialog = confirmCancel && inspection && (
+    <div
+      role="alertdialog"
+      aria-labelledby="cancel-claim-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      <div className="w-full max-w-sm rounded-2xl border border-carbon-600 bg-carbon-800 p-5 space-y-4 shadow-xl">
+        <h2 id="cancel-claim-title" className="text-base font-bold text-ti-50">
+          พักการตรวจ (บันทึกร่าง)?
+        </h2>
+        <p className="text-xs text-ti-200 leading-relaxed">
+          ระบบบันทึกข้อมูลและรูปถ่ายที่ตรวจไว้แล้ว คุณสามารถกลับมาตรวจเครื่อง{" "}
+          <span className="font-mono font-medium text-ember-400">
+            {inspection.serialPump}
+          </span>{" "}
+          ต่อได้จากหน้ารวมงาน
+        </p>
+        {cancelError && <p role="alert" className="text-sm text-fail">{cancelError}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={cancelling}
+            onClick={() => setConfirmCancel(false)}
+            className="h-10 rounded-xl border border-ti-600 px-3.5 text-xs text-ti-200 hover:border-ti-400"
+          >
+            ตรวจต่อ
+          </button>
+          <button
+            type="button"
+            disabled={cancelling}
+            onClick={handlePauseInspection}
+            className="h-10 rounded-xl bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-white shadow-sm"
+          >
+            บันทึกร่าง & กลับหน้ารวมงาน
+          </button>
+        </div>
+        <div className="pt-2 border-t border-carbon-700/60 text-center">
+          <button
+            type="button"
+            onClick={handleReleaseClaim}
+            disabled={cancelling}
+            className="text-[11px] text-fail/80 hover:text-fail underline underline-offset-2"
+          >
+            {cancelling ? "กำลังคืนเครื่อง…" : "ยกเลิกและคืนเครื่องนี้เข้าใบงาน"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   if (!inspection) {
     return (
@@ -282,11 +349,20 @@ export function InspectionRunnerView({
     );
   }
 
-  if (loadingTemplate || !template) {
+  if (!template) {
     return (
       <div className="min-w-0 w-full space-y-4 p-4 sm:p-6 max-w-xl lg:max-w-none mx-auto">
         <div className="rounded-3xl border border-carbon-700 bg-carbon-800 p-12 text-center text-ti-400 text-sm">
-          กำลังโหลดแบบตรวจ…
+          {leaveDialog}
+          {templateError ? (
+            <div role="alert" className="space-y-3">
+              <p>โหลดแบบตรวจไม่สำเร็จ · {templateError}</p>
+              <button type="button" className="rounded-control border px-4 py-2" onClick={() => {
+                setTemplateError(null);
+                setAttempt((value) => value + 1);
+              }}>ลองโหลดแบบตรวจอีกครั้ง</button>
+            </div>
+          ) : "กำลังโหลดแบบตรวจ…"}
         </div>
       </div>
     );
@@ -436,6 +512,7 @@ export function InspectionRunnerView({
       });
 
       if (res.status === "done") {
+        finishOfflineInspection(inspection.id, "COMPLETED");
         handleClearDraft();
         setIsSummaryOpen(false);
         router.push(inspection.role === "QA" ? "/qa-queue" : "/jobs");
@@ -491,6 +568,7 @@ export function InspectionRunnerView({
     return (
       <div style={{ animation: "none" }} className="min-w-0 w-full max-w-xl lg:max-w-none mx-auto flex flex-col min-h-[calc(100dvh-8.5rem)] p-3 sm:p-5 gap-4">
         <div className="rounded-3xl border border-carbon-700 bg-carbon-800 p-5 sm:p-7 space-y-5 shadow-sm">
+          {leaveDialog}
           {/* Welcome Header */}
           <div className="space-y-2 text-center">
             <div className="inline-flex items-center gap-2 rounded-full border border-ember-500/40 bg-ember-500/10 px-3 py-1 text-xs font-semibold text-ember-400">
@@ -907,53 +985,7 @@ export function InspectionRunnerView({
         />
       )}
 
-      {/* Confirmation Dialog for Leaving / Pausing ("ยกเลิกตรวจ") */}
-      {confirmCancel && (
-        <div
-          role="alertdialog"
-          aria-labelledby="cancel-claim-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-        >
-          <div className="w-full max-w-sm rounded-2xl border border-carbon-600 bg-carbon-800 p-5 space-y-4 shadow-xl">
-            <h2 id="cancel-claim-title" className="text-base font-bold text-ti-50">
-              พักการตรวจ (บันทึกร่าง)?
-            </h2>
-            <p className="text-xs text-ti-200 leading-relaxed">
-              ระบบบันทึกข้อมูลและรูปถ่ายที่ตรวจไว้แล้ว คุณสามารถกลับมาตรวจเครื่อง{" "}
-              <span className="font-mono font-medium text-ember-400">
-                {inspection.serialPump}
-              </span>{" "}
-              ต่อได้จากหน้ารวมงาน
-            </p>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setConfirmCancel(false)}
-                className="h-10 rounded-xl border border-ti-600 px-3.5 text-xs text-ti-200 hover:border-ti-400"
-              >
-                ตรวจต่อ
-              </button>
-              <button
-                type="button"
-                onClick={handlePauseInspection}
-                className="h-10 rounded-xl bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-white shadow-sm"
-              >
-                บันทึกร่าง & กลับหน้ารวมงาน
-              </button>
-            </div>
-            <div className="pt-2 border-t border-carbon-700/60 text-center">
-              <button
-                type="button"
-                onClick={handleReleaseClaim}
-                disabled={cancelling}
-                className="text-[11px] text-fail/80 hover:text-fail underline underline-offset-2"
-              >
-                {cancelling ? "กำลังคืนเครื่อง…" : "ยกเลิกและคืนเครื่องนี้เข้าใบงาน"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {leaveDialog}
 
       {/* Screen S07 Summary & Decision Modal */}
       <InspectionSummaryModal

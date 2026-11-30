@@ -42,6 +42,10 @@ describe.skipIf(!enabled)("master repo on the real database (rolled back)", () =
         values[field.key] = await createMaster(db, target, await sample(db, target, `${tag}${field.key.slice(0, 2)}`), null);
       }
     }
+    if (def.table === "aql_table") {
+      const [row] = await db.run({ text: "SELECT COALESCE(MAX(lot_min), 0) + 1 AS next_min FROM dbo.aql_table WITH (UPDLOCK, HOLDLOCK) WHERE level = 'NORMAL'", params: [] });
+      values.lot_min = values.lot_max = Number(row.next_min);
+    }
     return values;
   }
 

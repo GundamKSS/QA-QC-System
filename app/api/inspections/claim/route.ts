@@ -19,6 +19,10 @@ export async function POST(request: Request) {
   const { user: actor } = guard;
 
   const fields = await readFields(request);
+  const expectedEmployee = fields.text("employeeCode").trim();
+  if (expectedEmployee && expectedEmployee !== actor.employeeCode) {
+    return apiError(403, "กรุณาเข้าสู่ระบบด้วยบัญชีที่จองเครื่องนี้");
+  }
   const planId = Number(fields.get("planId"));
   const workOrderId = fields.text("workOrderId").trim();
   const serialPump = fields.text("serialPump").trim();

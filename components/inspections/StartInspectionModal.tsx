@@ -2,10 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { claimUnitApi } from "@/lib/inspections/client";
-import { enqueueOfflineClaim, useNetworkSync } from "@/lib/inspections/offline-sync";
+import { InspectionRunnerView } from "@/components/inspections/InspectionRunnerView";
+import { useOpenLocalScreen } from "@/components/inspections/OfflineRunnerHost";
+import { claimUnitApi, fetchInspectionTemplate } from "@/lib/inspections/client";
+import { enqueueOfflineClaim, newInspectionId, useNetworkSync } from "@/lib/inspections/offline-sync";
 import { validateSerial } from "@/lib/inspections/rules";
-import type { InspectionQuota, StoredInspection } from "@/lib/inspections/store";
+import type { InspectionQuota, InspectionTemplateData, StoredInspection } from "@/lib/inspections/store";
 import type { InspectionRole, SerialEntryMode } from "@/lib/inspections/types";
 import { LiveQuotaBadge } from "./LiveQuotaBadge";
 import { SerialInputGroup } from "./SerialInputGroup";
@@ -79,25 +81,53 @@ export function StartInspectionModal({
     }
   }, [isOpen]);
 
+  const openLocalScreen = useOpenLocalScreen();
+  const template = useRef<InspectionTemplateData | null>(null);
+  useEffect(() => {
+    template.current = null;
+    if (!isOpen) return;
+    let active = true;
+    void fetchInspectionTemplate(workOrder.planId, workOrder.role).then((value) => {
+      if (active) template.current = value;
+    }).catch(() => { /* The runner offers a retry if the template was unavailable. */ });
+    return () => { active = false; };
+  }, [isOpen, workOrder.planId, workOrder.role]);
+
   const validation = validateSerial(serialPump, { existingSerials });
   const isQuotaFull = quota !== null && quota.remaining <= 0;
   const canSubmit = validation.ok && !isQuotaFull && !submitting;
 
-  function startOffline(cleanSerial: string) {
+  function startOffline(cleanSerial: string, inspectionId: string) {
     const currentDone = quota?.qtyDone ?? workOrder.qtyDone;
     const currentInProgress = quota?.inProgress ?? 0;
-    const offlineInspection = enqueueOfflineClaim({
-      planId: workOrder.planId,
-      workOrderId: workOrder.id,
-      woNo: workOrder.woNo,
-      modelCode: workOrder.modelCode,
-      serialPump: cleanSerial,
-      serialMotor: serialMotor.trim() || null,
-      serialEntryMode,
-      inspectionNo: currentDone + currentInProgress + 1,
-    });
-    onStarted?.(offlineInspection);
-    router.push(`/inspections/${offlineInspection.id}`);
+    let offlineInspection: StoredInspection;
+    try {
+      offlineInspection = enqueueOfflineClaim({
+        role: workOrder.role ?? "QC",
+        inspectionId,
+        planId: workOrder.planId,
+        workOrderId: workOrder.id,
+        woNo: workOrder.woNo,
+        modelCode: workOrder.modelCode,
+        serialPump: cleanSerial,
+        serialMotor: serialMotor.trim() || null,
+        serialEntryMode,
+        inspectionNo: currentDone + currentInProgress + 1,
+      });
+    } catch {
+      setErrorMessage("บันทึกรายการรอตรวจลงเครื่องไม่ได้ กรุณาตรวจพื้นที่ว่างหรือเชื่อมต่อแล้วลองอีกครั้ง");
+      return;
+    }
+    const path = `/inspections/${offlineInspection.id}`;
+    if (openLocalScreen) {
+      openLocalScreen({ path, content: (
+        <InspectionRunnerView key={offlineInspection.id} id={offlineInspection.id}
+          initialInspection={offlineInspection} initialTemplate={template.current}
+          onPauseOffline={() => window.history.back()} />
+      ) });
+    } else {
+      router.push(path);
+    }
     onClose();
   }
 
@@ -114,14 +144,16 @@ export function StartInspectionModal({
     setSubmitting(true);
     setErrorMessage(null);
 
+    const inspectionId = newInspectionId();
     if (!isOnline) {
-      startOffline(validation.serial);
+      startOffline(validation.serial, inspectionId);
       setSubmitting(false);
       return;
     }
 
     try {
       const res = await claimUnitApi({
+        inspectionId,
         planId: workOrder.planId,
         workOrderId: workOrder.id,
         role: workOrder.role ?? "QC",
@@ -137,15 +169,15 @@ export function StartInspectionModal({
         onClose();
       } else if (res.inspectorName) {
         setErrorMessage(`เครื่องนี้กำลังถูกตรวจโดย ${res.inspectorName} — กรุณาเลือกเครื่องอื่น`);
-      } else if (res.message?.includes("ฐานข้อมูลขัดข้อง")) {
+      } else if (res.httpStatus === 503) {
         // Fallback to offline queue if database is temporarily unreachable
-        startOffline(validation.serial);
+        startOffline(validation.serial, inspectionId);
       } else {
         setErrorMessage(res.message || "ไม่สามารถจองเครื่องนี้ได้");
       }
     } catch {
       // Network drop during claim -> queue offline and continue seamlessly
-      startOffline(validation.serial);
+      startOffline(validation.serial, inspectionId);
     } finally {
       setSubmitting(false);
     }

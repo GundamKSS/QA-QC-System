@@ -79,7 +79,7 @@ export type SubmitInspectionOutcome =
   | { kind: "not_in_progress"; message: string };
 
 export interface InspectionStore {
-  getTemplate(planId: number, role: InspectionRole): Promise<InspectionTemplateData | null>;
+  getTemplate(planId: number, role: InspectionRole, versionId?: number): Promise<InspectionTemplateData | null>;
   getActiveClaims(workOrderId: string): Promise<ActiveClaim[]>;
   getQuota(workOrderId: string): Promise<InspectionQuota | null>;
   findInspection(id: string): Promise<StoredInspection | null>;
@@ -277,7 +277,36 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
   const inspections = new Map<string, StoredInspection>();
   // Work order status: id -> { qtyNeed, qtyDone }
   const workOrders = new Map<string, { qtyNeed: number; qtyDone: number }>();
+  const versions = new Map<string, InspectionTemplateData>();
   const customTemplates = new Map<string, InspectionTemplateData>();
+
+  function activeClaimsFor(workOrderId: string) {
+    const active: ActiveClaim[] = [];
+    for (const item of inspections.values()) {
+      if (item.workOrderId === workOrderId && item.status === "IN_PROGRESS") {
+        active.push({
+          inspectionId: item.id,
+          serialPump: item.serialPump,
+          inspectorId: item.inspectorId,
+          inspectorName: item.inspectorName ?? item.inspectorId,
+          startedAt: item.startedAt,
+        });
+      }
+    }
+    return active;
+  }
+  function quotaFor(workOrderId: string) {
+    const wo = workOrders.get(workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
+    const activeClaims = activeClaimsFor(workOrderId);
+    const remaining = Math.max(0, wo.qtyNeed - wo.qtyDone - activeClaims.length);
+    return {
+      qtyNeed: wo.qtyNeed,
+      qtyDone: wo.qtyDone,
+      inProgress: activeClaims.length,
+      remaining,
+      activeClaims,
+    };
+  }
 
   // Initialize demo work order
   workOrders.set("wo-demo-1", { qtyNeed: 10, qtyDone: 0 });
@@ -309,6 +338,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
         pressureStopBar: !Array.isArray(data) && data.pressureStopBar !== undefined ? data.pressureStopBar : 10.0,
         isPressureConcession: !Array.isArray(data) && data.isPressureConcession !== undefined ? Boolean(data.isPressureConcession) : false,
       };
+      versions.set(`${planId}:${role}:${tplData.template.versionId}`, tplData);
       customTemplates.set(`${planId}:${role}`, tplData);
     },
 
@@ -322,7 +352,11 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       workOrders.set(wo.id, { qtyNeed: wo.qtyNeed, qtyDone: wo.qtyDone ?? 0 });
     },
 
-    async getTemplate(planId: number, role: InspectionRole): Promise<InspectionTemplateData | null> {
+    async getTemplate(planId: number, role: InspectionRole, versionId?: number): Promise<InspectionTemplateData | null> {
+      if (versionId != null) {
+        const pinned = versions.get(`${planId}:${role}:${versionId}`);
+        if (pinned) return pinned;
+      }
       const custom = customTemplates.get(`${planId}:${role}`);
       if (custom) return custom;
 
@@ -348,41 +382,15 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       };
     },
 
-    async getActiveClaims(workOrderId: string): Promise<ActiveClaim[]> {
-      const active: ActiveClaim[] = [];
-      for (const item of inspections.values()) {
-        if (item.workOrderId === workOrderId && item.status === "IN_PROGRESS") {
-          active.push({
-            inspectionId: item.id,
-            serialPump: item.serialPump,
-            inspectorId: item.inspectorId,
-            inspectorName: item.inspectorName ?? item.inspectorId,
-            startedAt: item.startedAt,
-          });
-        }
-      }
-      return active;
-    },
-
-    async getQuota(workOrderId: string): Promise<InspectionQuota | null> {
-      const wo = workOrders.get(workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
-      const activeClaims = await this.getActiveClaims(workOrderId);
-      const remaining = Math.max(0, wo.qtyNeed - wo.qtyDone - activeClaims.length);
-      return {
-        qtyNeed: wo.qtyNeed,
-        qtyDone: wo.qtyDone,
-        inProgress: activeClaims.length,
-        remaining,
-        activeClaims,
-      };
-    },
+    async getActiveClaims(workOrderId) { return activeClaimsFor(workOrderId); },
+    async getQuota(workOrderId) { return quotaFor(workOrderId); },
 
     async findInspection(id: string): Promise<StoredInspection | null> {
       return inspections.get(id) ?? null;
     },
 
     async claimUnit(input: NewClaimInput): Promise<ClaimOutcome> {
-      const quota = await this.getQuota(input.workOrderId);
+      const quota = quotaFor(input.workOrderId);
       if (!quota) return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
 
       // 1. Check if serial is already completed in this plan for this role
@@ -420,7 +428,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       }
 
       // 3. Check quota availability (QC only)
-      if (input.role === "QC" && quota.remaining <= 0) {
+      if (quota.remaining <= 0) {
         return {
           kind: "quota_full",
           message: `ยอดตรวจครบจำนวนแล้ว (ต้องตรวจ ${quota.qtyNeed} · เสร็จแล้ว ${quota.qtyDone} · กำลังตรวจ ${quota.inProgress})`,
@@ -431,6 +439,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       // 4. Create new in-progress claim
       const id = input.id ?? `insp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const stored: StoredInspection = {
+        templateVersionId: customTemplates.get(`${input.planId}:${input.role}`)?.template.versionId ?? 1,
         id,
         planId: input.planId,
         workOrderId: input.workOrderId,
@@ -475,7 +484,10 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
 
     async submitResult(input: CompletedInspectionInput): Promise<SubmitInspectionOutcome> {
       const item = inspections.get(input.inspectionId);
-      if (!item) return { kind: "not_found", message: "ไม่พบข้อมูลการตรวจนี้" };
+      if (!item || item.inspectorId !== input.inspectorId || item.workOrderId !== input.workOrderId ||
+          item.planId !== input.planId || item.role !== input.role) {
+        return { kind: "not_found", message: "ไม่พบรายการตรวจที่ตรงกับผู้จองและใบงานนี้" };
+      }
       if (item.status !== "IN_PROGRESS") {
         return { kind: "not_in_progress", message: "รายการตรวจนี้ไม่ได้อยู่ในสถานะกำลังตรวจ" };
       }

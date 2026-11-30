@@ -158,11 +158,19 @@ export async function submitUnitInspection(
   input: SubmitInspectionInput,
   context: InspectionContext,
 ): Promise<SubmitInspectionResult> {
-  const role = input.role ?? "QC";
-
-  // 1. Load template to evaluate required items and rules
-  const templateData = await store.getTemplate(input.planId, role);
-  const items = templateData?.items ?? [];
+  const claim = await store.findInspection(input.inspectionId);
+  if (!claim?.workOrderId || claim.inspectorId !== context.actorId ||
+      claim.workOrderId.toLowerCase() !== input.workOrderId.toLowerCase() ||
+      claim.planId !== input.planId || claim.role !== (input.role ?? "QC")) {
+    return { kind: "not_found", message: "ไม่พบรายการตรวจที่ตรงกับผู้จองและใบงานนี้" };
+  }
+  if (claim.status !== "IN_PROGRESS") {
+    return { kind: "not_in_progress", message: "รายการตรวจนี้ไม่ได้อยู่ในสถานะกำลังตรวจ" };
+  }
+  const role = claim.role;
+  const templateData = await store.getTemplate(claim.planId, role, claim.templateVersionId);
+  if (!templateData?.items.length) return { kind: "not_found", message: "ไม่พบแบบตรวจที่ใช้จองเครื่องนี้" };
+  const items = templateData.items;
 
   // 1.5 Validate answer statuses before touching DB (avoids SQL CHECK constraint 503 on bad input)
   const VALID_ITEM_STATUSES = new Set(["NORMAL", "FAIL", "NA"]);
@@ -179,6 +187,11 @@ export async function submitUnitInspection(
       message: "สถานะผลตรวจไม่ถูกต้อง (ต้องเป็น NORMAL, FAIL หรือ NA)",
       missingItemIds: invalidStatusIds,
     };
+  }
+
+  const templateIds = new Set(items.map((item) => item.id));
+  if (Object.keys(input.answers).some((id) => !templateIds.has(Number(id)))) {
+    return { kind: "incomplete", message: "หัวข้อในร่างไม่ตรงกับแบบตรวจของรายการนี้ กรุณาตรวจสอบก่อนส่ง", missingItemIds: [] };
   }
 
   // 2. Validate all required items are answered with adequate evidence
@@ -220,8 +233,8 @@ export async function submitUnitInspection(
   // 5. Save to database/store
   const completedInput: CompletedInspectionInput = {
     inspectionId: input.inspectionId,
-    workOrderId: input.workOrderId,
-    planId: input.planId,
+    workOrderId: claim.workOrderId,
+    planId: claim.planId,
     role,
     answers: input.answers,
     result: evaluation.result,

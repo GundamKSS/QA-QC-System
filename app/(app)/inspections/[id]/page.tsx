@@ -38,15 +38,15 @@ async function InspectionRunnerContent({
     const store = getInspectionStore();
     inspection = await store.findInspection(id);
     if (inspection) {
-      template = await store.getTemplate(inspection.planId, inspection.role);
+      template = await store.getTemplate(inspection.planId, inspection.role, inspection.templateVersionId);
     }
   } catch {
-    inspection = null;
-    template = null;
+    // Keep an existing claim so the runner can retry loading its checklist.
   }
 
   return (
     <InspectionRunnerView
+      key={id}
       id={id}
       initialInspection={inspection}
       initialTemplate={template}

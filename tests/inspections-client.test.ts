@@ -100,6 +100,16 @@ describe("inspections client SDK", () => {
     );
   });
 
+  it.each([403, 404, 503])("does not confirm cancellation on HTTP %i even with a success-shaped body", async (status) => {
+    vi.mocked(fetch).mockResolvedValue(Response.json({ status: "cancelled", message: "รอคืนเครื่อง" }, { status }));
+    expect(await cancelClaimApi("insp-123")).toEqual({ status: "error", message: "รอคืนเครื่อง" });
+  });
+
+  it("treats an unreadable cancel response as unconfirmed", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response("unavailable"));
+    expect((await cancelClaimApi("insp-123")).status).toBe("error");
+  });
+
   it("submitInspectionApi posts completed inspection", async () => {
     const submitRes = {
       status: "done",

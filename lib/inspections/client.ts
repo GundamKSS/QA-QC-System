@@ -19,7 +19,7 @@ export type ClaimResponse =
       quota: InspectionQuota;
       resumed?: boolean;
     }
-  | { status: "error"; message: string; inspectorName?: string; quota?: InspectionQuota };
+  | { status: "error"; message: string; httpStatus?: number; inspectorName?: string; quota?: InspectionQuota };
 
 export type SubmitResponse =
   | {
@@ -42,8 +42,11 @@ export type SubmitResponse =
 export async function fetchInspectionTemplate(
   planId: number,
   role: InspectionRole = "QC",
+  inspectionId?: string,
 ): Promise<InspectionTemplateData> {
-  const res = await fetch(`/api/inspections/template?planId=${planId}&role=${role}`, {
+  const query = new URLSearchParams({ planId: String(planId), role });
+  if (inspectionId) query.set("inspectionId", inspectionId);
+  const res = await fetch(`/api/inspections/template?${query}`, {
     credentials: "same-origin",
   });
   if (!res.ok) {
@@ -79,6 +82,7 @@ export async function claimUnitApi(input: {
   serialEntryMode?: SerialEntryMode;
   entryMode?: EntryMode;
   inspectionId?: string;
+  employeeCode?: string;
   role?: InspectionRole;
 }): Promise<ClaimResponse> {
   const res = await fetch("/api/inspections/claim", {
@@ -87,7 +91,11 @@ export async function claimUnitApi(input: {
     credentials: "same-origin",
     body: JSON.stringify(input),
   });
-  return res.json();
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data?.status !== "claimed" || !data.inspection?.id) {
+    return { ...data, status: "error", httpStatus: res.status, message: data?.message || "เซิร์ฟเวอร์ยังไม่ยืนยันการจอง" };
+  }
+  return data;
 }
 
 /**
@@ -101,7 +109,10 @@ export async function cancelClaimApi(
     headers: { "content-type": "application/json" },
     credentials: "same-origin",
   });
-  return res.json();
+  const data = await res.json().catch(() => null);
+  return res.ok && data?.status === "cancelled"
+    ? { status: "cancelled" }
+    : { status: "error", message: data?.message || "ยังยืนยันการคืนเครื่องไม่ได้ กรุณาลองอีกครั้ง" };
 }
 
 /**

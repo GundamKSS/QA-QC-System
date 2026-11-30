@@ -38,6 +38,10 @@ export async function POST(
     );
 
     if (!success) {
+      const existing = await store.findInspection(inspectionId);
+      if (existing?.status === "CANCELLED" && existing.inspectorId === actorId) {
+        return apiJson({ status: "cancelled", message: "คืนเครื่องแล้ว" });
+      }
       return apiError(404, "ไม่พบรายการตรวจที่จองไว้ หรือไม่มีสิทธิ์ยกเลิก (ไม่ใช่ผู้จอง)");
     }
 

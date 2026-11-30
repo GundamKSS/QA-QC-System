@@ -26,6 +26,7 @@ const ONLINE_CHECK_INTERVAL_MS = 12000;
 const GRADUAL_UPLOAD_STEP_MS = 650;
 
 const OUTBOX_STORAGE_KEY = "qcheck.offlineOutbox.v1";
+const CLAIM_PREFIX = "qcheck.offlineClaim.v2.";
 const INSPECTIONS_STORAGE_KEY = "qcheck.offlineInspections.v1";
 
 export type OfflineClaimQueueItem = {
@@ -39,6 +40,7 @@ export type OfflineClaimQueueItem = {
   serialMotor: string | null;
   serialEntryMode: SerialEntryMode;
   createdAt: string;
+  employeeCode?: string;
 };
 
 export type NetworkSyncStatus = "online" | "offline" | "syncing" | "synced";
@@ -51,6 +53,7 @@ export type NetworkSyncSnapshot = {
   pendingCount: number;
   syncingProgress: { done: number; total: number } | null;
   lastSyncedAt: number | null;
+  syncError: string | null;
 };
 
 type Listener = (snapshot: NetworkSyncSnapshot) => void;
@@ -65,9 +68,11 @@ let currentSnapshot: NetworkSyncSnapshot = {
   pendingCount: 0,
   syncingProgress: null,
   lastSyncedAt: null,
+  syncError: null,
 };
 
 let isSyncing = false;
+const needsReview = new Map<string, string>();
 let monitorStarted = false;
 let checkTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -82,53 +87,61 @@ function updateSnapshot(patch: Partial<NetworkSyncSnapshot>) {
   notify();
 }
 
-export function readOfflineOutbox(): OfflineClaimQueueItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(OUTBOX_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+type LocalClaim = { inspection: StoredInspection; pending: OfflineClaimQueueItem | null; employeeCode?: string };
+
+function employeeCode() {
+  return typeof document === "undefined" ? undefined :
+    document.querySelector<HTMLElement>("[data-qcheck-employee]")?.dataset.qcheckEmployee;
 }
 
-function writeOfflineOutbox(items: OfflineClaimQueueItem[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    // Ignore storage quota errors
+function localClaims(): LocalClaim[] {
+  const storage = window.localStorage;
+  const result: LocalClaim[] = [];
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (key?.startsWith(CLAIM_PREFIX)) {
+      const value = storage.getItem(key);
+      if (value) result.push(JSON.parse(value) as LocalClaim);
+    }
   }
+  return result;
+}
+
+// A single setItem commits the claim and its queue state together. Separate keys
+// keep concurrent tabs writing different inspections from replacing one another.
+function persistClaim(record: LocalClaim) {
+  window.localStorage.setItem(CLAIM_PREFIX + record.inspection.id.toLowerCase(), JSON.stringify(record));
+}
+
+export function readOfflineOutbox(): OfflineClaimQueueItem[] {
+  if (typeof window === "undefined") return [];
+  const records = localClaims();
+  const ids = new Set(records.map((record) => record.inspection.id.toLowerCase()));
+  const legacy: OfflineClaimQueueItem[] = JSON.parse(window.localStorage.getItem(OUTBOX_STORAGE_KEY) || "[]");
+  return [...legacy.filter((item) => !ids.has(item.id.toLowerCase())),
+    ...records.flatMap((record) => record.pending ? [record.pending] : [])];
 }
 
 export function readOfflineInspections(): Record<string, StoredInspection> {
   if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(INSPECTIONS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
+  const all: Record<string, StoredInspection> = JSON.parse(window.localStorage.getItem(INSPECTIONS_STORAGE_KEY) || "{}");
+  for (const record of localClaims()) {
+    const id = record.inspection.id.toLowerCase();
+    if (record.employeeCode && record.employeeCode !== employeeCode()) delete all[id];
+    else all[id] = record.inspection;
   }
+  return all;
 }
 
-function writeOfflineInspection(inspection: StoredInspection) {
-  if (typeof window === "undefined") return;
-  try {
-    const all = readOfflineInspections();
-    all[inspection.id] = inspection;
-    window.localStorage.setItem(INSPECTIONS_STORAGE_KEY, JSON.stringify(all));
-  } catch {
-    // Ignore storage quota errors
-  }
+export function finishOfflineInspection(id: string, status: "CANCELLED" | "COMPLETED") {
+  const inspection = getOfflineInspection(id);
+  if (inspection) persistClaim({ inspection: { ...inspection, status }, pending: null, employeeCode: employeeCode() });
 }
 
 export function getOfflineInspection(id: string): StoredInspection | null {
-  const all = readOfflineInspections();
-  const found = all[id];
+  let all: Record<string, StoredInspection>;
+  try { all = readOfflineInspections(); } catch { return null; }
+  const found = all[id.toLowerCase()] ?? all[id];
   if (!found) return null;
   return {
     ...found,
@@ -138,7 +151,8 @@ export function getOfflineInspection(id: string): StoredInspection | null {
 }
 
 export function getOfflineActiveClaims(workOrderId: string): ActiveClaim[] {
-  const outbox = readOfflineOutbox();
+  let outbox: OfflineClaimQueueItem[];
+  try { outbox = readOfflineOutbox(); } catch { return []; }
   return outbox
     .filter((item) => item.workOrderId === workOrderId)
     .map((item) => ({
@@ -150,7 +164,7 @@ export function getOfflineActiveClaims(workOrderId: string): ActiveClaim[] {
     }));
 }
 
-function generateGuid(): string {
+export function newInspectionId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
@@ -170,15 +184,16 @@ export function enqueueOfflineClaim(input: {
   workOrderId: string;
   woNo?: string;
   modelCode?: string;
-  role?: InspectionRole;
+  role: InspectionRole;
+  inspectionId?: string;
   serialPump: string;
   serialMotor?: string | null;
   serialEntryMode: SerialEntryMode;
   inspectionNo?: number;
 }): StoredInspection {
-  const id = generateGuid();
+  const id = input.inspectionId ?? newInspectionId();
   const nowIso = new Date().toISOString();
-  const role: InspectionRole = input.role ?? "QC";
+  const role = input.role;
 
   const queueItem: OfflineClaimQueueItem = {
     id,
@@ -191,15 +206,17 @@ export function enqueueOfflineClaim(input: {
     serialMotor: input.serialMotor ?? null,
     serialEntryMode: input.serialEntryMode,
     createdAt: nowIso,
+    employeeCode: employeeCode(),
   };
 
   const outbox = readOfflineOutbox();
-  // Avoid duplicate serial in outbox for the same plan
-  const filtered = outbox.filter(
-    (item) => !(item.planId === input.planId && item.serialPump === input.serialPump),
-  );
-  filtered.push(queueItem);
-  writeOfflineOutbox(filtered);
+  const previous = outbox.find((item) => item.planId === input.planId && item.role === role &&
+    item.workOrderId === input.workOrderId && item.serialPump === input.serialPump &&
+    item.employeeCode === queueItem.employeeCode);
+  if (previous) {
+    const existing = getOfflineInspection(previous.id);
+    if (existing) return existing;
+  }
 
   const inspection: StoredInspection = {
     id,
@@ -208,7 +225,7 @@ export function enqueueOfflineClaim(input: {
     role,
     cycleNo: 1,
     roundNo: 1,
-    inspectionNo: input.inspectionNo ?? filtered.length,
+    inspectionNo: input.inspectionNo ?? outbox.length + 1,
     serialPump: input.serialPump,
     serialMotor: input.serialMotor ?? null,
     serialSupplier: null,
@@ -224,10 +241,10 @@ export function enqueueOfflineClaim(input: {
     answers: {},
   };
 
-  writeOfflineInspection(inspection);
+  persistClaim({ inspection, pending: queueItem, employeeCode: queueItem.employeeCode });
 
   updateSnapshot({
-    pendingCount: filtered.length,
+    pendingCount: outbox.length + 1,
     status: currentSnapshot.isOnline ? "syncing" : "offline",
   });
 
@@ -298,17 +315,24 @@ export async function processOutboxGradually(): Promise<void> {
   });
 
   try {
-    while (true) {
-      const currentOutbox = readOfflineOutbox();
-      if (currentOutbox.length === 0) break;
-
-      const item = currentOutbox[0];
+    let failure: string | null = null;
+    for (const item of initialOutbox) {
+      if (item.employeeCode && item.employeeCode !== employeeCode()) {
+        failure = "มีรายการรอส่งของผู้ตรวจอีกบัญชี กรุณาเข้าสู่ระบบด้วยบัญชีเดิม";
+        continue;
+      }
+      const blocked = needsReview.get(item.id);
+      if (blocked) {
+        failure = blocked;
+        continue;
+      }
       // Small delay so the user sees the gradual background progress and connection isn't spiked
       await delay(GRADUAL_UPLOAD_STEP_MS);
 
       try {
         const res = await claimUnitApi({
           inspectionId: item.id,
+          employeeCode: item.employeeCode,
           planId: item.planId,
           workOrderId: item.workOrderId,
           role: item.role,
@@ -318,23 +342,28 @@ export async function processOutboxGradually(): Promise<void> {
           entryMode: "PAPER_BACKFILL",
         });
 
-        // Remove from queue if claimed, resumed, or already processed on server
-        if (res.status === "claimed" || res.message) {
-          if (res.status === "claimed" && res.inspection) {
-            writeOfflineInspection(res.inspection);
+        if (res.status === "error") {
+          failure = item.serialPump + " · " + res.message;
+          if (res.httpStatus && res.httpStatus >= 400 && res.httpStatus < 500 && res.httpStatus !== 429) {
+            needsReview.set(item.id, failure);
           }
-          const remaining = readOfflineOutbox().filter((q) => q.id !== item.id);
-          writeOfflineOutbox(remaining);
-          done += 1;
-          updateSnapshot({
-            status: "syncing",
-            pendingCount: remaining.length,
-            syncingProgress: { done, total },
-          });
-        } else {
-          // Unexpected response; stop and retry on next check cycle
-          break;
+          if (res.httpStatus === 401) break;
+          continue;
         }
+        const claimed = res.inspection;
+        if (claimed.id.toLowerCase() !== item.id.toLowerCase() || claimed.planId !== item.planId ||
+            claimed.workOrderId?.toLowerCase() !== item.workOrderId.toLowerCase() ||
+            claimed.role !== item.role || claimed.serialPump !== item.serialPump || claimed.status !== "IN_PROGRESS") {
+          failure = item.serialPump + " · รายการที่ยืนยันไม่ตรงกับร่าง กรุณาตรวจสอบใบงาน";
+          needsReview.set(item.id, failure);
+          continue;
+        }
+        // Another tab may have finished this inspection while the request was in flight.
+        if (readOfflineOutbox().some((pending) => pending.id === item.id)) {
+          persistClaim({ inspection: { ...res.inspection, id: item.id }, pending: null, employeeCode: item.employeeCode });
+        }
+        done += 1;
+        updateSnapshot({ pendingCount: readOfflineOutbox().length, syncingProgress: { done, total } });
       } catch {
         // Network dropped during upload; switch back to offline and retry on next cycle
         updateSnapshot({
@@ -343,14 +372,16 @@ export async function processOutboxGradually(): Promise<void> {
           entryMode: "PAPER_BACKFILL",
           syncingProgress: null,
         });
-        isSyncing = false;
         return;
       }
     }
 
     const left = readOfflineOutbox().length;
+    if (done > 0) invalidateApiReads();
+    if (left > 0) {
+      updateSnapshot({ status: "online", pendingCount: left, syncingProgress: null, syncError: failure });
+    }
     if (left === 0 && done > 0) {
-      invalidateApiReads();
       updateSnapshot({
         status: "synced",
         isOnline: true,
@@ -358,6 +389,7 @@ export async function processOutboxGradually(): Promise<void> {
         pendingCount: 0,
         syncingProgress: null,
         lastSyncedAt: Date.now(),
+        syncError: null,
       });
     }
   } finally {
@@ -370,8 +402,14 @@ export async function processOutboxGradually(): Promise<void> {
  * background upload if connection returned to online.
  */
 export async function checkNetworkAndSync(): Promise<NetworkSyncSnapshot> {
-  const outbox = readOfflineOutbox();
   const { online, pingMs } = await measureNetworkPing();
+  let outbox: OfflineClaimQueueItem[];
+  try {
+    outbox = readOfflineOutbox();
+  } catch {
+    updateSnapshot({ status: "offline", isOnline: false, syncingProgress: null, syncError: "อ่านคิวในเครื่องไม่ได้ กรุณาตรวจสอบพื้นที่จัดเก็บ" });
+    return currentSnapshot;
+  }
 
   if (!online) {
     updateSnapshot({
@@ -393,7 +431,7 @@ export async function checkNetworkAndSync(): Promise<NetworkSyncSnapshot> {
       entryMode: "LIVE",
       pendingCount: outbox.length,
     });
-    void processOutboxGradually();
+    await processOutboxGradually();
     return currentSnapshot;
   }
 
@@ -404,6 +442,7 @@ export async function checkNetworkAndSync(): Promise<NetworkSyncSnapshot> {
     Date.now() - currentSnapshot.lastSyncedAt < 60_000;
 
   updateSnapshot({
+    syncError: null,
     status: keepSyncedBadge ? "synced" : "online",
     isOnline: true,
     pingMs,
@@ -434,12 +473,6 @@ function startMonitorIfNeeded() {
   if (monitorStarted || typeof window === "undefined") return;
   monitorStarted = true;
 
-  const initialOutbox = readOfflineOutbox();
-  currentSnapshot = {
-    ...currentSnapshot,
-    pendingCount: initialOutbox.length,
-  };
-
   const handleOnline = () => {
     void checkNetworkAndSync().then(scheduleNextCheck);
   };
@@ -449,7 +482,6 @@ function startMonitorIfNeeded() {
       isOnline: false,
       pingMs: null,
       entryMode: "PAPER_BACKFILL",
-      pendingCount: readOfflineOutbox().length,
       syncingProgress: null,
     });
     scheduleNextCheck();
@@ -481,6 +513,7 @@ const serverSnapshot: NetworkSyncSnapshot = {
   pendingCount: 0,
   syncingProgress: null,
   lastSyncedAt: null,
+  syncError: null,
 };
 
 function getServerSnapshot(): NetworkSyncSnapshot {
@@ -501,6 +534,7 @@ export function useNetworkSync(): NetworkSyncSnapshot & { recheck: () => Promise
   return {
     ...snapshot,
     recheck: async () => {
+      needsReview.clear();
       await checkNetworkAndSync();
     },
   };

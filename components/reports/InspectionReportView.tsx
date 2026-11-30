@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import Image from "next/image";
 import { AppBack } from "@/components/ui/AppBack";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useApiRead } from "@/lib/api/client";
@@ -420,7 +421,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                                   {firstMedia.kind === "VIDEO" ? (
                                     <span className="font-mono text-[10px] font-bold text-ember-400">▶ VID</span>
                                   ) : (
-                                    <img
+                                    <Image unoptimized fill
                                       src={firstMedia.uri}
                                       alt={item.defectName}
                                       className="h-full w-full object-cover transition-transform group-hover:scale-105"
@@ -595,7 +596,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                             </div>
                           </>
                         ) : (
-                          <img
+                          <Image unoptimized fill
                             src={photo.uri}
                             alt={photo.defectName}
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -745,8 +746,8 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                             className="group overflow-hidden rounded-lg border border-carbon-700 bg-carbon-900 text-left transition-all hover:border-ember-500/70 cursor-pointer"
                           >
                             <div className="relative aspect-[4/3] w-full bg-black overflow-hidden">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
+
+                              <Image unoptimized fill
                                 src={photo.uri}
                                 alt={`${photo.caption} - ${photo.serialPump}`}
                                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -850,7 +851,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                                 {firstUnitMedia.kind === "VIDEO" ? (
                                   <span className="font-mono text-[9px] font-bold text-ember-400">▶ VID</span>
                                 ) : (
-                                  <img
+                                  <Image unoptimized fill
                                     src={firstUnitMedia.uri}
                                     alt={firstUnitMedia.defectName}
                                     className="h-full w-full object-cover transition-transform group-hover:scale-105"
@@ -1285,11 +1286,11 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                             </div>
 
                             {/* Photo Frame */}
-                            <div className="flex h-44 w-full items-center justify-center border-b border-slate-300 bg-slate-50 p-1.5">
-                              <img
+                            <div className="relative flex h-44 w-full items-center justify-center border-b border-slate-300 bg-slate-50 p-1.5">
+                              <Image unoptimized fill
                                 src={photo.uri}
                                 alt={photo.defectName}
-                                className="max-h-full max-w-full object-contain"
+                                className="object-contain p-1.5" loading="eager"
                               />
                             </div>
 
@@ -1419,12 +1420,12 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                               {photo.result}
                             </span>
                           </div>
-                          <div className="flex h-44 w-full items-center justify-center border-b border-slate-300 bg-slate-50 p-1.5">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
+                          <div className="relative flex h-44 w-full items-center justify-center border-b border-slate-300 bg-slate-50 p-1.5">
+
+                            <Image unoptimized fill
                               src={photo.uri}
                               alt={`${photo.caption} - ${photo.serialPump}`}
-                              className="max-h-full max-w-full object-contain"
+                              className="object-contain p-1.5" loading="eager"
                             />
                           </div>
                           <table className="w-full border-collapse text-[10px]">
@@ -1565,10 +1566,10 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                             className="max-h-[48vh] w-full object-contain"
                           />
                         ) : (
-                          <img
+                          <Image unoptimized fill
                             src={activeItem.uri}
                             alt={activeItem.defectName}
-                            className="max-h-[48vh] w-full object-contain"
+                            className="object-contain"
                           />
                         )}
                       </div>
@@ -1625,7 +1626,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                                     ▶ VIDEO
                                   </div>
                                 ) : (
-                                  <img src={thumb.uri} alt={thumb.defectName} className="h-full w-full object-cover" />
+                                  <Image unoptimized fill src={thumb.uri} alt={thumb.defectName} className="h-full w-full object-cover" />
                                 )}
                                 <span className="absolute bottom-0.5 right-0.5 rounded bg-black/80 px-1 font-mono text-[9px] text-ti-200">
                                   #{idx + 1}

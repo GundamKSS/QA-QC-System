@@ -2,7 +2,6 @@ import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
 import { apiData, apiError } from "@/lib/api/response";
 import { getInspectionStore } from "@/lib/inspections/runtime";
-import { loadInspectionTemplate } from "@/lib/inspections/service";
 import type { InspectionRole } from "@/lib/inspections/types";
 
 /**
@@ -27,7 +26,10 @@ export async function GET(request: Request) {
 
   try {
     const store = getInspectionStore();
-    const template = await loadInspectionTemplate(store, planId, role);
+    const inspectionId = url.searchParams.get("inspectionId");
+    const claim = inspectionId ? await store.findInspection(inspectionId) : null;
+    if (claim && (claim.planId !== planId || claim.role !== role)) return apiError(404, "ไม่พบแบบตรวจสำหรับรายการนี้");
+    const template = await store.getTemplate(planId, role, claim?.templateVersionId);
     if (!template) {
       return apiError(404, "ไม่พบแบบตรวจสำหรับแผนนี้");
     }

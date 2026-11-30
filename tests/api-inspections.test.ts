@@ -250,6 +250,10 @@ describe("POST /api/inspections/[id]/cancel", () => {
       expect.anything(),
     );
 
+    const retry = await postCancel(cancelReq, { params: Promise.resolve({ id: inspection.id }) });
+    expect(await retry.json()).toMatchObject({ status: "cancelled" });
+    expect(mocks.audit.mock.calls.filter(([event]) => event.action === "unit_inspection.cancel_claim")).toHaveLength(1);
+
     // 3. Verify quota restored
     const quota = await memStore.getQuota("WO-TEST-1");
     expect(quota?.remaining).toBe(5);

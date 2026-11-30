@@ -46,3 +46,6 @@ next-env.d.ts
 certificates
 # seed data with personal information (names, emails)
 /db/seed/
+
+# local working backups
+/.local-backups/

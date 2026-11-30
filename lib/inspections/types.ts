@@ -202,6 +202,7 @@ export type FailedItemFinding = {
 
 /** Stored machine inspection entity (dbo.unit_inspections). */
 export type StoredInspection = {
+  templateVersionId?: number;
   id: string;
   planId: number;
   workOrderId: string | null;

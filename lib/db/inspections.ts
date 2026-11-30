@@ -1,8 +1,6 @@
 import "server-only";
 import { getPool, sql } from "./pool";
 import {
-  DEMO_DEFECTS_BY_ITEM,
-  DEMO_INSPECTION_ITEMS,
   type ActiveClaim,
   type ClaimOutcome,
   type CompletedInspectionInput,
@@ -84,14 +82,321 @@ async function insertUnitPhotos(
   }
 }
 
+const TEMPLATE_VERSION_SQL = `
+CROSS APPLY (VALUES (COALESCE(@inspectionVersion, CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END))) pinned(version_id)
+OUTER APPLY (
+  SELECT TOP (1)
+         v.id AS version_id, v.version_no, t.id AS template_id, t.code AS template_code, t.name AS template_name
+    FROM dbo.template_versions v
+    JOIN dbo.checklist_templates t ON t.id = v.template_id
+   WHERE v.id = pinned.version_id
+      OR (pinned.version_id IS NULL AND v.status = 'PUBLISHED' AND (
+      t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END)
+      OR (t.role IN (@role, 'BOTH') AND (
+           (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
+           OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
+         ))
+      OR (t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%')))
+   ORDER BY
+     CASE
+       WHEN v.id = pinned.version_id THEN 0
+       WHEN t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END) THEN 1
+       WHEN t.role IN (@role, 'BOTH') AND (
+            (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
+            OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
+       ) THEN 2
+       WHEN t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%' THEN 3
+       ELSE 4
+     END,
+     v.version_no DESC,
+     v.id DESC
+) tv
+`;
+
+type InspectionConnection = sql.ConnectionPool | sql.Transaction;
+
+async function readActiveClaims(pool: InspectionConnection, workOrderId: string): Promise<ActiveClaim[]> {
+  const res = await pool
+    .request()
+    .input("workOrderId", sql.UniqueIdentifier, workOrderId)
+    .query(`
+      SELECT CAST(ui.id AS VARCHAR(36)) AS id, ui.serial_pump,
+             CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
+             COALESCE(u.full_name, u.employee_code) AS inspector_name,
+             ui.started_at
+        FROM dbo.unit_inspections ui
+        JOIN dbo.users u ON u.id = ui.inspector_id
+       WHERE ui.work_order_id = @workOrderId AND ui.status = 'IN_PROGRESS'
+       ORDER BY ui.started_at ASC
+    `);
+
+  return res.recordset.map((r) => ({
+    inspectionId: r.id,
+    serialPump: r.serial_pump,
+    inspectorId: String(r.inspector_id),
+    inspectorName: r.inspector_name,
+    startedAt: r.started_at,
+  }));
+}
+
+async function readQuota(pool: InspectionConnection, workOrderId: string, claim?: NewClaimInput): Promise<InspectionQuota | null> {
+  const woRes = await pool
+    .request()
+    .input("workOrderId", sql.UniqueIdentifier, workOrderId)
+    .query(`
+      SELECT qty_need, qty_done, plan_id, type
+        FROM dbo.work_orders ${claim ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+       WHERE id = @workOrderId
+    `);
+
+  if (woRes.recordset.length === 0) return null;
+  const wo = woRes.recordset[0];
+  if (claim && (Number(wo.plan_id) !== claim.planId || (wo.type === "QA" ? "QA" : "QC") !== claim.role)) return null;
+  const activeClaims = await readActiveClaims(pool, workOrderId);
+  const remaining = Math.max(0, wo.qty_need - wo.qty_done - activeClaims.length);
+
+  return {
+    qtyNeed: wo.qty_need,
+    qtyDone: wo.qty_done,
+    inProgress: activeClaims.length,
+    remaining,
+    activeClaims,
+  };
+}
+
+async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Promise<ClaimOutcome> {
+  const quota = await readQuota(tx, input.workOrderId, input);
+  if (!quota) return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
+
+  // Check serial uniqueness and existing active claims for this role
+  const existing = await tx
+    .request()
+    .input("planId", sql.BigInt, input.planId)
+    .input("serialPump", sql.NVarChar(64), input.serialPump)
+    .input("role", sql.VarChar(8), input.role)
+    .query(`
+      SELECT CAST(ui.id AS VARCHAR(36)) AS id, ui.status,
+             CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
+             COALESCE(u.full_name, u.employee_code) AS inspector_name,
+             CAST(ui.work_order_id AS VARCHAR(36)) AS work_order_id,
+             ui.cycle_no, ui.round_no, ui.inspection_no, ui.serial_motor, ui.serial_supplier,
+             ui.serial_entry_mode, ui.entry_mode, ui.started_at, ui.submitted_at, ui.result, ui.action, ui.suggested_action
+        FROM dbo.unit_inspections ui
+        JOIN dbo.users u ON u.id = ui.inspector_id
+       WHERE ui.plan_id = @planId AND ui.serial_pump = @serialPump AND ui.role = @role AND ui.status <> 'CANCELLED'
+    `);
+
+  if (existing.recordset.length > 0) {
+    const row = existing.recordset[0];
+    if (row.status === "COMPLETED") {
+      return {
+        kind: "already_completed",
+        message: `Serial ${input.serialPump} ได้รับการตรวจ (${input.role}) แล้วในแผนนี้ — บันทึกซ้ำไม่ได้`,
+      };
+    }
+    if (row.status === "IN_PROGRESS") {
+      if (String(row.inspector_id) === String(input.inspectorId)) {
+        return {
+          kind: "resumed",
+          inspection: {
+            id: row.id,
+            planId: input.planId,
+            workOrderId: row.work_order_id,
+            role: input.role,
+            cycleNo: row.cycle_no,
+            roundNo: row.round_no,
+            inspectionNo: row.inspection_no,
+            serialPump: input.serialPump,
+            serialMotor: row.serial_motor,
+            serialSupplier: row.serial_supplier,
+            serialEntryMode: row.serial_entry_mode,
+            entryMode: row.entry_mode,
+            inspectorId: String(row.inspector_id),
+            inspectorName: row.inspector_name,
+            startedAt: row.started_at,
+            submittedAt: row.submitted_at,
+            result: row.result,
+            action: row.action,
+            suggestedAction: row.suggested_action,
+            status: "IN_PROGRESS",
+          },
+          quota,
+        };
+      }
+      return {
+        kind: "claimed_by_other",
+        message: `เครื่องนี้กำลังตรวจโดย ${row.inspector_name} — ไม่สามารถตรวจซ้ำได้`,
+        inspectorName: row.inspector_name,
+      };
+    }
+  }
+
+  // Quota and assignee assignment check: applies to both QC and QA work orders
+  if (input.role === "QC" || input.role === "QA") {
+    if (quota.remaining <= 0) {
+      return {
+        kind: "quota_full",
+        message: `ยอดตรวจครบจำนวนแล้ว (ต้องตรวจ ${quota.qtyNeed} · เสร็จแล้ว ${quota.qtyDone} · กำลังตรวจ ${quota.inProgress})`,
+        quota,
+      };
+    }
+
+    // Check if work order has assignees defined; if so, only assigned inspectors may claim
+    const allAssigneesRes = await tx
+      .request()
+      .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+      .query<{ user_id: number; full_name: string }>(`
+        SELECT a.user_id, u.full_name
+          FROM dbo.work_order_assignees a
+          LEFT JOIN dbo.users u ON u.id = a.user_id
+         WHERE a.work_order_id = @workOrderId
+      `);
+
+    if (input.role === "QA" && allAssigneesRes.recordset.length === 0) {
+      return {
+        kind: "not_found",
+        message: "ใบงานสุ่มตรวจ QA นี้ยังไม่ได้จ่ายงานให้ผู้ตรวจ QA — กรุณาให้หัวหน้า QA จ่ายงานก่อนเริ่มตรวจ",
+      };
+    }
+
+    if (allAssigneesRes.recordset.length > 0) {
+      const isAssigned = allAssigneesRes.recordset.some(
+        (a) => Number(a.user_id) === Number(input.inspectorId),
+      );
+      if (!isAssigned) {
+        const names = allAssigneesRes.recordset
+          .map((a) => a.full_name)
+          .filter(Boolean)
+          .join(", ");
+        return {
+          kind: "not_found",
+          message: `คุณไม่ได้เป็นผู้รับผิดชอบที่ได้รับมอบหมายในใบงานนี้ — เฉพาะผู้รับผิดชอบที่ได้รับมอบหมายเท่านั้นที่ตรวจได้ (${names})`,
+        };
+      }
+    }
+
+    // Check inspector's assigned target_qty
+    const assigneeRes = await tx
+      .request()
+      .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+      .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+      .query<{ target_qty: number | null }>(`
+        SELECT target_qty
+          FROM dbo.work_order_assignees
+         WHERE work_order_id = @workOrderId AND user_id = @inspectorId
+      `);
+    if (assigneeRes.recordset.length > 0 && assigneeRes.recordset[0].target_qty != null) {
+      const targetQty = Number(assigneeRes.recordset[0].target_qty);
+      const doneRes = await tx
+        .request()
+        .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+        .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+        .query<{ done_cnt: number }>(`
+          SELECT COUNT(*) AS done_cnt
+            FROM dbo.unit_inspections
+           WHERE work_order_id = @workOrderId
+             AND inspector_id = @inspectorId
+             AND parent_inspection_id IS NULL
+             AND status IN ('COMPLETED', 'IN_PROGRESS')
+        `);
+      // นับเครื่องที่ "จองไว้" ด้วย (ตรวจเสร็จ + ค้างตรวจอยู่) แต่ไม่นับรอบแก้ไข Rework (มี parent) —
+      // กันไม่ให้เปิดเครื่องใหม่เกินยอดที่ได้รับมอบหมายขณะที่ยังมีเครื่องค้างตรวจอยู่
+      const doneCount = Number(doneRes.recordset[0]?.done_cnt ?? 0);
+      if (doneCount >= targetQty) {
+        return {
+          kind: "quota_full",
+          message: `คุณตรวจ/เปิดตรวจครบตามยอดที่ได้รับมอบหมายแล้ว (${targetQty} เครื่อง) — ถ้ามีเครื่องค้างตรวจ ให้กดตรวจต่อจากหน้างานของฉัน`,
+          quota,
+        };
+      }
+    }
+  }
+
+  const version = await tx.request()
+    .input("planId", sql.BigInt, input.planId)
+    .input("role", sql.VarChar(8), input.role)
+    .input("inspectionVersion", sql.Int, null)
+    .query(`
+      SELECT tv.version_id
+        FROM dbo.plans p
+        JOIN dbo.models m ON m.id = p.model_id
+        LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
+        ${TEMPLATE_VERSION_SQL}
+       WHERE p.id = @planId
+    `);
+  const versionId = version.recordset[0]?.version_id;
+  if (!versionId) return { kind: "not_found", message: "ไม่พบแบบตรวจที่เผยแพร่สำหรับใบงานนี้" };
+  const customId = input.id && GUID.test(input.id) ? input.id : null;
+
+  // Insert new claim (use NEWID() when @id is null because NEWSEQUENTIALID() is only valid in DEFAULT constraints)
+  const insertRes = await tx
+    .request()
+    .input("id", sql.UniqueIdentifier, customId)
+    .input("planId", sql.BigInt, input.planId)
+    .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+    .input("role", sql.VarChar(8), input.role)
+    .input("serialPump", sql.NVarChar(64), input.serialPump)
+    .input("serialMotor", sql.NVarChar(64), input.serialMotor ?? null)
+    .input("serialSupplier", sql.NVarChar(64), input.serialSupplier ?? null)
+    .input("serialEntryMode", sql.VarChar(16), input.serialEntryMode)
+    .input("entryMode", sql.VarChar(16), input.entryMode)
+    .input("templateVersionId", sql.Int, versionId)
+    .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+    .input("inspectionNo", sql.Int, quota.qtyDone + quota.inProgress + 1)
+    .query(`
+      INSERT INTO dbo.unit_inspections (
+        id, plan_id, work_order_id, role, serial_pump, serial_motor, serial_supplier,
+        serial_entry_mode, entry_mode, template_version_id, inspector_id, inspection_no,
+        result, status, created_by, updated_by
+      )
+      OUTPUT CAST(INSERTED.id AS VARCHAR(36)) AS id, INSERTED.started_at
+      VALUES (
+        ISNULL(@id, NEWID()), @planId, @workOrderId, @role, @serialPump, @serialMotor, @serialSupplier,
+        @serialEntryMode, @entryMode, @templateVersionId, @inspectorId, @inspectionNo,
+        'NOT_PASSED', 'IN_PROGRESS', @inspectorId, @inspectorId
+      )
+    `);
+
+  const inserted = insertRes.recordset[0];
+  const updatedQuota = await readQuota(tx, input.workOrderId);
+
+  return {
+    kind: "claimed",
+    inspection: {
+      id: inserted.id,
+      planId: input.planId,
+      workOrderId: input.workOrderId,
+      role: input.role,
+      cycleNo: 1,
+      roundNo: 1,
+      inspectionNo: quota.qtyDone + quota.inProgress + 1,
+      serialPump: input.serialPump,
+      serialMotor: input.serialMotor ?? null,
+      serialSupplier: input.serialSupplier ?? null,
+      serialEntryMode: input.serialEntryMode,
+      entryMode: input.entryMode,
+      inspectorId: input.inspectorId,
+      inspectorName: input.inspectorName,
+      startedAt: inserted.started_at,
+      submittedAt: null,
+      result: null,
+      action: null,
+      suggestedAction: null,
+      status: "IN_PROGRESS",
+    },
+    quota: updatedQuota!,
+  };
+}
+
 export function createSqlInspectionStore(): InspectionStore {
   return {
-    async getTemplate(planId: number, role: InspectionRole): Promise<InspectionTemplateData | null> {
+    async getTemplate(planId: number, role: InspectionRole, inspectionVersion?: number): Promise<InspectionTemplateData | null> {
       const pool = await getPool();
 
       // 1. Fetch plan, model, template version (with fallback when plan/model template is not published yet), and brand group
       const planRes = await pool
         .request()
+        .input("inspectionVersion", sql.Int, inspectionVersion ?? null)
         .input("planId", sql.BigInt, planId)
         .input("role", sql.VarChar(8), role)
         .query(`
@@ -104,32 +409,7 @@ export function createSqlInspectionStore(): InspectionStore {
             JOIN dbo.models m ON m.id = p.model_id
             JOIN dbo.brands b ON b.id = m.brand_id
             LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
-            OUTER APPLY (
-              SELECT TOP (1)
-                     v.id AS version_id, v.version_no, t.id AS template_id, t.code AS template_code, t.name AS template_name
-                FROM dbo.template_versions v
-                JOIN dbo.checklist_templates t ON t.id = v.template_id
-               WHERE v.id = (CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END)
-                  OR t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END)
-                  OR (t.role IN (@role, 'BOTH') AND (
-                       (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
-                       OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
-                     ))
-                  OR (t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%')
-               ORDER BY
-                 CASE
-                   WHEN t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END) THEN 0
-                   WHEN v.id = (CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END) THEN 1
-                   WHEN t.role IN (@role, 'BOTH') AND (
-                        (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
-                        OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
-                   ) THEN 2
-                   WHEN t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%' THEN 3
-                   ELSE 4
-                 END,
-                 v.version_no DESC,
-                 v.id DESC
-            ) tv
+            ${TEMPLATE_VERSION_SQL}
            WHERE p.id = @planId
         `);
 
@@ -138,25 +418,7 @@ export function createSqlInspectionStore(): InspectionStore {
       const versionId: number | null = planRow.version_id ?? null;
       const brandGroup: BrandGroup = planRow.brand_group === "PUMA" ? "PUMA" : "OTHER";
 
-      if (!versionId) {
-        return {
-          template: {
-            id: 1,
-            code: "TPL-PISTON-QC",
-            name: "แบบตรวจรับปั๊มลมมาตรฐาน",
-            role,
-            versionId: 1,
-            versionNo: 1,
-          },
-          items: DEMO_INSPECTION_ITEMS,
-          itemDefects: DEMO_DEFECTS_BY_ITEM,
-          brandGroup,
-          modelCode: planRow.model_code,
-          modelDescription: planRow.model_desc,
-          planNo: planRow.plan_no,
-          docNo: planRow.doc_no,
-        };
-      }
+      if (!versionId) return null;
 
       // 2. Fetch checklist items (SELECT * safely reads animation_type when migration 019 is applied)
       const itemsRes = await pool
@@ -169,22 +431,20 @@ export function createSqlInspectionStore(): InspectionStore {
            ORDER BY seq ASC
         `);
 
-      const items: InspectionItem[] =
-        itemsRes.recordset.length > 0
-          ? itemsRes.recordset.map((r) => ({
-              id: r.id,
-              seq: r.seq,
-              topicCode: r.topic_code,
-              title: r.title,
-              inputType: r.input_type,
-              isRequired: Boolean(r.is_required),
-              photoRule: r.photo_rule,
-              videoRule: r.video_rule,
-              animationType: r.animation_type ?? null,
-              helpText: r.help_text,
-              exampleImage: r.example_image,
-            }))
-          : DEMO_INSPECTION_ITEMS;
+      if (!itemsRes.recordset.length) return null;
+      const items: InspectionItem[] = itemsRes.recordset.map((r) => ({
+        id: r.id,
+        seq: r.seq,
+        topicCode: r.topic_code,
+        title: r.title,
+        inputType: r.input_type,
+        isRequired: Boolean(r.is_required),
+        photoRule: r.photo_rule,
+        videoRule: r.video_rule,
+        animationType: r.animation_type ?? null,
+        helpText: r.help_text,
+        exampleImage: r.example_image,
+      }));
 
       // 3. Fetch linked active defects and dispositions for this version's items
       const itemDefects: Record<number, SelectedDefect[]> = {};
@@ -278,7 +538,7 @@ export function createSqlInspectionStore(): InspectionStore {
           versionNo: planRow.version_no,
         },
         items,
-        itemDefects: itemsRes.recordset.length > 0 ? itemDefects : DEMO_DEFECTS_BY_ITEM,
+        itemDefects,
         brandGroup,
         modelCode: planRow.model_code,
         modelDescription: planRow.model_desc,
@@ -290,56 +550,12 @@ export function createSqlInspectionStore(): InspectionStore {
       };
     },
 
-    async getActiveClaims(workOrderId: string): Promise<ActiveClaim[]> {
-      if (!GUID.test(workOrderId)) return [];
-      const pool = await getPool();
-      const res = await pool
-        .request()
-        .input("workOrderId", sql.UniqueIdentifier, workOrderId)
-        .query(`
-          SELECT CAST(ui.id AS VARCHAR(36)) AS id, ui.serial_pump,
-                 CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
-                 COALESCE(u.full_name, u.employee_code) AS inspector_name,
-                 ui.started_at
-            FROM dbo.unit_inspections ui
-            JOIN dbo.users u ON u.id = ui.inspector_id
-           WHERE ui.work_order_id = @workOrderId AND ui.status = 'IN_PROGRESS'
-           ORDER BY ui.started_at ASC
-        `);
-
-      return res.recordset.map((r) => ({
-        inspectionId: r.id,
-        serialPump: r.serial_pump,
-        inspectorId: String(r.inspector_id),
-        inspectorName: r.inspector_name,
-        startedAt: r.started_at,
-      }));
+    async getActiveClaims(workOrderId) {
+      return GUID.test(workOrderId) ? readActiveClaims(await getPool(), workOrderId) : [];
     },
 
-    async getQuota(workOrderId: string): Promise<InspectionQuota | null> {
-      if (!GUID.test(workOrderId)) return null;
-      const pool = await getPool();
-      const woRes = await pool
-        .request()
-        .input("workOrderId", sql.UniqueIdentifier, workOrderId)
-        .query(`
-          SELECT qty_need, qty_done
-            FROM dbo.work_orders
-           WHERE id = @workOrderId
-        `);
-
-      if (woRes.recordset.length === 0) return null;
-      const wo = woRes.recordset[0];
-      const activeClaims = await this.getActiveClaims(workOrderId);
-      const remaining = Math.max(0, wo.qty_need - wo.qty_done - activeClaims.length);
-
-      return {
-        qtyNeed: wo.qty_need,
-        qtyDone: wo.qty_done,
-        inProgress: activeClaims.length,
-        remaining,
-        activeClaims,
-      };
+    async getQuota(workOrderId) {
+      return GUID.test(workOrderId) ? readQuota(await getPool(), workOrderId) : null;
     },
 
     async findInspection(id: string): Promise<StoredInspection | null> {
@@ -351,7 +567,7 @@ export function createSqlInspectionStore(): InspectionStore {
         .query(`
           SELECT CAST(ui.id AS VARCHAR(36)) AS id, ui.plan_id,
                  CAST(ui.work_order_id AS VARCHAR(36)) AS work_order_id,
-                 ui.role, ui.cycle_no, ui.round_no, ui.inspection_no,
+                 ui.template_version_id, ui.role, ui.cycle_no, ui.round_no, ui.inspection_no,
                  ui.serial_pump, ui.serial_motor, ui.serial_supplier, ui.serial_entry_mode, ui.entry_mode,
                  CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
                  COALESCE(u.full_name, u.employee_code) AS inspector_name,
@@ -367,6 +583,7 @@ export function createSqlInspectionStore(): InspectionStore {
       return {
         id: r.id,
         planId: Number(r.plan_id),
+        templateVersionId: r.template_version_id,
         workOrderId: r.work_order_id,
         role: r.role,
         cycleNo: r.cycle_no,
@@ -389,275 +606,17 @@ export function createSqlInspectionStore(): InspectionStore {
     },
 
     async claimUnit(input: NewClaimInput): Promise<ClaimOutcome> {
-      if (!GUID.test(input.workOrderId)) {
-        return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
+      if (!GUID.test(input.workOrderId)) return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
+      const tx = new sql.Transaction(await getPool());
+      await tx.begin();
+      try {
+        const outcome = await claimInTransaction(tx, input);
+        await tx.commit();
+        return outcome;
+      } catch (error) {
+        await tx.rollback();
+        throw error;
       }
-      const pool = await getPool();
-      const quota = await this.getQuota(input.workOrderId);
-      if (!quota) return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
-
-      // Check serial uniqueness and existing active claims for this role
-      const existing = await pool
-        .request()
-        .input("planId", sql.BigInt, input.planId)
-        .input("serialPump", sql.NVarChar(64), input.serialPump)
-        .input("role", sql.VarChar(8), input.role)
-        .query(`
-          SELECT CAST(ui.id AS VARCHAR(36)) AS id, ui.status,
-                 CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
-                 COALESCE(u.full_name, u.employee_code) AS inspector_name,
-                 CAST(ui.work_order_id AS VARCHAR(36)) AS work_order_id,
-                 ui.cycle_no, ui.round_no, ui.inspection_no, ui.serial_motor, ui.serial_supplier,
-                 ui.serial_entry_mode, ui.entry_mode, ui.started_at, ui.submitted_at, ui.result, ui.action, ui.suggested_action
-            FROM dbo.unit_inspections ui
-            JOIN dbo.users u ON u.id = ui.inspector_id
-           WHERE ui.plan_id = @planId AND ui.serial_pump = @serialPump AND ui.role = @role AND ui.status <> 'CANCELLED'
-        `);
-
-      if (existing.recordset.length > 0) {
-        const row = existing.recordset[0];
-        if (row.status === "COMPLETED") {
-          return {
-            kind: "already_completed",
-            message: `Serial ${input.serialPump} ได้รับการตรวจ (${input.role}) แล้วในแผนนี้ — บันทึกซ้ำไม่ได้`,
-          };
-        }
-        if (row.status === "IN_PROGRESS") {
-          if (String(row.inspector_id) === String(input.inspectorId)) {
-            return {
-              kind: "resumed",
-              inspection: {
-                id: row.id,
-                planId: input.planId,
-                workOrderId: row.work_order_id,
-                role: input.role,
-                cycleNo: row.cycle_no,
-                roundNo: row.round_no,
-                inspectionNo: row.inspection_no,
-                serialPump: input.serialPump,
-                serialMotor: row.serial_motor,
-                serialSupplier: row.serial_supplier,
-                serialEntryMode: row.serial_entry_mode,
-                entryMode: row.entry_mode,
-                inspectorId: String(row.inspector_id),
-                inspectorName: row.inspector_name,
-                startedAt: row.started_at,
-                submittedAt: row.submitted_at,
-                result: row.result,
-                action: row.action,
-                suggestedAction: row.suggested_action,
-                status: "IN_PROGRESS",
-              },
-              quota,
-            };
-          }
-          return {
-            kind: "claimed_by_other",
-            message: `เครื่องนี้กำลังตรวจโดย ${row.inspector_name} — ไม่สามารถตรวจซ้ำได้`,
-            inspectorName: row.inspector_name,
-          };
-        }
-      }
-
-      // Quota and assignee assignment check: applies to both QC and QA work orders
-      if (input.role === "QC" || input.role === "QA") {
-        if (quota.remaining <= 0) {
-          return {
-            kind: "quota_full",
-            message: `ยอดตรวจครบจำนวนแล้ว (ต้องตรวจ ${quota.qtyNeed} · เสร็จแล้ว ${quota.qtyDone} · กำลังตรวจ ${quota.inProgress})`,
-            quota,
-          };
-        }
-
-        // Check if work order has assignees defined; if so, only assigned inspectors may claim
-        const allAssigneesRes = await pool
-          .request()
-          .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
-          .query<{ user_id: number; full_name: string }>(`
-            SELECT a.user_id, u.full_name
-              FROM dbo.work_order_assignees a
-              LEFT JOIN dbo.users u ON u.id = a.user_id
-             WHERE a.work_order_id = @workOrderId
-          `);
-
-        if (input.role === "QA" && allAssigneesRes.recordset.length === 0) {
-          return {
-            kind: "not_found",
-            message: "ใบงานสุ่มตรวจ QA นี้ยังไม่ได้จ่ายงานให้ผู้ตรวจ QA — กรุณาให้หัวหน้า QA จ่ายงานก่อนเริ่มตรวจ",
-          };
-        }
-
-        if (allAssigneesRes.recordset.length > 0) {
-          const isAssigned = allAssigneesRes.recordset.some(
-            (a) => Number(a.user_id) === Number(input.inspectorId),
-          );
-          if (!isAssigned) {
-            const names = allAssigneesRes.recordset
-              .map((a) => a.full_name)
-              .filter(Boolean)
-              .join(", ");
-            return {
-              kind: "not_found",
-              message: `คุณไม่ได้เป็นผู้รับผิดชอบที่ได้รับมอบหมายในใบงานนี้ — เฉพาะผู้รับผิดชอบที่ได้รับมอบหมายเท่านั้นที่ตรวจได้ (${names})`,
-            };
-          }
-        }
-
-        // Check inspector's assigned target_qty
-        const assigneeRes = await pool
-          .request()
-          .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
-          .input("inspectorId", sql.BigInt, Number(input.inspectorId))
-          .query<{ target_qty: number | null }>(`
-            SELECT target_qty
-              FROM dbo.work_order_assignees
-             WHERE work_order_id = @workOrderId AND user_id = @inspectorId
-          `);
-        if (assigneeRes.recordset.length > 0 && assigneeRes.recordset[0].target_qty != null) {
-          const targetQty = Number(assigneeRes.recordset[0].target_qty);
-          const doneRes = await pool
-            .request()
-            .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
-            .input("inspectorId", sql.BigInt, Number(input.inspectorId))
-            .query<{ done_cnt: number }>(`
-              SELECT COUNT(*) AS done_cnt
-                FROM dbo.unit_inspections
-               WHERE work_order_id = @workOrderId
-                 AND inspector_id = @inspectorId
-                 AND parent_inspection_id IS NULL
-                 AND status IN ('COMPLETED', 'IN_PROGRESS')
-            `);
-          // นับเครื่องที่ "จองไว้" ด้วย (ตรวจเสร็จ + ค้างตรวจอยู่) แต่ไม่นับรอบแก้ไข Rework (มี parent) —
-          // กันไม่ให้เปิดเครื่องใหม่เกินยอดที่ได้รับมอบหมายขณะที่ยังมีเครื่องค้างตรวจอยู่
-          const doneCount = Number(doneRes.recordset[0]?.done_cnt ?? 0);
-          if (doneCount >= targetQty) {
-            return {
-              kind: "quota_full",
-              message: `คุณตรวจ/เปิดตรวจครบตามยอดที่ได้รับมอบหมายแล้ว (${targetQty} เครื่อง) — ถ้ามีเครื่องค้างตรวจ ให้กดตรวจต่อจากหน้างานของฉัน`,
-              quota,
-            };
-          }
-        }
-      }
-
-      // Resolve template version safely (falling back to model/pump_type/role template version, or creating a default if none exists)
-      const planRes = await pool
-        .request()
-        .input("planId", sql.BigInt, input.planId)
-        .input("role", sql.VarChar(8), input.role)
-        .query<{ version_id: number }>(`
-          DECLARE @vid INT;
-          SELECT TOP (1) @vid = v.id
-            FROM dbo.plans p
-            JOIN dbo.models m ON m.id = p.model_id
-            LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
-            JOIN dbo.checklist_templates t
-              ON (
-                t.role IN (@role, 'BOTH')
-                OR t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END)
-              )
-            JOIN dbo.template_versions v ON v.template_id = t.id
-           WHERE p.id = @planId
-             AND (
-               v.id = (CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END)
-               OR t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END)
-               OR (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
-               OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
-               OR (t.code NOT LIKE 'MDL-%')
-             )
-           ORDER BY
-             CASE
-               WHEN t.id = (CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END) THEN 0
-               WHEN v.id = (CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END) THEN 1
-               WHEN (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
-                 OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_')))) THEN 2
-               WHEN t.code NOT LIKE 'MDL-%' THEN 3
-               ELSE 4
-             END,
-             v.version_no DESC,
-             v.id DESC;
-
-          IF @vid IS NULL
-              SELECT TOP (1) @vid = id FROM dbo.template_versions ORDER BY id;
-
-          IF @vid IS NULL
-          BEGIN
-              DECLARE @tid INT;
-              SELECT TOP (1) @tid = id FROM dbo.checklist_templates WHERE code = 'QC_DEFAULT';
-              IF @tid IS NULL
-              BEGIN
-                  INSERT INTO dbo.checklist_templates (code, name, role, scope)
-                  VALUES ('QC_DEFAULT', N'แบบตรวจรับมาตรฐาน', 'QC', 'PISTON');
-                  SET @tid = SCOPE_IDENTITY();
-              END
-              INSERT INTO dbo.template_versions (template_id, version_no, status, source)
-              VALUES (@tid, 1, 'PUBLISHED', 'IMPORT');
-              SET @vid = SCOPE_IDENTITY();
-          END
-
-          SELECT @vid AS version_id;
-        `);
-      const versionId = planRes.recordset[0]?.version_id ?? 1;
-      const customId = input.id && GUID.test(input.id) ? input.id : null;
-
-      // Insert new claim (use NEWID() when @id is null because NEWSEQUENTIALID() is only valid in DEFAULT constraints)
-      const insertRes = await pool
-        .request()
-        .input("id", sql.UniqueIdentifier, customId)
-        .input("planId", sql.BigInt, input.planId)
-        .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
-        .input("role", sql.VarChar(8), input.role)
-        .input("serialPump", sql.NVarChar(64), input.serialPump)
-        .input("serialMotor", sql.NVarChar(64), input.serialMotor ?? null)
-        .input("serialSupplier", sql.NVarChar(64), input.serialSupplier ?? null)
-        .input("serialEntryMode", sql.VarChar(16), input.serialEntryMode)
-        .input("entryMode", sql.VarChar(16), input.entryMode)
-        .input("templateVersionId", sql.Int, versionId)
-        .input("inspectorId", sql.BigInt, Number(input.inspectorId))
-        .input("inspectionNo", sql.Int, quota.qtyDone + quota.inProgress + 1)
-        .query(`
-          INSERT INTO dbo.unit_inspections (
-            id, plan_id, work_order_id, role, serial_pump, serial_motor, serial_supplier,
-            serial_entry_mode, entry_mode, template_version_id, inspector_id, inspection_no,
-            result, status, created_by, updated_by
-          )
-          OUTPUT CAST(INSERTED.id AS VARCHAR(36)) AS id, INSERTED.started_at
-          VALUES (
-            ISNULL(@id, NEWID()), @planId, @workOrderId, @role, @serialPump, @serialMotor, @serialSupplier,
-            @serialEntryMode, @entryMode, @templateVersionId, @inspectorId, @inspectionNo,
-            'NOT_PASSED', 'IN_PROGRESS', @inspectorId, @inspectorId
-          )
-        `);
-
-      const inserted = insertRes.recordset[0];
-      const updatedQuota = await this.getQuota(input.workOrderId);
-
-      return {
-        kind: "claimed",
-        inspection: {
-          id: inserted.id,
-          planId: input.planId,
-          workOrderId: input.workOrderId,
-          role: input.role,
-          cycleNo: 1,
-          roundNo: 1,
-          inspectionNo: quota.qtyDone + quota.inProgress + 1,
-          serialPump: input.serialPump,
-          serialMotor: input.serialMotor ?? null,
-          serialSupplier: input.serialSupplier ?? null,
-          serialEntryMode: input.serialEntryMode,
-          entryMode: input.entryMode,
-          inspectorId: input.inspectorId,
-          inspectorName: input.inspectorName,
-          startedAt: inserted.started_at,
-          submittedAt: null,
-          result: null,
-          action: null,
-          suggestedAction: null,
-          status: "IN_PROGRESS",
-        },
-        quota: updatedQuota!,
-      };
     },
 
     async cancelClaim(inspectionId: string, inspectorId: string): Promise<boolean> {
@@ -685,13 +644,21 @@ export function createSqlInspectionStore(): InspectionStore {
       await transaction.begin();
 
       try {
-        // 1. Verify inspection is in progress
+        // Acquire the work-order lock first, in the same order as claims.
+        await new sql.Request(transaction)
+          .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+          .query("SELECT id FROM dbo.work_orders WITH (UPDLOCK, HOLDLOCK) WHERE id = @workOrderId");
         const inspectRes = await new sql.Request(transaction)
           .input("id", sql.UniqueIdentifier, input.inspectionId)
+          .input("owner", sql.BigInt, Number(input.inspectorId))
+          .input("planId", sql.BigInt, input.planId)
+          .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+          .input("role", sql.VarChar(8), input.role)
           .query(`
             SELECT id, status, serial_pump, inspection_no
               FROM dbo.unit_inspections WITH (UPDLOCK, ROWLOCK)
-             WHERE id = @id
+             WHERE id = @id AND inspector_id = @owner AND plan_id = @planId
+               AND work_order_id = @workOrderId AND role = @role
           `);
 
         if (inspectRes.recordset.length === 0) {
@@ -1148,7 +1115,7 @@ export function createSqlInspectionStore(): InspectionStore {
         .query(`
           SELECT CAST(ui.id AS VARCHAR(36)) AS id, ui.plan_id,
                  CAST(ui.work_order_id AS VARCHAR(36)) AS work_order_id,
-                 ui.role, ui.cycle_no, ui.round_no, ui.inspection_no,
+                 ui.template_version_id, ui.role, ui.cycle_no, ui.round_no, ui.inspection_no,
                  ui.serial_pump, ui.serial_motor, ui.serial_supplier,
                  ui.serial_entry_mode, ui.entry_mode,
                  CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
@@ -1342,7 +1309,7 @@ export function createSqlInspectionStore(): InspectionStore {
 
       let template = null;
       try {
-        template = await this.getTemplate(Number(r.plan_id), r.role);
+        template = await this.getTemplate(Number(r.plan_id), r.role, r.template_version_id);
       } catch (err) {
         console.error("Failed to load template for rework", r.plan_id, r.role, err);
       }
