@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { useApiAction } from "@/lib/api/client";
 import { parseOpenPlanForm, type OpenPlanFormValues } from "@/lib/plans/form";
@@ -11,6 +10,7 @@ import { daysLeft, normalizeDocNo, qcDeadline, qcRequired } from "@/lib/plans/ru
 import type { OpenPlanFormState } from "@/lib/plans/state";
 import type { OpenOptions, QcSettings } from "@/lib/plans/store";
 import { SearchSelect } from "@/components/ui/SearchSelect";
+import { useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { PlanQrScan } from "./PlanQrScan";
 
 export type Prefill = OpenPlanPrefill;
@@ -46,6 +46,7 @@ export function OpenPlanForm(props: Props) {
 function FormBody({ options, settings, today, prefill, state, action, pending }: Props & { state: OpenPlanFormState; action: (data: FormData) => void; pending: boolean }) {
   const base = useId();
   const formRef = useRef<HTMLFormElement>(null);
+  const { notify, dismissNotice } = useDynamicIslandActions();
   const echoed: Partial<OpenPlanFormValues> = state.status === "idle" || state.status === "done" ? {} : state.values;
   const errors = state.status === "error" ? (state.fieldErrors ?? {}) : {};
 
@@ -55,9 +56,15 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
     const linked = options.models.find((item) => String(item.id) === id)?.vendorId;
     return linked ? String(linked) : "";
   };
-  const [vendorId, setVendorId] = useState(() => echoed.vendorId ?? (prefill.vendorId || (docType === "PO" ? pumaVendor() : "")));
-  const [docNo, setDocNo] = useState(echoed.docNo ?? prefill.docNo);
+  const resolveVendorForModel = (type: "INVOICE" | "PO", mId: string) => {
+    if (!mId) return type === "PO" ? pumaVendor() : "";
+    return modelVendor(mId) || (type === "PO" ? pumaVendor() : "");
+  };
   const [modelId, setModelId] = useState(echoed.modelId ?? "");
+  const [vendorId, setVendorId] = useState(() =>
+    echoed.vendorId ?? (prefill.vendorId || resolveVendorForModel(docType, echoed.modelId ?? "")),
+  );
+  const [docNo, setDocNo] = useState(echoed.docNo ?? prefill.docNo);
   const [description, setDescription] = useState(echoed.description ?? "");
   const [lotQty, setLotQty] = useState(echoed.lotQty ?? "");
   const [invoiceDate, setInvoiceDate] = useState(echoed.invoiceDate ?? "");
@@ -75,6 +82,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
 
   async function check(type: string, no: string) {
     const key = keyOf(type, no);
+    if (lookup?.key === key && lookup.result.kind !== "error") return;
     latest.current = key;
     if (!no.trim()) return;
     setChecking(true);
@@ -88,14 +96,31 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
     }
   }
 
-  // Coming back with a document (K4 "เปิด Model ถัดไป" or a failed save): check it once.
-  const initial = useRef({ docType, docNo });
   useEffect(() => {
-    const { docType: type, docNo: no } = initial.current;
-    if (no.trim()) void check(type, no);
     formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per mount
   }, []);
+
+  // Automatically check document as user types (debounced) so selecting Model + typing Invoice
+  // immediately detects a (Document + Model) duplicate without waiting for onBlur.
+  const firstLookupRun = useRef(true);
+  useEffect(() => {
+    const isInitial = firstLookupRun.current;
+    firstLookupRun.current = false;
+    if (!docNo.trim()) {
+      latest.current = "";
+      return;
+    }
+    const key = keyOf(docType, docNo);
+    if (lookup?.key === key) return;
+    const timer = window.setTimeout(
+      () => {
+        void check(docType, docNo);
+      },
+      isInitial ? 0 : 250,
+    );
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when docType or docNo changes
+  }, [docType, docNo]);
 
   const origin = docType === "INVOICE" ? "IMPORTED" : "DOMESTIC";
   const models = options.models.filter((model) => model.origin === origin);
@@ -119,23 +144,24 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
   function changeDocType(next: "INVOICE" | "PO") {
     setDocType(next);
     const nextOrigin = next === "INVOICE" ? "IMPORTED" : "DOMESTIC";
+    let nextModelId = modelId;
     if (model && model.origin !== nextOrigin) {
+      nextModelId = "";
       setModelId("");
       setDescription("");
     }
-    if (next === "PO" && !vendorId) setVendorId(pumaVendor());
+    setVendorId(resolveVendorForModel(next, nextModelId));
     void check(next, docNo);
   }
 
   function changeModel(id: string) {
     setModelId(id);
     setDescription(options.models.find((item) => String(item.id) === id)?.description ?? "");
-    // The model's own vendor is the default — the user can still pick another (a document that exists keeps its vendor).
-    const linked = modelVendor(id);
-    if (linked && !found) setVendorId(linked);
+    // UAT Slide 2: Vendor follows the selected Model automatically and cannot be changed manually.
+    if (!found) setVendorId(resolveVendorForModel(docType, id));
   }
 
-  /** A scanned sticker (docs/03 BR-18) sets the whole PO form at once; everything it sets can still be edited. */
+  /** A scanned sticker (docs/03 BR-18) sets the whole PO form at once; Vendor stays locked to the Model / factory. */
   function applyScan(fill: QrFill) {
     setDocType(fill.docType);
     setDocNo(fill.docNo);
@@ -144,21 +170,76 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
     setModelId(fill.modelId);
     setDescription(fill.description);
     setLotQty(fill.lotQty);
-    const scannedVendor = modelVendor(fill.modelId) || (fill.docType === "PO" ? pumaVendor() : "");
-    if (scannedVendor) setVendorId(scannedVendor);
+    setVendorId(resolveVendorForModel(fill.docType, fill.modelId));
     void check(fill.docType, fill.docNo);
   }
 
   const isDocReady = Boolean(docNo.trim());
-  const isDuplicateCombo = Boolean(duplicate);
+  const serverDuplicate =
+    state.status === "duplicate" &&
+    docType === echoed.docType &&
+    docNo === echoed.docNo &&
+    modelId === echoed.modelId
+      ? { id: state.planId, planNo: state.planNo, modelCode: model?.code ?? "" }
+      : undefined;
+  const activeDuplicate = duplicate
+    ? { id: duplicate.id, planNo: duplicate.planNo, modelCode: duplicate.modelCode }
+    : serverDuplicate;
+  const isDuplicateCombo = Boolean(activeDuplicate);
+  const isLookupPending = isDocReady && Boolean(model) && !isDuplicateCombo && lookup?.key !== currentKey;
   const docBorderClass =
-    isDocReady && result?.kind === "new"
-      ? "!border-emerald-500 focus:!border-emerald-400 focus:ring-1 focus:ring-emerald-500/30"
-      : isDocReady && (result?.kind === "error" || isDuplicateCombo)
-      ? "!border-red-500 focus:!border-red-400 focus:ring-1 focus:ring-red-500/30"
-      : isDocReady && result?.kind === "found"
-      ? "!border-sky-500/60 focus:!border-sky-400 focus:ring-1 focus:ring-sky-500/30"
+    isDocReady && result?.kind === "error"
+      ? "!border-2 !border-[#dc2626] !bg-[#fff5f5] focus:!border-[#b91c1c] focus:!outline-[#dc2626]"
       : "";
+
+  const docLabel = docType === "INVOICE" ? "เลข Invoice" : "เลข PO";
+  const resolvedModelCode = activeDuplicate?.modelCode || model?.code || "";
+  const duplicateId = activeDuplicate?.id;
+  const duplicatePlanNo = activeDuplicate?.planNo;
+  const normalizedDocNo = normalizeDocNo(docNo);
+  useEffect(() => {
+    if (duplicateId === undefined) return;
+    const id = notify({
+      id: "open-plan-duplicate",
+      tone: "error",
+      prominent: true,
+      durationMs: 0,
+      message: `${docLabel} และรุ่นซ้ำกับแผน ${duplicatePlanNo}`,
+      detail: `${normalizedDocNo} · ${resolvedModelCode}`,
+      action: { label: "ไปที่แผนเดิม", href: `/plans/${duplicateId}` },
+    });
+    return () => dismissNotice(id);
+  }, [duplicateId, duplicatePlanNo, docLabel, normalizedDocNo, resolvedModelCode, notify, dismissNotice]);
+
+  const lastErrorAtRef = useRef<number | null>(null);
+  const lastLookupErrorKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (isDocReady && result?.kind === "error") {
+      if (lastLookupErrorKeyRef.current !== currentKey) {
+        lastLookupErrorKeyRef.current = currentKey;
+        notify({
+          id: "open-plan-lookup-error",
+          tone: "error",
+          message: result.message,
+        });
+      }
+    } else if (lastLookupErrorKeyRef.current !== null) {
+      lastLookupErrorKeyRef.current = null;
+      dismissNotice("open-plan-lookup-error");
+    }
+  }, [isDocReady, result, currentKey, notify, dismissNotice]);
+
+  useEffect(() => {
+    if (state.status === "error" && state.at !== lastErrorAtRef.current) {
+      lastErrorAtRef.current = state.at;
+      notify({
+        id: "open-plan-save",
+        tone: "error",
+        message: state.message,
+      });
+    }
+  }, [state, notify]);
 
   const field = (name: keyof OpenPlanFormValues) => ({
     name,
@@ -172,22 +253,22 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
   if (!model) missing.push("Model");
   if (!found && !vendorId) missing.push("Vendor");
   if (!lot) missing.push("จำนวน");
-  const blocked = Boolean(duplicate) || pending;
+  const blocked = !model || !isDocReady || isDuplicateCombo || isLookupPending || checking || result?.kind === "error" || pending;
 
   return (
-    <form ref={formRef} action={action} aria-labelledby={`${base}-title`} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <form
+      id={base}
+      ref={formRef}
+      action={action}
+      onSubmit={(event) => {
+        if (blocked) event.preventDefault();
+      }}
+      aria-labelledby={`${base}-title`}
+      noValidate
+      className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]"
+    >
       <h2 id={`${base}-title`} className="sr-only">ฟอร์มเปิดแผนตรวจ</h2>
       <div className="min-w-0 space-y-5">
-        {state.status === "error" && (
-          <p role="alert" className="rounded-control border border-red-500/50 bg-carbon-800 px-3 py-2 text-sm text-red-300">{state.message}</p>
-        )}
-        {state.status === "duplicate" && (
-          <p role="alert" className="rounded-control border border-ember-500/60 bg-carbon-800 px-3 py-2 text-sm text-ember-400">
-            แผนนี้เปิดแล้ว: <span className="font-mono font-semibold">{state.planNo}</span> — 1 Model เปิดได้ 1 แผนต่อเอกสาร ·{" "}
-            <Link href={`/plans/${state.planId}`} className="underline underline-offset-4 hover:text-ember-500">ไปที่แผนเดิม</Link>
-          </p>
-        )}
-
         <PlanQrScan models={options.models} onFill={applyScan} />
 
         <section aria-labelledby={`${base}-s1`} className={sectionClass}>
@@ -213,7 +294,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
 
           {/* Document fields: Invoice / PO */}
           {docType === "INVOICE" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label base={base} name="docNo" required>เลข Invoice</Label>
                 <div className="relative">
@@ -221,8 +302,13 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                     {...field("docNo")}
                     value={docNo}
                     onChange={(event) => {
-                      setDocNo(event.target.value);
+                      const nextValue = event.target.value;
+                      setDocNo(nextValue);
                       if (lookup) setLookup(null);
+                      if (!nextValue.trim()) {
+                        latest.current = "";
+                        setChecking(false);
+                      }
                     }}
                     onBlur={() => void check(docType, docNo)}
                     maxLength={64}
@@ -231,33 +317,13 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                     className={`${inputClass} pr-10 ${docBorderClass}`}
                   />
                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
-                    {checking ? (
+                    {checking && model ? (
                       <SpinnerIcon className="size-5" />
-                    ) : isDocReady && result?.kind === "new" ? (
-                      <CheckIcon className="size-5 text-emerald-400" />
-                    ) : isDocReady && (result?.kind === "error" || isDuplicateCombo) ? (
-                      <XIcon className="size-5 text-red-400" />
-                    ) : isDocReady && result?.kind === "found" ? (
-                      <InfoIcon className="size-5 text-sky-400" />
+                    ) : isDocReady && result?.kind === "error" ? (
+                      <XIcon className="size-5 text-[#dc2626]" />
                     ) : null}
                   </div>
                 </div>
-                {isDocReady && !checking && result?.kind === "new" && (
-                  <span className="block text-xs font-medium text-emerald-400">✓ เลขนี้ยังไม่มีในระบบ</span>
-                )}
-                {isDocReady && !checking && result?.kind === "found" && !duplicate && (
-                  <span className="block text-xs font-medium text-sky-400">
-                    พบเอกสารนี้ในระบบแล้ว (เปิดไปแล้ว {result.plans.length} แผน · เลือกรุ่นอื่นเปิดเพิ่มได้)
-                  </span>
-                )}
-                {isDocReady && !checking && result?.kind === "found" && duplicate && (
-                  <span className="block text-xs font-medium text-red-400">
-                    ✕ เลขเอกสารและรุ่นสินค้านี้มีในระบบแล้ว ({duplicate.planNo}) — ไม่สามารถบันทึกซ้ำได้
-                  </span>
-                )}
-                {isDocReady && !checking && result?.kind === "error" && (
-                  <span className="block text-xs font-medium text-red-400">✕ {result.message}</span>
-                )}
                 <ErrorText base={base} errors={errors} name="docNo" />
               </div>
               <div className="space-y-1">
@@ -283,8 +349,13 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                     {...field("docNo")}
                     value={docNo}
                     onChange={(event) => {
-                      setDocNo(event.target.value);
+                      const nextValue = event.target.value;
+                      setDocNo(nextValue);
                       if (lookup) setLookup(null);
+                      if (!nextValue.trim()) {
+                        latest.current = "";
+                        setChecking(false);
+                      }
                     }}
                     onBlur={() => void check(docType, docNo)}
                     maxLength={64}
@@ -293,33 +364,13 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                     className={`${inputClass} pr-10 ${docBorderClass}`}
                   />
                   <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
-                    {checking ? (
+                    {checking && model ? (
                       <SpinnerIcon className="size-5" />
-                    ) : isDocReady && result?.kind === "new" ? (
-                      <CheckIcon className="size-5 text-emerald-400" />
-                    ) : isDocReady && (result?.kind === "error" || isDuplicateCombo) ? (
-                      <XIcon className="size-5 text-red-400" />
-                    ) : isDocReady && result?.kind === "found" ? (
-                      <InfoIcon className="size-5 text-sky-400" />
+                    ) : isDocReady && result?.kind === "error" ? (
+                      <XIcon className="size-5 text-[#dc2626]" />
                     ) : null}
                   </div>
                 </div>
-                {isDocReady && !checking && result?.kind === "new" && (
-                  <span className="block text-xs font-medium text-emerald-400">✓ เลขนี้ยังไม่มีในระบบ</span>
-                )}
-                {isDocReady && !checking && result?.kind === "found" && !duplicate && (
-                  <span className="block text-xs font-medium text-sky-400">
-                    พบเอกสารนี้ในระบบแล้ว (เปิดไปแล้ว {result.plans.length} แผน · เลือกรุ่นอื่นเปิดเพิ่มได้)
-                  </span>
-                )}
-                {isDocReady && !checking && result?.kind === "found" && duplicate && (
-                  <span className="block text-xs font-medium text-red-400">
-                    ✕ เลขเอกสารและรุ่นสินค้านี้มีในระบบแล้ว ({duplicate.planNo}) — ไม่สามารถบันทึกซ้ำได้
-                  </span>
-                )}
-                {isDocReady && !checking && result?.kind === "error" && (
-                  <span className="block text-xs font-medium text-red-400">✕ {result.message}</span>
-                )}
                 <ErrorText base={base} errors={errors} name="docNo" />
               </div>
               <div className="space-y-1">
@@ -359,9 +410,9 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
         </section>
 
         <section aria-labelledby={`${base}-s2`} className={sectionClass}>
-          <div className="flex items-center justify-between">
+          <div className="flex items-start justify-between gap-3">
             <h3 id={`${base}-s2`} className="text-base font-medium text-ti-50">
-              2 · เลือกรุ่นและงานตรวจ <span className="text-sm font-normal text-ti-400">(1 Model ต่อ 1 แผน)</span>
+              2 · เลือกรุ่นและงานตรวจ
             </h3>
             {model && (
               <span className="rounded bg-ember-500/10 px-2.5 py-0.5 text-xs font-medium text-ember-300 border border-ember-500/30">
@@ -370,15 +421,15 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
             )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label base={base} name="modelId" required>รุ่นปั๊ม (Model)</Label>
               <SearchSelect
                 {...field("modelId")}
-                aria-invalid={errors.modelId || duplicate ? true : undefined}
+                aria-invalid={errors.modelId || activeDuplicate ? true : undefined}
                 value={modelId}
                 onChange={changeModel}
-                className={inputClass}
+                className={`${inputClass} ${activeDuplicate ? "!border-2 !border-[#dc2626] !bg-[#fff5f5]" : ""}`}
                 searchPlaceholder="พิมพ์รหัสรุ่น / รหัส FG / คำอธิบาย / ยี่ห้อ…"
                 options={[
                   { value: "", label: "— เลือกรุ่นปั๊ม —" },
@@ -391,37 +442,37 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
               />
               {models.length === 0 && <span className="block text-xs text-ember-400">ยังไม่มี Model {docType === "INVOICE" ? "นำเข้า" : "ผลิตเอง"} ที่ใช้งานอยู่</span>}
               <ErrorText base={base} errors={errors} name="modelId" />
-              {duplicate && (
-                <p role="alert" className="rounded-control border border-red-500/50 bg-red-950/30 px-2.5 py-1.5 text-xs text-red-300">
-                  ✕ เลขเอกสาร <span className="font-mono font-semibold">{normalizeDocNo(docNo)}</span> และรุ่น{" "}
-                  <span className="font-mono font-semibold">{duplicate.modelCode}</span> เปิดแผนไปแล้ว (
-                  <span className="font-mono font-semibold">{duplicate.planNo}</span>) — ไม่สามารถบันทึกซ้ำได้ ·{" "}
-                  <Link href={`/plans/${duplicate.id}`} className="font-medium text-ember-400 underline underline-offset-4 hover:text-ember-300">
-                    ไปที่แผนเดิม
-                  </Link>
-                </p>
-              )}
             </div>
 
             <div className="space-y-1">
               <Label base={base} name="vendorId" required>{docType === "INVOICE" ? "Vendor / ผู้ผลิต" : "ผู้ผลิต (โรงงาน)"}</Label>
-              {found ? (
-                // The document already exists: its vendor is shared by all its plans and is changed on the plan page.
-                <p id={`${base}-vendorId`} className={`${inputClass} flex items-center text-ti-200`}>
-                  {found.vendorName ?? "ยังไม่ระบุ"}
-                  <span className="ml-2 text-xs text-ti-500">(ใช้ตามหัวเอกสาร)</span>
-                </p>
-              ) : (
-                <SearchSelect
-                  {...field("vendorId")}
-                  value={vendorId}
-                  onChange={setVendorId}
-                  className={inputClass}
-                  options={[{ value: "", label: "— เลือก Vendor —" }, ...options.vendors.map((vendor) => ({ value: String(vendor.id), label: vendor.name }))]}
-                />
-              )}
+              {(() => {
+                const selectedVendorName = options.vendors.find((vendor) => String(vendor.id) === vendorId)?.name ?? null;
+                const displayText = found
+                  ? found.vendorName ?? "ยังไม่ระบุ"
+                  : selectedVendorName
+                    ? selectedVendorName
+                    : model
+                      ? "รุ่นนี้ยังไม่ได้ผูก Vendor ใน Master Data"
+                      : "— เลือกรุ่นปั๊มเพื่อดึงข้อมูล Vendor —";
+                const textTone = found || selectedVendorName ? "text-ti-200" : model ? "text-red-300" : "text-ti-500";
+                return (
+                  <>
+                    <output
+                      id={`${base}-vendorId`}
+                      aria-describedby={errors.vendorId ? `${base}-vendorId-e` : undefined}
+                      className={`block min-h-11 w-full rounded-control border border-carbon-600 bg-carbon-900/60 px-3 py-2.5 text-sm [overflow-wrap:anywhere] ${textTone}`}
+                    >
+                      {displayText}
+                    </output>
+                    <input type="hidden" name="vendorId" value={found ? "" : vendorId} />
+                  </>
+                );
+              })()}
               <span className="block text-xs text-ti-500">
-                {found ? "Vendor ของเอกสารนี้ — แก้ได้ที่หน้ารายละเอียดแผน" : "เลือกรุ่นแล้วระบบจะดึง Vendor มาให้ทันที (เปลี่ยนเองได้)"}
+                {found
+                  ? "ดึงข้อมูลตามหัวเอกสารเดิม (ไม่สามารถเปลี่ยนเองได้)"
+                  : "เลือกรุ่นแล้วระบบดึง Vendor ให้อัตโนมัติ (ไม่สามารถเปลี่ยนเองได้)"}
               </span>
               <ErrorText base={base} errors={errors} name="vendorId" />
             </div>
@@ -434,7 +485,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
             <Info term="Checklist QC / QA" value={model ? `${model.qcChecklist ?? "ยังไม่ผูก"} / ${model.qaChecklist ?? "ยังไม่ผูก"}` : "—"} />
           </dl>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Label base={base} name="lotQty" required>จำนวนตาม {docType === "INVOICE" ? "Invoice" : "PO"} (ล็อต)</Label>
               <input {...field("lotQty")} value={lotQty} onChange={(event) => setLotQty(event.target.value)} inputMode="numeric" placeholder="เช่น 350" className={inputClass} />
@@ -470,7 +521,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
       {/* Always in view while filling in: above the tab bar on mobile, below the sticky 56px top bar (+50px gap) on laptop. */}
       <aside
         aria-label="สรุปแผน"
-        className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 space-y-2 app-panel rounded-panel border border-pass/60 bg-[color-mix(in_srgb,var(--color-pass)_12%,var(--color-carbon-800))] p-3 shadow-lg lg:space-y-3 lg:p-4 shadow-black/30 backdrop-blur md:bottom-4 lg:top-[calc(4.5rem+50px)] lg:bottom-auto"
+        className="lg:sticky lg:z-10 space-y-2 app-panel rounded-panel border border-pass/60 bg-carbon-800 p-3 shadow-lg lg:top-[calc(4.5rem+50px)] lg:bottom-auto lg:space-y-3 lg:p-4"
       >
         <div className="flex items-end justify-between gap-3 lg:block lg:space-y-4">
           <div aria-live="polite">
@@ -495,12 +546,14 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
           <Info term="เลขที่แผน" value="ออกอัตโนมัติเมื่อบันทึก (QP-YYMM-NNNN)" />
           <Info term="QA (AQL)" value="R1.1 — ยังไม่ใช้ใน Pilot" />
         </dl>
-        <button type="submit" disabled={blocked} className="h-11 w-full rounded-control app-primary-action bg-ember-500 lg:h-12 px-5 text-sm font-semibold text-carbon-900 transition-colors hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="submit" disabled={blocked} className="app-primary-action h-11 w-full rounded-control bg-ember-500 px-5 text-sm font-semibold text-carbon-900 hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-55 lg:h-12">
           {pending ? "กำลังบันทึก…" : "บันทึกแผน"}
         </button>
-        <p className="text-xs text-ti-500" aria-live="polite">
-          {duplicate ? "✕ เอกสารและรุ่นนี้เปิดแผนแล้ว (บันทึกซ้ำไม่ได้)" : missing.length > 0 ? `ยังขาด: ${missing.join(", ")}` : "✓ พร้อมบันทึก"}
-        </p>
+        {!activeDuplicate && (
+          <p className="text-xs text-ti-500" aria-live="polite">
+            {isLookupPending || checking ? "กำลังตรวจสอบเอกสาร…" : missing.length ? `ยังขาด: ${missing.join(", ")}` : result?.kind !== "error" && "✓ พร้อมบันทึก"}
+          </p>
+        )}
       </aside>
     </form>
   );
@@ -518,7 +571,7 @@ function Label({ base, name, children, required }: { base: string; name: FieldNa
 }
 
 function ErrorText({ base, errors, name }: { base: string; errors: Partial<Record<FieldName, string>>; name: FieldName }) {
-  return errors[name] ? <span id={`${base}-${name}-e`} className="block text-xs text-red-300">{errors[name]}</span> : null;
+  return errors[name] ? <span id={`${base}-${name}-e`} className="block text-xs font-semibold text-[#b91c1c]">{errors[name]}</span> : null;
 }
 
 function Info({ term, value }: { term: string; value: React.ReactNode }) {
@@ -527,22 +580,6 @@ function Info({ term, value }: { term: string; value: React.ReactNode }) {
       <dt className="text-xs text-ti-500">{term}</dt>
       <dd className="break-words text-ti-200">{value}</dd>
     </div>
-  );
-}
-
-function CheckIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" {...props}>
-      <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clipRule="evenodd" />
-    </svg>
-  );
-}
-
-function InfoIcon(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" {...props}>
-      <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clipRule="evenodd" />
-    </svg>
   );
 }
 

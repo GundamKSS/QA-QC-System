@@ -21,6 +21,37 @@ export type IslandPrimaryAction = {
   icon?: "plus" | "arrow";
 };
 
+export type IslandNoticeTone = "success" | "error" | "warning" | "info" | "loading";
+
+export type IslandNoticeAction = {
+  label: string;
+  href: string;
+};
+
+export type IslandNoticeInput = {
+  id?: string;
+  tone: IslandNoticeTone;
+  message: string;
+  detail?: string;
+  /** Optional quick-navigation pill rendered inside the notice (e.g. "ไปที่แผนเดิม"). */
+  action?: IslandNoticeAction;
+  /** Morph the entire Dynamic Island capsule into an alert even when scrolled down. */
+  prominent?: boolean;
+  /** Duration in ms before auto-dismiss. Pass 0 to keep until replaced/dismissed. */
+  durationMs?: number;
+};
+
+export type IslandNotice = {
+  id: string;
+  tone: IslandNoticeTone;
+  message: string;
+  detail?: string;
+  action?: IslandNoticeAction;
+  prominent?: boolean;
+  durationMs: number;
+  createdAt: number;
+};
+
 export type PageIslandConfig = {
   /** Hide the global Dynamic Island on this page (e.g. InspectionRunnerView has its own island). */
   disabled?: boolean;
@@ -52,6 +83,7 @@ type IslandSnapshot = {
   token: string | null;
   config: PageIslandConfig | null;
   expanded: boolean;
+  notice: IslandNotice | null;
 };
 
 type IslandStore = {
@@ -61,16 +93,49 @@ type IslandStore = {
   unregister: (token: string) => void;
   setExpanded: (next: boolean | ((prev: boolean) => boolean)) => void;
   collapse: () => void;
+  notify: (input: IslandNoticeInput) => string;
+  dismissNotice: (id?: string) => void;
 };
 
-const EMPTY_SNAPSHOT: IslandSnapshot = { token: null, config: null, expanded: false };
+const EMPTY_SNAPSHOT: IslandSnapshot = {
+  token: null,
+  config: null,
+  expanded: false,
+  notice: null,
+};
 
-function createIslandStore(): IslandStore {
+/** Default auto-dismiss duration per tone (0 = persistent until replaced/dismissed). */
+export function defaultNoticeDuration(tone: IslandNoticeTone): number {
+  switch (tone) {
+    case "loading":
+      return 0;
+    case "error":
+      return 5000;
+    case "warning":
+      return 4500;
+    case "success":
+    case "info":
+    default:
+      return 3200;
+  }
+}
+
+let noticeSeq = 0;
+
+export function createIslandStore(): IslandStore {
   let snapshot: IslandSnapshot = EMPTY_SNAPSHOT;
+  let dismissTimer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<() => void>();
 
   function emit() {
     listeners.forEach((listener) => listener());
+  }
+
+  function clearTimer() {
+    if (dismissTimer !== null) {
+      clearTimeout(dismissTimer);
+      dismissTimer = null;
+    }
   }
 
   return {
@@ -82,12 +147,12 @@ function createIslandStore(): IslandStore {
       };
     },
     register: (token, config) => {
-      snapshot = { token, config, expanded: snapshot.expanded };
+      snapshot = { ...snapshot, token, config };
       emit();
     },
     unregister: (token) => {
       if (snapshot.token !== token) return;
-      snapshot = { token: null, config: null, expanded: false };
+      snapshot = { ...snapshot, token: null, config: null, expanded: false };
       emit();
     },
     setExpanded: (next) => {
@@ -99,6 +164,41 @@ function createIslandStore(): IslandStore {
     collapse: () => {
       if (!snapshot.expanded) return;
       snapshot = { ...snapshot, expanded: false };
+      emit();
+    },
+    notify: (input) => {
+      clearTimer();
+      const id = input.id ?? `island-notice-${++noticeSeq}`;
+      const durationMs = input.durationMs ?? defaultNoticeDuration(input.tone);
+      const notice: IslandNotice = {
+        id,
+        tone: input.tone,
+        message: input.message,
+        detail: input.detail,
+        action: input.action,
+        prominent: input.prominent,
+        durationMs,
+        createdAt: Date.now(),
+      };
+      // Collapse any open filter drawer so the live status morphs cleanly into focus.
+      snapshot = { ...snapshot, expanded: false, notice };
+      emit();
+      if (durationMs > 0) {
+        dismissTimer = setTimeout(() => {
+          dismissTimer = null;
+          if (snapshot.notice?.id === id) {
+            snapshot = { ...snapshot, notice: null };
+            emit();
+          }
+        }, durationMs);
+      }
+      return id;
+    },
+    dismissNotice: (id) => {
+      if (!snapshot.notice) return;
+      if (id && snapshot.notice.id !== id) return;
+      clearTimer();
+      snapshot = { ...snapshot, notice: null };
       emit();
     },
   };
@@ -127,18 +227,23 @@ export function useDynamicIslandState() {
   return {
     config: snapshot.config,
     expanded: snapshot.expanded,
+    notice: snapshot.notice,
     setExpanded: store?.setExpanded,
     collapse: store?.collapse,
+    notify: store?.notify,
+    dismissNotice: store?.dismissNotice,
   };
 }
 
-/** Imperative controls (collapse / toggle) without subscribing to re-renders. */
+/** Imperative controls (notify / dismiss / collapse / toggle) without subscribing to re-renders. */
 export function useDynamicIslandActions() {
   const store = useContext(DynamicIslandContext);
   return useMemo(
     () => ({
       collapse: () => store?.collapse(),
       setExpanded: (next: boolean | ((prev: boolean) => boolean)) => store?.setExpanded(next),
+      notify: (input: IslandNoticeInput) => store?.notify(input) ?? "",
+      dismissNotice: (id?: string) => store?.dismissNotice(id),
     }),
     [store],
   );

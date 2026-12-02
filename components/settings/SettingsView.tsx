@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useConfirm } from "@/components/feedback/ConfirmDialogProvider";
 import { AppBack } from "@/components/ui/AppBack";
 import { DevPersonaSection } from "./DevPersonaSection";
 import { SharedDeviceSection } from "./SharedDeviceSection";
@@ -152,8 +153,16 @@ export function SettingsView({ isDevMode }: Props) {
     setScannedInput("");
   }
 
-  function clearOfflineCache() {
-    if (confirm("ต้องการล้างแคชรายการตรวจสอบออฟไลน์ที่ค้างอยู่ใช่หรือไม่?")) {
+  const confirm = useConfirm();
+
+  async function clearOfflineCache() {
+    const ok = await confirm({
+      title: "ล้างแคชรายการตรวจสอบออฟไลน์?",
+      description: "ข้อมูลรายการตรวจสอบออฟไลน์ที่ค้างอยู่ในเครื่องนี้จะถูกลบออกทั้งหมดและไม่สามารถกู้คืนได้",
+      confirmLabel: "ล้างแคช",
+      tone: "danger",
+    });
+    if (ok) {
       try {
         localStorage.removeItem(OFFLINE_CLAIMS_KEY);
         notifyOfflineDraftListeners();

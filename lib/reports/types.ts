@@ -88,7 +88,7 @@ export type ReportUnitItem = {
   defectsList: string | null;
 };
 
-export type InspectionReportData = {
+export type InspectionReportOverview = {
   plan: {
     id: number;
     planNo: string;
@@ -129,13 +129,19 @@ export type InspectionReportData = {
     passCount: number;
     rejectCount: number;
     decision: "ACCEPT" | "REJECT" | "PENDING";
-    sampledSerials: string[];
   };
   defectBreakdown: ReportDefectItem[];
+};
+
+export type InspectionReportDetails = {
   defectPhotos: ReportPhoto[];
   unitPhotos?: ReportUnitPhoto[];
   inspectedUnits: ReportUnitItem[];
   approvals: ReportApproval[];
+};
+
+export type InspectionReportData = InspectionReportOverview & InspectionReportDetails & {
+  qaSummary: { sampledSerials: string[] };
 };
 
 export type ReportsListItem = {

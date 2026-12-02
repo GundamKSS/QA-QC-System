@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createIslandStore, defaultNoticeDuration } from "@/components/shell/DynamicIslandProvider";
 import {
   getBackTarget,
   isIslandSuppressedRoute,
@@ -48,5 +49,41 @@ describe("Dynamic Island route metadata & scroll hysteresis", () => {
     expect(masterPageTitle("/master/models")).toBeTruthy();
     expect(masterPageTitle("/master/checklist-templates/5")).toBe("จัดลำดับเช็คลิสต์");
     expect(masterPageTitle("/plans")).toBeUndefined();
+  });
+
+  it("uses sensible auto-dismiss durations for live activity notice tones", () => {
+    expect(defaultNoticeDuration("loading")).toBe(0);
+    expect(defaultNoticeDuration("success")).toBe(3200);
+    expect(defaultNoticeDuration("info")).toBe(3200);
+    expect(defaultNoticeDuration("warning")).toBe(4500);
+    expect(defaultNoticeDuration("error")).toBe(5000);
+  });
+
+  it("supports prominent persistent error notices with action links and clean dismissal", () => {
+    const store = createIslandStore();
+    const id = store.notify({
+      id: "open-plan-duplicate",
+      tone: "error",
+      prominent: true,
+      durationMs: 0,
+      message: "ซ้ำกับแผน QP-2612-0001 — บันทึกซ้ำไม่ได้",
+      detail: "เลข Invoice TEST01 · รุ่น 251007-JET-1A เคยเปิดแผนไว้แล้ว",
+      action: { label: "ไปที่แผนเดิม", href: "/plans/1" },
+    });
+    expect(id).toBe("open-plan-duplicate");
+    expect(store.getSnapshot().notice).toMatchObject({
+      id: "open-plan-duplicate",
+      tone: "error",
+      prominent: true,
+      durationMs: 0,
+      action: { label: "ไปที่แผนเดิม", href: "/plans/1" },
+    });
+
+    // Dismissing a different id leaves the active duplicate notice intact.
+    store.dismissNotice("other-id");
+    expect(store.getSnapshot().notice?.id).toBe("open-plan-duplicate");
+
+    store.dismissNotice("open-plan-duplicate");
+    expect(store.getSnapshot().notice).toBeNull();
   });
 });

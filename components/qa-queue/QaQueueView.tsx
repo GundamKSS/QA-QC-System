@@ -34,7 +34,7 @@ type FilterKey =
   | "completed";
 
 export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) {
-  const { collapse } = useDynamicIslandActions();
+  const { collapse, notify } = useDynamicIslandActions();
   const [data, setData] = useState<QaQueuePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,9 +55,22 @@ export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) 
         throw new Error(`โหลดข้อมูลคิว QA ไม่สำเร็จ (รหัส ${res.status})`);
       }
       const json = await res.json();
-      setData(json.data ?? json);
+      const payload: QaQueuePayload = json.data ?? json;
+      setData(payload);
+      notify({
+        id: "qa-queue-refresh",
+        tone: "success",
+        message: "อัปเดตคิวตรวจ QA แล้ว",
+        detail: `${payload.queue.length} รายการ`,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการโหลดคิว QA");
+      const msg = err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการโหลดคิว QA";
+      setError(msg);
+      notify({
+        id: "qa-queue-refresh",
+        tone: "error",
+        message: msg,
+      });
     } finally {
       setLoading(false);
     }

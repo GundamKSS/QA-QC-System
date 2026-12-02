@@ -1,8 +1,10 @@
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
-import { computeDefectSampleMetrics, type ValidatedDefectSummaryInput } from "./metrics";
+import { computeDefectSampleMetrics, type ValidatedDefectSummaryInput } from "@/lib/reports/metrics";
 import type {
   InspectionReportData,
+  InspectionReportDetails,
+  InspectionReportOverview,
   ReportApproval,
   ReportDefectItem,
   ReportPhoto,
@@ -10,30 +12,29 @@ import type {
   ReportsListResponse,
   ReportUnitItem,
   ReportUnitPhoto,
-} from "./types";
+} from "@/lib/reports/types";
 
-/**
- * Loads the complete Official QC/QA Inspection Report for a given plan (Screen S15).
- */
-export async function loadInspectionReport(planId: number): Promise<InspectionReportData | null> {
+function reportQaDecision(status: string, required: number, sampled: number, rejected: number): InspectionReportOverview["qaSummary"]["decision"] {
+  if (sampled < required && status !== "COMPLETED") return "PENDING";
+  return rejected > 0 ? "REJECT" : "ACCEPT";
+}
+
+/** The plan, QC/QA totals and defect counts can render before the inspection log and evidence. */
+export async function loadInspectionReportOverview(planId: number): Promise<InspectionReportOverview | null> {
   const pool = await getPool();
 
   const schemaCheck = await pool.request().query<{
     has_fg_code: number | null;
     has_summary_table: number | null;
-    has_slot: number | null;
   }>(`
     SELECT
       COL_LENGTH(N'dbo.models', N'fg_code') AS has_fg_code,
-      OBJECT_ID(N'dbo.plan_defect_summaries', N'U') AS has_summary_table,
-      COL_LENGTH(N'dbo.media', N'photo_slot') AS has_slot
+      OBJECT_ID(N'dbo.plan_defect_summaries', N'U') AS has_summary_table
   `);
   const hasFgCode = schemaCheck.recordset[0]?.has_fg_code != null;
   const hasSummaryTable = schemaCheck.recordset[0]?.has_summary_table != null;
-  const hasPhotoSlot = schemaCheck.recordset[0]?.has_slot != null;
 
-  // 1. Plan, Document, Model, and Vendor Metadata
-  const planRes = await pool
+  const planQuery = pool
     .request()
     .input("planId", sql.BigInt, planId)
     .query(`
@@ -58,11 +59,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
         COALESCE(p.qc_required, 0) AS qc_required,
         p.qc_done_total,
         COALESCE(p.qa_required, 5) AS qa_required,
-        (
-          SELECT COUNT(*)
-            FROM dbo.unit_inspections ui
-           WHERE ui.plan_id = p.id AND ui.role = 'QA' AND ui.status = 'COMPLETED'
-        ) AS qa_done_total,
+        tally.*,
         COALESCE(p.aql_level, 'II') AS aql_level
       FROM dbo.plans p
       JOIN dbo.models m ON m.id = p.model_id
@@ -70,81 +67,26 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
       LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
       LEFT JOIN dbo.receipt_docs rd ON rd.id = p.receipt_doc_id
       LEFT JOIN dbo.vendors v ON v.id = rd.vendor_id
+      CROSS APPLY (
+        SELECT
+          COUNT(CASE WHEN ui.round_no = 1 THEN 1 END) AS first_round_count,
+          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 THEN 1 END) AS qc_count,
+          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.result = 'PASS' THEN 1 END) AS qc_pass_count,
+          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND (ui.result = 'CONCESSION' OR ui.action = 'CONCESSION') THEN 1 END) AS qc_concession_count,
+          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.action = 'REWORK' THEN 1 END) AS qc_rework_count,
+          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.action = 'REJECT' THEN 1 END) AS qc_reject_count,
+          COUNT(CASE WHEN ui.role = 'QA' THEN 1 END) AS qa_count,
+          COUNT(CASE WHEN ui.role = 'QA' AND ui.result = 'PASS' THEN 1 END) AS qa_pass_count,
+          COUNT(CASE WHEN ui.role = 'QA' AND (ui.result = 'NOT_PASSED' OR ui.action = 'REJECT') THEN 1 END) AS qa_reject_count,
+          COUNT(CASE WHEN ui.role = 'QA' AND ui.status = 'COMPLETED' THEN 1 END) AS qa_done_total
+        FROM dbo.unit_inspections ui
+        WHERE ui.plan_id = p.id
+      ) tally
       WHERE p.id = @planId
     `);
 
-  if (planRes.recordset.length === 0) return null;
-  const pRow = planRes.recordset[0];
-
-  // 2. Unit Inspections Log
-  const unitsRes = await pool
-    .request()
-    .input("planId", sql.BigInt, planId)
-    .query(`
-      SELECT
-        CAST(ui.id AS VARCHAR(36)) AS id,
-        ui.serial_pump,
-        ui.serial_motor,
-        ui.serial_supplier,
-        ui.role,
-        ui.cycle_no,
-        ui.round_no,
-        ui.result,
-        ui.action AS failure_decision,
-        COALESCE(u.full_name, u.employee_code, 'ผู้ตรวจ') AS inspector_name,
-        CONVERT(VARCHAR(33), ui.submitted_at, 126) AS completed_at,
-        (
-          SELECT STRING_AGG(d.name_th, N', ')
-            FROM dbo.item_results ir
-            JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
-            JOIN dbo.defects d ON d.id = idr.defect_id
-           WHERE ir.unit_inspection_id = ui.id
-        ) AS defects_list
-      FROM dbo.unit_inspections ui
-      LEFT JOIN dbo.users u ON u.id = ui.inspector_id
-      WHERE ui.plan_id = @planId
-      ORDER BY ui.round_no ASC, ui.cycle_no ASC, ui.started_at ASC
-    `);
-
-  const inspectedUnits: ReportUnitItem[] = unitsRes.recordset.map((row) => ({
-    id: String(row.id),
-    serialPump: String(row.serial_pump ?? "-"),
-    serialMotor: String(row.serial_motor ?? "-"),
-    serialSupplier: row.serial_supplier ? String(row.serial_supplier) : null,
-    role: row.role === "QA" ? "QA" : "QC",
-    cycleNo: Number(row.cycle_no ?? 1),
-    roundNo: Number(row.round_no ?? 1),
-    result: String(row.result ?? "IN_PROGRESS"),
-    failureDecision: row.failure_decision ? String(row.failure_decision) : null,
-    inspectorName: String(row.inspector_name),
-    completedAt: row.completed_at ? String(row.completed_at) : null,
-    defectsList: row.defects_list ? String(row.defects_list) : null,
-  }));
-
-  // 3. Calculate QC & QA Metrics (needed before defect sample rate calculation)
-  const qcUnits = inspectedUnits.filter((u) => u.role === "QC" && u.roundNo === 1);
-  const totalInspected = qcUnits.length;
-  const passCount = qcUnits.filter((u) => u.result === "PASS").length;
-  const concessionCount = qcUnits.filter((u) => u.result === "CONCESSION" || u.failureDecision === "CONCESSION").length;
-  const reworkCount = qcUnits.filter((u) => u.failureDecision === "REWORK").length;
-  const rejectCount = qcUnits.filter((u) => u.failureDecision === "REJECT").length;
-  const firstTimePassRate = totalInspected > 0 ? Number(((passCount / totalInspected) * 100).toFixed(1)) : 100;
-
-  const qaUnits = inspectedUnits.filter((u) => u.role === "QA");
-  const qaSampledCount = qaUnits.length;
-  const qaPassCount = qaUnits.filter((u) => u.result === "PASS").length;
-  const qaRejectCount = qaUnits.filter((u) => u.result === "NOT_PASSED" || u.failureDecision === "REJECT").length;
-  const qaRequired = Number(pRow.qa_required ?? 5);
-
-  let qaDecision: "ACCEPT" | "REJECT" | "PENDING" = "PENDING";
-  if (qaSampledCount >= qaRequired) {
-    qaDecision = qaRejectCount > 0 ? "REJECT" : "ACCEPT";
-  } else if (pRow.status === "COMPLETED") {
-    qaDecision = qaRejectCount > 0 ? "REJECT" : "ACCEPT";
-  }
-
-  // 4. Defect Analysis Breakdown (1 row per defect, Excel QIR format + per-plan rework summary)
-  const defectsRes = await pool
+  // One row per defect for the Excel QIR format and per-plan rework summary.
+  const defectsQuery = pool
     .request()
     .input("planId", sql.BigInt, planId)
     .query(`
@@ -190,11 +132,17 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
       ORDER BY COUNT(DISTINCT COALESCE(ui.parent_inspection_id, ui.id)) DESC, d.code ASC
     `);
 
+  const [planRes, defectsRes] = await Promise.all([planQuery, defectsQuery]);
+  const pRow = planRes.recordset[0];
+  if (!pRow) return null;
+
   const lotQty = Number(pRow.lot_qty ?? 1);
-  const sampleBase =
-    totalInspected > 0
-      ? totalInspected
-      : Math.max(inspectedUnits.filter((u) => u.roundNo === 1).length, Number(pRow.qc_done_total ?? 0), 1);
+  const qaRequired = Number(pRow.qa_required);
+  const totalInspected = Number(pRow.qc_count);
+  const passCount = Number(pRow.qc_pass_count);
+  const qaSampledCount = Number(pRow.qa_count);
+  const qaRejectCount = Number(pRow.qa_reject_count);
+  const sampleBase = totalInspected || Math.max(Number(pRow.first_round_count), Number(pRow.qc_done_total ?? 0), 1);
 
   const defectBreakdown: ReportDefectItem[] = defectsRes.recordset.map((row) => {
     const affectedUnitsCount = Number(row.affected_units_count);
@@ -225,8 +173,101 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     };
   });
 
-  // 4. Defect Photos & Videos from dbo.media with full inspection context
-  const photosRes = await pool
+  return {
+    plan: {
+      id: Number(pRow.id),
+      planNo: String(pRow.plan_no),
+      status: String(pRow.status),
+      createdAt: String(pRow.created_at),
+      updatedAt: String(pRow.updated_at),
+      docNo: String(pRow.doc_no ?? "-"),
+      docType: String(pRow.doc_type ?? "INVOICE"),
+      department: pRow.department ? String(pRow.department) : null,
+      vendorName: pRow.vendor_name ? String(pRow.vendor_name) : null,
+      vendorCode: pRow.vendor_code ? String(pRow.vendor_code) : null,
+      modelCode: String(pRow.model_code),
+      fgCode: pRow.fg_code ? String(pRow.fg_code) : null,
+      modelDescription: pRow.model_desc ? String(pRow.model_desc) : null,
+      brandName: String(pRow.brand_name),
+      brandGroup: String(pRow.brand_group ?? "OTHER"),
+      pumpType: pRow.pump_type ? String(pRow.pump_type) : null,
+      lotQty,
+      qcRequired: Number(pRow.qc_required),
+      qcDoneTotal: Number(pRow.qc_done_total ?? 0),
+      qaRequired,
+      qaDoneTotal: Number(pRow.qa_done_total ?? 0),
+      aqlLevel: String(pRow.aql_level),
+      aqlSampleSize: qaRequired,
+      aqlAcceptNum: 0,
+      aqlRejectNum: 1,
+    },
+    qcSummary: {
+      totalInspected,
+      passCount,
+      concessionCount: Number(pRow.qc_concession_count),
+      reworkCount: Number(pRow.qc_rework_count),
+      rejectCount: Number(pRow.qc_reject_count),
+      firstTimePassRate: totalInspected > 0 ? Number(((passCount / totalInspected) * 100).toFixed(1)) : 100,
+    },
+    qaSummary: {
+      totalSampled: qaSampledCount,
+      passCount: Number(pRow.qa_pass_count),
+      rejectCount: qaRejectCount,
+      decision: reportQaDecision(pRow.status, qaRequired, qaSampledCount, qaRejectCount),
+    },
+    defectBreakdown,
+  };
+}
+
+export async function loadInspectionReportDetails(planId: number): Promise<InspectionReportDetails | null> {
+  const pool = await getPool();
+  const planRes = await pool
+    .request()
+    .input("planId", sql.BigInt, planId)
+    .query<{ model_code: string; status: string; created_at: string; qa_required: number; has_slot: number | null }>(`
+      SELECT
+        m.code AS model_code,
+        p.status,
+        CONVERT(VARCHAR(33), p.created_at, 126) AS created_at,
+        COALESCE(p.qa_required, 5) AS qa_required,
+        COL_LENGTH(N'dbo.media', N'photo_slot') AS has_slot
+      FROM dbo.plans p
+      JOIN dbo.models m ON m.id = p.model_id
+      WHERE p.id = @planId
+    `);
+  const plan = planRes.recordset[0];
+  if (!plan) return null;
+
+  const unitsQuery = pool
+    .request()
+    .input("planId", sql.BigInt, planId)
+    .query(`
+      SELECT
+        CAST(ui.id AS VARCHAR(36)) AS id,
+        ui.serial_pump,
+        ui.serial_motor,
+        ui.serial_supplier,
+        ui.role,
+        ui.cycle_no,
+        ui.round_no,
+        ui.result,
+        ui.action AS failure_decision,
+        COALESCE(u.full_name, u.employee_code, 'ผู้ตรวจ') AS inspector_name,
+        CONVERT(VARCHAR(33), ui.submitted_at, 126) AS completed_at,
+        (
+          SELECT STRING_AGG(d.name_th, N', ')
+            FROM dbo.item_results ir
+            JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
+            JOIN dbo.defects d ON d.id = idr.defect_id
+           WHERE ir.unit_inspection_id = ui.id
+        ) AS defects_list
+      FROM dbo.unit_inspections ui
+      LEFT JOIN dbo.users u ON u.id = ui.inspector_id
+      WHERE ui.plan_id = @planId
+      ORDER BY ui.round_no ASC, ui.cycle_no ASC, ui.started_at ASC
+    `);
+
+  const photosQuery = pool
     .request()
     .input("planId", sql.BigInt, planId)
     .query(`
@@ -292,36 +333,8 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
       ORDER BY ui.round_no ASC, ui.cycle_no ASC, ci.seq ASC, m.captured_at ASC
     `);
 
-  const modelCodeStr = String(pRow.model_code ?? "-");
-  const defectPhotos: ReportPhoto[] = photosRes.recordset.map((row) => ({
-    id: String(row.id),
-    unitId: row.unit_id ? String(row.unit_id) : undefined,
-    kind: row.kind === "VIDEO" ? "VIDEO" : "PHOTO",
-    role: row.role === "QA" ? "QA" : "QC",
-    roundNo: Number(row.round_no ?? 1),
-    cycleNo: Number(row.cycle_no ?? 1),
-    modelCode: modelCodeStr,
-    serialPump: String(row.serial_pump ?? "-"),
-    serialMotor: String(row.serial_motor ?? "-"),
-    itemSeq: row.item_seq != null ? Number(row.item_seq) : null,
-    topicCode: row.topic_code ? String(row.topic_code) : null,
-    itemTitle: row.item_title ? String(row.item_title) : null,
-    itemRemark: row.item_remark ? String(row.item_remark) : null,
-    defectCode: row.defect_code ? String(row.defect_code) : null,
-    defectName: String(row.defect_name),
-    part: row.part ? String(row.part) : null,
-    severity: (["CRITICAL", "MAJOR", "MINOR"].includes(row.severity) ? row.severity : "MAJOR") as "CRITICAL" | "MAJOR" | "MINOR",
-    dispositionApplied: row.disposition_applied ? String(row.disposition_applied) : null,
-    uri: String(row.uri),
-    mime: String(row.mime ?? (row.kind === "VIDEO" ? "video/mp4" : "image/jpeg")),
-    capturedAt: String(row.captured_at),
-    inspectorName: String(row.inspector_name),
-  }));
-
-  // 5.5 Unit Walkaround Photos (owner_type = 'UNIT_INSPECTION')
-  const unitPhotos: ReportUnitPhoto[] = [];
-  if (hasPhotoSlot) {
-    const unitPhotosRes = await pool
+  // Unit walkaround photos are available after the photo-slot migration.
+  const unitPhotosQuery = plan.has_slot == null ? null : pool
       .request()
       .input("planId", sql.BigInt, planId)
       .query(`
@@ -363,29 +376,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
           m.captured_at ASC
       `);
 
-    for (const row of unitPhotosRes.recordset) {
-      unitPhotos.push({
-        id: String(row.id),
-        unitId: String(row.unit_id),
-        role: row.role === "QA" ? "QA" : "QC",
-        roundNo: Number(row.round_no ?? 1),
-        cycleNo: Number(row.cycle_no ?? 1),
-        modelCode: modelCodeStr,
-        serialPump: String(row.serial_pump ?? "-"),
-        serialMotor: row.serial_motor ? String(row.serial_motor) : null,
-        result: String(row.result ?? "PASS"),
-        slot: String(row.photo_slot),
-        caption: String(row.caption),
-        uri: String(row.uri),
-        mime: String(row.mime ?? "image/jpeg"),
-        capturedAt: String(row.captured_at),
-        inspectorName: String(row.inspector_name),
-      });
-    }
-  }
-
-  // 6. Approvals & Signatures from plan_status_history and inspection creators
-  const historyRes = await pool
+  const historyQuery = pool
     .request()
     .input("planId", sql.BigInt, planId)
     .query(`
@@ -400,6 +391,75 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
       ORDER BY psh.id ASC
     `);
 
+  const [unitsRes, photosRes, unitPhotosRes, historyRes] = await Promise.all([
+    unitsQuery,
+    photosQuery,
+    unitPhotosQuery,
+    historyQuery,
+  ]);
+
+  const inspectedUnits: ReportUnitItem[] = unitsRes.recordset.map((row) => ({
+    id: String(row.id),
+    serialPump: String(row.serial_pump ?? "-"),
+    serialMotor: String(row.serial_motor ?? "-"),
+    serialSupplier: row.serial_supplier ? String(row.serial_supplier) : null,
+    role: row.role === "QA" ? "QA" : "QC",
+    cycleNo: Number(row.cycle_no ?? 1),
+    roundNo: Number(row.round_no ?? 1),
+    result: String(row.result ?? "IN_PROGRESS"),
+    failureDecision: row.failure_decision ? String(row.failure_decision) : null,
+    inspectorName: String(row.inspector_name),
+    completedAt: row.completed_at ? String(row.completed_at) : null,
+    defectsList: row.defects_list ? String(row.defects_list) : null,
+  }));
+
+  const modelCodeStr = plan.model_code;
+  const defectPhotos: ReportPhoto[] = photosRes.recordset.map((row) => ({
+    id: String(row.id),
+    unitId: row.unit_id ? String(row.unit_id) : undefined,
+    kind: row.kind === "VIDEO" ? "VIDEO" : "PHOTO",
+    role: row.role === "QA" ? "QA" : "QC",
+    roundNo: Number(row.round_no ?? 1),
+    cycleNo: Number(row.cycle_no ?? 1),
+    modelCode: modelCodeStr,
+    serialPump: String(row.serial_pump ?? "-"),
+    serialMotor: String(row.serial_motor ?? "-"),
+    itemSeq: row.item_seq != null ? Number(row.item_seq) : null,
+    topicCode: row.topic_code ? String(row.topic_code) : null,
+    itemTitle: row.item_title ? String(row.item_title) : null,
+    itemRemark: row.item_remark ? String(row.item_remark) : null,
+    defectCode: row.defect_code ? String(row.defect_code) : null,
+    defectName: String(row.defect_name),
+    part: row.part ? String(row.part) : null,
+    severity: (["CRITICAL", "MAJOR", "MINOR"].includes(row.severity) ? row.severity : "MAJOR") as "CRITICAL" | "MAJOR" | "MINOR",
+    dispositionApplied: row.disposition_applied ? String(row.disposition_applied) : null,
+    uri: String(row.uri),
+    mime: String(row.mime ?? (row.kind === "VIDEO" ? "video/mp4" : "image/jpeg")),
+    capturedAt: String(row.captured_at),
+    inspectorName: String(row.inspector_name),
+  }));
+
+  const unitPhotos: ReportUnitPhoto[] = (unitPhotosRes?.recordset ?? []).map((row) => ({
+    id: String(row.id),
+    unitId: String(row.unit_id),
+    role: row.role === "QA" ? "QA" : "QC",
+    roundNo: Number(row.round_no ?? 1),
+    cycleNo: Number(row.cycle_no ?? 1),
+    modelCode: modelCodeStr,
+    serialPump: String(row.serial_pump ?? "-"),
+    serialMotor: row.serial_motor ? String(row.serial_motor) : null,
+    result: String(row.result ?? "PASS"),
+    slot: String(row.photo_slot),
+    caption: String(row.caption),
+    uri: String(row.uri),
+    mime: String(row.mime ?? "image/jpeg"),
+    capturedAt: String(row.captured_at),
+    inspectorName: String(row.inspector_name),
+  }));
+
+  const qaUnits = inspectedUnits.filter((unit) => unit.role === "QA");
+  const qaRejectCount = qaUnits.filter((unit) => unit.result === "NOT_PASSED" || unit.failureDecision === "REJECT").length;
+  const qaDecision = reportQaDecision(plan.status, plan.qa_required, qaUnits.length, qaRejectCount);
   const primaryQcInspector = inspectedUnits.find((u) => u.role === "QC")?.inspectorName ?? "เจ้าหน้าที่ตรวจสอบ QC";
   const qcReviewEntry = historyRes.recordset.findLast((r) => r.to_status === "QA_PENDING" || r.to_status === "QA_IN_PROGRESS" || r.to_status === "QC_COMPLETED");
   const qaApprovalEntry = historyRes.recordset.findLast((r) => r.to_status === "COMPLETED");
@@ -410,7 +470,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
       title: "ผู้ตรวจสอบคุณภาพ (QC Inspector)",
       name: primaryQcInspector,
       employeeCode: "QC Team",
-      signedAt: pRow.created_at,
+      signedAt: plan.created_at,
       status: "APPROVED",
     },
     {
@@ -431,54 +491,24 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     },
   ];
 
+  return { inspectedUnits, defectPhotos, unitPhotos, approvals };
+}
+
+/** Keeps the original complete response for callers that do not request a report section. */
+export async function loadInspectionReport(planId: number): Promise<InspectionReportData | null> {
+  const [overview, details] = await Promise.all([
+    loadInspectionReportOverview(planId),
+    loadInspectionReportDetails(planId),
+  ]);
+  if (!overview || !details) return null;
+
   return {
-    plan: {
-      id: Number(pRow.id),
-      planNo: String(pRow.plan_no),
-      status: String(pRow.status),
-      createdAt: String(pRow.created_at),
-      updatedAt: String(pRow.updated_at),
-      docNo: String(pRow.doc_no ?? "-"),
-      docType: String(pRow.doc_type ?? "INVOICE"),
-      department: pRow.department ? String(pRow.department) : null,
-      vendorName: pRow.vendor_name ? String(pRow.vendor_name) : null,
-      vendorCode: pRow.vendor_code ? String(pRow.vendor_code) : null,
-      modelCode: String(pRow.model_code),
-      fgCode: pRow.fg_code ? String(pRow.fg_code) : null,
-      modelDescription: pRow.model_desc ? String(pRow.model_desc) : null,
-      brandName: String(pRow.brand_name),
-      brandGroup: String(pRow.brand_group ?? "OTHER"),
-      pumpType: pRow.pump_type ? String(pRow.pump_type) : null,
-      lotQty,
-      qcRequired: Number(pRow.qc_required),
-      qcDoneTotal: Number(pRow.qc_done_total ?? 0),
-      qaRequired,
-      qaDoneTotal: Number(pRow.qa_done_total ?? 0),
-      aqlLevel: String(pRow.aql_level),
-      aqlSampleSize: qaRequired,
-      aqlAcceptNum: 0,
-      aqlRejectNum: 1,
-    },
-    qcSummary: {
-      totalInspected,
-      passCount,
-      concessionCount,
-      reworkCount,
-      rejectCount,
-      firstTimePassRate,
-    },
+    ...overview,
+    ...details,
     qaSummary: {
-      totalSampled: qaSampledCount,
-      passCount: qaPassCount,
-      rejectCount: qaRejectCount,
-      decision: qaDecision,
-      sampledSerials: qaUnits.map((u) => u.serialPump).filter(Boolean),
+      ...overview.qaSummary,
+      sampledSerials: details.inspectedUnits.filter((unit) => unit.role === "QA").map((unit) => unit.serialPump).filter(Boolean),
     },
-    defectBreakdown,
-    defectPhotos,
-    unitPhotos,
-    inspectedUnits,
-    approvals,
   };
 }
 

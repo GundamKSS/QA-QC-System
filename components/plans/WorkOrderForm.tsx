@@ -57,7 +57,7 @@ export function WorkOrderForm({
   plan, nextSeq, inspectors, today,
 }: { plan: WorkOrderPlan; nextSeq: number; inspectors: Inspector[]; today: string }) {
   const [state, action, pending] = useApiAction(`/api/plans/${plan.id}/work-orders`, idle, failed);
-  const values: WorkOrderFormValues = state.status === "error" ? state.values : { calledDate: today, calledQty: "", remarks: "", assignees: [], assigneeTargets: [] };
+  const values: WorkOrderFormValues = state.status === "error" ? state.values : { calledDate: today, calledQty: plan.lotQty === 1 ? "1" : "", remarks: "", assignees: [], assigneeTargets: [] };
   // Re-key on every answer or new sequence so a refused form comes back exactly as typed, but a new call-in starts clean.
   return (
     <FormBody

@@ -359,8 +359,8 @@ export function EditPlanButton({
           </label>
 
           {state.status === "error" && (
-            <p role="alert" className="rounded-control border border-red-800/60 bg-red-950/40 p-2.5 text-sm text-red-300">
-              {state.message}
+            <p role="alert" className="rounded-control border-2 border-[#dc2626] bg-[#fef2f2] p-2.5 text-sm font-semibold text-[#991b1b]">
+              ✕ {state.message}
             </p>
           )}
 
@@ -567,8 +567,8 @@ export function SubmitToQaButton({
           </label>
 
           {state.status === "error" && (
-            <p role="alert" className="text-sm text-red-300 bg-red-950/40 border border-red-800/60 rounded-control p-2.5">
-              {state.message}
+            <p role="alert" className="rounded-control border-2 border-[#dc2626] bg-[#fef2f2] p-2.5 text-sm font-semibold text-[#991b1b]">
+              ✕ {state.message}
             </p>
           )}
 

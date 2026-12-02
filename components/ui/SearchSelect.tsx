@@ -90,6 +90,7 @@ export function SearchSelect({
       if (shown[active]) pick(shown[active]);
     } else if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
     }
   }
@@ -120,7 +121,7 @@ export function SearchSelect({
         <span aria-hidden="true" className="shrink-0 text-xs text-ti-500">▾</span>
       </button>
       {open && (
-        <div className="absolute left-0 right-0 z-50 mt-1 rounded-control border border-carbon-600 bg-carbon-900 shadow-lg shadow-black/40">
+        <div className="absolute left-0 right-0 z-50 mt-1 min-w-full rounded-control border border-carbon-600 bg-carbon-900 shadow-lg shadow-black/40">
           <input
             ref={search}
             type="search"

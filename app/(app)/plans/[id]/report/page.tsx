@@ -1,8 +1,8 @@
-import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { requirePageAccess } from "@/lib/auth/dal";
 import { InspectionReportView } from "@/components/reports/InspectionReportView";
+import { InspectionReportLoading } from "@/components/reports/InspectionReportLoading";
 
 export const metadata = {
   title: "รายงานผลการตรวจคุณภาพ (Inspection Report) | QA & QC System",
@@ -15,7 +15,7 @@ export default function PlanReportPage({
   params: Promise<{ id: string }>;
 }) {
   return (
-    <Suspense fallback={<CompressorLoader label="กำลังโหลด…" />}>
+    <Suspense fallback={<InspectionReportLoading />}>
       <PlanReportContent params={params} />
     </Suspense>
   );
@@ -34,5 +34,5 @@ async function PlanReportContent({
     user.programRole === "DEV" ||
     user.roles.some((r) => ["ADMIN", "QC_HEAD", "QA_HEAD", "QC_INSPECTOR", "QA_INSPECTOR"].includes(r));
 
-  return <InspectionReportView planId={Number(id)} canViewPlan={canViewPlan} canEditSummary={canEditSummary} />;
+  return <InspectionReportView key={id} planId={Number(id)} canViewPlan={canViewPlan} canEditSummary={canEditSummary} />;
 }

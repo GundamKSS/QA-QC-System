@@ -1,10 +1,11 @@
 import { revalidatePath } from "next/cache";
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
+import { readQuery } from "@/lib/api/query";
 import { apiData, apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { actorIdOf, NO_ACCOUNT, PLAN_NOT_FOUND, planIdOf } from "@/lib/plans/api";
-import { loadInspectionReport, savePlanDefectSummaries } from "@/lib/reports/inspection-report";
+import { loadInspectionReport, loadInspectionReportDetails, loadInspectionReportOverview, savePlanDefectSummaries } from "@/lib/reports/inspection-report";
 import { parseDefectSummaryPayload } from "@/lib/reports/metrics";
 
 const SUMMARY_EDITOR_ROLES = new Set([
@@ -31,8 +32,16 @@ export async function GET(
   if ("response" in guard) return guard.response;
   if (planId === null) return apiError(404, PLAN_NOT_FOUND);
 
+  const { section } = readQuery(request);
+  if (section !== undefined && section !== "overview" && section !== "details") {
+    return apiError(422, "ส่วนของรายงานที่ระบุไม่ถูกต้อง");
+  }
+
   try {
-    const report = await loadInspectionReport(planId);
+    const loadReport = section === "overview"
+      ? loadInspectionReportOverview
+      : section === "details" ? loadInspectionReportDetails : loadInspectionReport;
+    const report = await loadReport(planId);
     if (!report) return apiError(404, PLAN_NOT_FOUND);
 
     return apiData(report);

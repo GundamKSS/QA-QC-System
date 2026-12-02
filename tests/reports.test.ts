@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   resolveActorId: vi.fn(),
   loadReportsList: vi.fn(),
   loadInspectionReport: vi.fn(),
+  loadInspectionReportOverview: vi.fn(),
+  loadInspectionReportDetails: vi.fn(),
   savePlanDefectSummaries: vi.fn(),
 }));
 
@@ -21,6 +23,8 @@ vi.mock("@/lib/db/config", () => ({ dbConfigured: () => true }));
 vi.mock("@/lib/reports/inspection-report", () => ({
   loadReportsList: mocks.loadReportsList,
   loadInspectionReport: mocks.loadInspectionReport,
+  loadInspectionReportOverview: mocks.loadInspectionReportOverview,
+  loadInspectionReportDetails: mocks.loadInspectionReportDetails,
   savePlanDefectSummaries: mocks.savePlanDefectSummaries,
 }));
 
@@ -229,6 +233,41 @@ describe("Reports API — Access Control, Delivery, & Defect Summary Saving", ()
     expect(json.qcSummary.firstTimePassRate).toBe(100);
     expect(json.qaSummary.decision).toBe("ACCEPT");
     expect(json.approvals).toHaveLength(1);
+    expect(mocks.loadInspectionReport).toHaveBeenCalledWith(1);
+  });
+
+  it.each([
+    ["overview", mocks.loadInspectionReportOverview, mocks.loadInspectionReportDetails],
+    ["details", mocks.loadInspectionReportDetails, mocks.loadInspectionReportOverview],
+  ])("loads only the requested %s section", async (section, selected, deferred) => {
+    const payload = section === "overview"
+      ? { plan: sampleReport.plan, qcSummary: sampleReport.qcSummary, defectBreakdown: [] }
+      : { defectPhotos: [], inspectedUnits: [], approvals: sampleReport.approvals };
+    selected.mockResolvedValue(payload);
+    const res = await getReport(new Request(`http://localhost:3000/api/plans/4/report?section=${section}`), {
+      params: Promise.resolve({ id: "4" }),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(payload);
+    expect(selected).toHaveBeenCalledWith(4);
+    expect(deferred).not.toHaveBeenCalled();
+    expect(mocks.loadInspectionReport).not.toHaveBeenCalled();
+  });
+
+  it("rejects unauthenticated details requests before loading evidence", async () => {
+    mocks.getCurrentUser.mockResolvedValue(null);
+    const res = await getReport(new Request("http://localhost:3000/api/plans/4/report?section=details"), {
+      params: Promise.resolve({ id: "4" }),
+    });
+    expect(res.status).toBe(401);
+    expect(mocks.loadInspectionReportDetails).not.toHaveBeenCalled();
+  });
+
+  it("rejects repeated report sections", async () => {
+    const res = await getReport(new Request("http://localhost:3000/api/plans/4/report?section=details&section=overview"), {
+      params: Promise.resolve({ id: "4" }),
+    });
+    expect(res.status).toBe(422);
   });
 
   it("saves defect summaries via PUT for QC/QA/Admin roles and forbids read-only roles", async () => {

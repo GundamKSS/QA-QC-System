@@ -2,8 +2,8 @@
 
 import { AppBack } from "@/components/ui/AppBack";
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { LoadError } from "@/components/feedback/LoadError";
+import { useEffect, useRef, type ReactNode } from "react";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import type { OpenPlanPrefill } from "@/lib/plans/open-query";
 import { OpenPlanForm } from "./OpenPlanForm";
 import { useOpenPlanData } from "./useOpenPlanData";
@@ -25,9 +25,35 @@ type Props = {
  */
 export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
   const { data, loading, error, reload } = useOpenPlanData(openedId);
+  const { notify, dismissNotice } = useDynamicIslandActions();
+  const notifiedOpenedIdRef = useRef<number | null>(null);
+  const openedPlan = data?.opened ?? null;
 
+  useEffect(() => {
+    if (!openedPlan || notifiedOpenedIdRef.current === openedPlan.id) return;
+    notifiedOpenedIdRef.current = openedPlan.id;
+    notify({
+      id: `plan-opened-${openedPlan.id}`,
+      tone: "success",
+      message: `เปิดแผน ${openedPlan.planNo} เรียบร้อยแล้ว`,
+      detail: `${openedPlan.modelCode} · QC ต้องตรวจ ${openedPlan.qcRequired} เครื่อง`,
+    });
+  }, [openedPlan, notify]);
+
+  const unavailable = [
+    data?.options.vendors.length === 0 && "ยังไม่มี Vendor จาก Demand Planning",
+    data?.options.models.length === 0 && "ยังไม่มีรุ่นสินค้าที่ใช้งานอยู่",
+  ].filter(Boolean).join(" · ");
+  const loadNotice = error || unavailable;
+  useEffect(() => {
+    if (!loadNotice) return;
+    const id = notify({ id: "open-plan-options", tone: "error", message: loadNotice, durationMs: 0 });
+    return () => dismissNotice(id);
+  }, [loadNotice, notify, dismissNotice]);
+
+  const retry = <button type="button" onClick={reload} className="min-h-11 rounded-control border border-carbon-600 px-3 text-sm">โหลดข้อมูลอีกครั้ง</button>;
   if (!data) {
-    return <Shell>{error ? <LoadError message={error} onRetry={reload} /> : <div role="status" aria-label="กำลังโหลดฟอร์ม" className="app-panel h-72 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />}</Shell>;
+    return <Shell>{error ? retry : <div role="status" aria-label="กำลังโหลดฟอร์ม" className="app-panel h-72 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />}</Shell>;
   }
 
   const { opened, options } = data;
@@ -37,28 +63,18 @@ export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
 
   return (
     <Shell>
-      {error && <LoadError message={error} onRetry={reload} />}
+      {error && retry}
       {opened && next && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-panel border border-pass/40 bg-carbon-800 px-4 py-3 text-sm">
-          <p className="min-w-0 flex-1 text-ti-200">
-            เปิดแผน <span className="whitespace-nowrap font-mono font-semibold text-pass">{opened.planNo}</span> แล้ว — {opened.modelCode} · QC ต้องตรวจ {opened.qcRequired} จาก {opened.lotQty.toLocaleString("th-TH")} เครื่อง
-          </p>
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
             <Link href={`/plans/${opened.id}`} className="inline-flex h-10 items-center rounded-control border border-ti-600 px-3 text-sm text-ti-200 hover:border-ti-400">
-              ดูแผน
+              ดูแผน {opened.planNo}
             </Link>
             <Link href={`/plans/new?${next}`} className="inline-flex h-10 items-center rounded-control border border-ember-500/70 px-3 text-sm text-ember-400 hover:bg-ember-500/10">
               เปิด Model ถัดไปใน{opened.docType === "INVOICE" ? " Invoice" : " PO"} นี้
             </Link>
-          </div>
         </div>
       )}
-      {options.vendors.length === 0 || options.models.length === 0 ? (
-        <p role="alert" className="rounded-control border border-ember-500/50 bg-carbon-800 px-3 py-2 text-sm text-ember-400">
-          {options.vendors.length === 0 && "ยังไม่มี Vendor จาก Demand Planning — รอฝ่าย Demand ลงแผนก่อนจึงเปิดแผนได้ "}
-          {options.models.length === 0 && "ยังไม่มี Model ที่ใช้งานอยู่ — เพิ่มที่หน้าข้อมูลหลักก่อนเปิดแผน"}
-        </p>
-      ) : (
+      {unavailable ? (!error && retry) : (
         <div aria-busy={loading} className={`transition-opacity ${loading ? "opacity-60" : ""}`}>
           {/* Re-keyed after a save so "เปิด Model ถัดไป" starts from a clean form; keyed by the data, not the address, so it flips once, when the new data is here. */}
           <OpenPlanForm key={`${opened?.id ?? "new"}-${start.docType}-${start.vendorId}-${start.docNo}`} options={options} settings={data.settings} today={data.today} prefill={start} />
@@ -71,6 +87,7 @@ export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-w-0 w-full space-y-5 p-4 sm:p-6">
+      <PageIsland title="เปิดแผนตรวจ" />
       <AppBack href="/plans">กลับไปรายการแผน</AppBack>
       <header className="space-y-1">
         <h1 className="text-2xl text-ti-50">เปิดแผนตรวจ</h1>

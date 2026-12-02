@@ -13,6 +13,7 @@ import { DynamicIslandProvider } from "@/components/shell/DynamicIslandProvider"
 import { OfflineRunnerHost } from "@/components/inspections/OfflineRunnerHost";
 import { TopAppBar } from "@/components/shell/TopAppBar";
 import { NotificationProvider } from "@/components/notifications/NotificationProvider";
+import { ConfirmDialogProvider } from "@/components/feedback/ConfirmDialogProvider";
 import { AppHoverMotion } from "@/components/shell/AppHoverMotion";
 
 export const viewport: Viewport = {
@@ -38,30 +39,32 @@ async function AppShellContent({ children }: { children: React.ReactNode }) {
       <AppHoverMotion />
       <IdleTimeoutGuard policy={devicePolicy} />
       <NotificationProvider key={user.id} userId={user.id}>
-        <DynamicIslandProvider>
-          {/* Desktop/Tablet icon rail (hidden on mobile & print) — floats over the full-width content */}
-          <div className="print:hidden">
-            <AppSidebar user={user} />
-          </div>
-
-          {/* App-wide floating Dynamic Island (morphs per active page on scroll) */}
-          <DynamicIsland roles={user.roles} programRole={user.programRole} />
-
-          {/* Main App Content Area */}
-          <div className="flex-1 flex flex-col min-w-0 print:block">
+        <ConfirmDialogProvider>
+          <DynamicIslandProvider>
+            {/* Desktop/Tablet icon rail (hidden on mobile & print) — floats over the full-width content */}
             <div className="print:hidden">
-              <TopAppBar roles={user.roles} programRole={user.programRole} />
+              <AppSidebar user={user} />
             </div>
-            <main className="app-page-area min-w-0 w-full flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-8 sm:pl-[80px] print:!p-0 print:!m-0">
-              <OfflineRunnerHost>{children}</OfflineRunnerHost>
-            </main>
-          </div>
 
-          {/* Mobile Bottom Tab Bar (hidden on desktop & print) */}
-          <div className="print:hidden">
-            <BottomTabBar roles={user.roles} programRole={user.programRole} />
-          </div>
-        </DynamicIslandProvider>
+            {/* App-wide floating Dynamic Island (morphs per active page on scroll) */}
+            <DynamicIsland roles={user.roles} programRole={user.programRole} />
+
+            {/* Main App Content Area */}
+            <div className="flex-1 flex flex-col min-w-0 print:block">
+              <div className="print:hidden">
+                <TopAppBar roles={user.roles} programRole={user.programRole} />
+              </div>
+              <main className="app-page-area min-w-0 w-full flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-8 sm:pl-[80px] print:!p-0 print:!m-0">
+                <OfflineRunnerHost>{children}</OfflineRunnerHost>
+              </main>
+            </div>
+
+            {/* Mobile Bottom Tab Bar (hidden on desktop & print) */}
+            <div className="print:hidden">
+              <BottomTabBar roles={user.roles} programRole={user.programRole} />
+            </div>
+          </DynamicIslandProvider>
+        </ConfirmDialogProvider>
       </NotificationProvider>
     </div>
   );

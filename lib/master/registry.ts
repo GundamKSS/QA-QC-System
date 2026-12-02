@@ -121,7 +121,7 @@ export const MASTERS: readonly MasterDef[] = [
       { key: "description", label: "คำอธิบาย", kind: "text", max: 400, wide: false },
       { key: "brand_id", label: "ยี่ห้อ", kind: "ref", required: true, ref: { table: "brands", labelColumn: "name" } },
       { key: "pump_type_id", label: "ประเภทปั๊ม", kind: "ref", ref: { table: "pump_types", labelColumn: "name" } },
-      { key: "vendor_id", label: "Vendor ตั้งต้น", kind: "ref", ref: { table: "vendors", labelColumn: "name" }, help: "เติมอัตโนมัติตอนเปิดแผน (เปลี่ยนได้)" },
+      { key: "vendor_id", label: "Vendor ตั้งต้น", kind: "ref", ref: { table: "vendors", labelColumn: "name" }, help: "ดึงไปแสดงอัตโนมัติตอนเปิดแผน (ล็อกตามรุ่นสินค้า)" },
       { key: "origin", label: "แหล่งที่มา", kind: "enum", required: true, default: "IMPORTED", options: [{ value: "IMPORTED", label: "นำเข้า" }, { value: "DOMESTIC", label: "ผลิตเอง" }] },
       {
         key: "default_aql_level", label: "AQL ตั้งต้น", kind: "enum", help: "เว้นว่าง = ตามแหล่งที่มา",

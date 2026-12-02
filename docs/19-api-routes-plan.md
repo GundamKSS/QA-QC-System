@@ -40,6 +40,7 @@
 | 6 | `POST /api/auth/login` · `POST /api/auth/logout` (ย้ายจาก `/auth/logout`) | `login`, route ออกจากระบบเดิม | ✅ เลือกทาง A (รอ hydrate) — ดู §6 · ลบ `login/actions.ts` แล้ว: **ไม่เหลือ Server Action ในโปรเจกต์** |
 | ตรวจเครื่อง | `POST /api/inspections/claim` · `GET /api/inspections/template` | จองตามโควตาในธุรกรรมเดียว ตรวจบัญชีเดิมเมื่อส่งคิวออฟไลน์ และใช้เวอร์ชันที่ตรึงไว้เมื่อระบุ inspectionId | ✅ |
 | ผลตรวจ | `POST /api/inspections/[id]/cancel` · `…/[id]/submit` | คืนเครื่องซ้ำได้โดยผู้จองเดิม และบันทึกผลตามผู้จอง แผน ใบงาน และฝั่งตรวจของรายการ | ✅ |
+| รายงานผลตรวจ | `GET /api/plans/[id]/report` | `?section=overview` ส่งข้อมูลแผน ยอด QC/QA และสรุปข้อบกพร่อง · `?section=details` ส่งประวัติรายเครื่อง หลักฐาน และการลงนาม · ค่าเริ่มต้นส่งรายงานฉบับเต็ม | ✅ |
 | 7 | เก็บกวาด: README/docs/คอมเมนต์ให้ตรงกับของจริง, ตรวจลิงก์เอกสาร, ตรวจรวมสุดท้าย (§8) | | ✅ |
 
 `/api/notifications` (GET) และ `POST /api/notifications/read` (บันทึกสถานะอ่านแล้ว + ประวัติแจ้งเตือนข้ามอุปกรณ์ลง `dbo.notification_reads`) ✅ · `GET/POST /api/admin/devices` · `PATCH /api/admin/devices/[id]` · `POST /api/admin/devices/unbind` (ทะเบียนอุปกรณ์ส่วนกลาง + Idle Timeout FR-AUTH-05) ✅ · `GET /api/admin/audit` (Audit Log Viewer แบ่งหน้า + กรอง) ✅ · `GET/POST /api/master/model-checklists` (สร้างชื่อเทมเพลตและข้อตรวจพร้อมกันในเวอร์ชันแรกด้วย `isNewTemplate` (รหัสซ้ำตอบ 409), รองรับ Template ฝั่งตรวจ `QC` / `QA` / `BOTH`, ผูก Defect เจาะจงรายหัวข้อ, สลับเวอร์ชัน, และ `action: "update_master_defect"` อัปเดตกลับ Master Defect แบบ Two-Way Sync) ✅ · ขั้น 0 = โครงกลาง `lib/api/` (✅)

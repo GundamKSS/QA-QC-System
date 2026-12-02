@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import { defaultValues, displayValue } from "@/lib/master/form";
@@ -17,7 +17,7 @@ import { MasterRecords } from "./MasterRecords";
 import { ModelChecklistConfiguratorView } from "./ModelChecklistConfiguratorView";
 import { TemplateInspectOverviewModal } from "./TemplateDefectModals";
 import { useMasterTable } from "./useMasterTable";
-import { PageIsland } from "@/components/shell/DynamicIslandProvider";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import "./master-table.css";
 
 type Props = {
@@ -59,6 +59,7 @@ export function MasterTableView(props: Props) {
 }
 
 function MasterTableList({ def, canEdit, canEditChecklist, values }: Props) {
+  const { notify } = useDynamicIslandActions();
   const [previewTemplateId, setPreviewTemplateId] = useState<number | null>(null);
   const [formPending, setFormPending] = useState(false);
   const { data, loading, error, reload } = useMasterTable(def.slug, values);
@@ -74,6 +75,24 @@ function MasterTableList({ def, canEdit, canEditChecklist, values }: Props) {
   const pageSize = data?.pageSize ?? 0;
   const pages = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1;
   const savedRow = saved !== null ? rows.find((row) => row.id === saved) : undefined;
+  const savedLabel = savedRow ? displayValue(def.fields[0], savedRow.values[def.fields[0].key]) : undefined;
+  const announcedSaved = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (saved === null) {
+      announcedSaved.current = null;
+      return;
+    }
+    const key = `${def.slug}:${saved}`;
+    if (announcedSaved.current === key) return;
+    announcedSaved.current = key;
+    notify({
+      id: "master-save",
+      tone: "success",
+      message: `บันทึก${def.singular}แล้ว`,
+      detail: savedLabel,
+    });
+  }, [def.slug, def.singular, saved, savedLabel, notify]);
   // A form is drawn only from data that has what it needs (the options, the row being edited), and stays while a
   // reload runs, so switching a row on/off in the list under an open form doesn't wipe what was typed.
   const options = data?.options ?? null;

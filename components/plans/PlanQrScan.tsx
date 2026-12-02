@@ -1,14 +1,13 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { ScanIcon } from "@/components/dom/Icons";
 import { CameraScanDialog } from "@/components/scan/CameraScanDialog";
-import { fillFromQr, parsePumpQr, type PumpQr, type QrFill } from "@/lib/plans/qr";
+import { fillFromQr, parsePumpQr, type QrFill } from "@/lib/plans/qr";
 import type { ModelInfo } from "@/lib/plans/store";
 
 type Props = { models: readonly ModelInfo[]; onFill: (fill: QrFill) => void };
-type Outcome = { kind: "error"; message: string } | { kind: "read"; data: PumpQr; warnings: string[] };
-
 // Same look as the open-plan form's own sections.
 const sectionClass = "space-y-3 app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-4 sm:p-5";
 const dateText = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
@@ -19,18 +18,22 @@ const dateText = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.
  */
 export function PlanQrScan({ models, onFill }: Props) {
   const base = useId();
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const { notify } = useDynamicIslandActions();
   const [camera, setCamera] = useState(false);
 
   function read(raw: string) {
     const parsed = parsePumpQr(raw);
     if (!parsed.ok) {
-      setOutcome({ kind: "error", message: parsed.message });
+      notify({ tone: "error", message: parsed.message });
       return;
     }
     const fill = fillFromQr(parsed.data, models);
     onFill(fill);
-    setOutcome({ kind: "read", data: parsed.data, warnings: fill.warnings });
+    notify({
+      tone: fill.warnings.length ? "warning" : "success",
+      message: fill.warnings.join(" · ") || `อ่าน QR แล้ว · ${parsed.data.woNo}`,
+      detail: `${parsed.data.modelCode} · แผนก ${parsed.data.department} · ล็อต ${parsed.data.lotQty} เครื่อง · ${dateText(parsed.data.productionDate)}`,
+    });
   }
 
   return (
@@ -42,27 +45,11 @@ export function PlanQrScan({ models, onFill }: Props) {
       <button
         type="button"
         onClick={() => setCamera(true)}
-        aria-describedby={outcome ? `${base}-result` : undefined}
         className="flex h-11 w-full items-center justify-center gap-2 rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 transition-colors hover:bg-ember-400 sm:w-auto"
       >
         <ScanIcon aria-hidden="true" className="size-5" />
         สแกนด้วยกล้อง
       </button>
-      {outcome?.kind === "error" && (
-        <p id={`${base}-result`} role="alert" className="rounded-control border border-red-500/50 bg-carbon-900/60 px-3 py-2 text-sm text-red-300">
-          {outcome.message}
-        </p>
-      )}
-      {outcome?.kind === "read" && (
-        <div id={`${base}-result`} role="status" className="rounded-control border border-carbon-700 bg-carbon-900/60 px-3 py-2 text-sm text-ti-200">
-          <p>
-            ✓ อ่าน QR แล้ว — <span className="font-mono">{outcome.data.woNo}</span> · แผนก {outcome.data.department} · Model {outcome.data.modelCode} · ล็อต {outcome.data.lotQty} เครื่อง · วันที่ผลิต {dateText(outcome.data.productionDate)}
-          </p>
-          {outcome.warnings.map((warning) => (
-            <p key={warning} className="mt-1 text-ember-400">{warning}</p>
-          ))}
-        </div>
-      )}
       {camera && (
         <CameraScanDialog
           title="สแกน QR สติ๊กเกอร์"

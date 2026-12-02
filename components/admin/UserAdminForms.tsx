@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
+import { useConfirm, type ConfirmOptions } from "@/components/feedback/ConfirmDialogProvider";
 import { useApiAction } from "@/lib/api/client";
 import type { AdminState } from "@/lib/auth/types";
 
@@ -72,11 +73,29 @@ export function CreateUserForm({ roles }: { roles: FieldRole[] }) {
 }
 
 /** One small POST form per row action; the result shows right under the row's buttons. */
-function RowAction({ url, label, extra, confirm }: { url: string; label: string; extra?: Record<string, string>; confirm?: string }) {
+function RowAction({ url, label, extra, confirmOptions }: { url: string; label: string; extra?: Record<string, string>; confirmOptions?: ConfirmOptions }) {
+  const confirm = useConfirm();
   const [state, run, pending] = useApiAction(url, idle, failed);
+  const formRef = useRef<HTMLFormElement>(null);
+  const confirmedRef = useRef(false);
   return (
     <>
-      <form action={run} onSubmit={(event) => { if (confirm && !window.confirm(confirm)) event.preventDefault(); }}>
+      <form
+        ref={formRef}
+        action={run}
+        onSubmit={(event) => {
+          if (confirmOptions && !confirmedRef.current) {
+            event.preventDefault();
+            void confirm(confirmOptions).then((ok) => {
+              if (!ok) return;
+              confirmedRef.current = true;
+              formRef.current?.requestSubmit();
+            });
+            return;
+          }
+          confirmedRef.current = false;
+        }}
+      >
         {Object.entries(extra ?? {}).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <button type="submit" disabled={pending} className={buttonClass}>{label}</button>
       </form>
@@ -92,17 +111,34 @@ export type RowUser = {
 
 export function UserRowActions({ user, canManage, canUnlock, locked, roles }: { user: RowUser; canManage: boolean; canUnlock: boolean; locked: boolean; roles: FieldRole[] }) {
   const base = `/api/admin/users/${encodeURIComponent(user.id)}`;
+  const userSubject = user.fullName ? `${user.code} · ${user.fullName}` : user.code;
   return (
     <div className="flex flex-wrap items-start gap-2">
       {canUnlock && locked && <RowAction url={`${base}/unlock-pin`} label="ปลดล็อก PIN" />}
       {canManage && (
         <>
-          <RowAction url={`${base}/reset-pin`} label="ออก PIN ใหม่" confirm={`ออก PIN ชั่วคราวใหม่ให้ ${user.code}? PIN เดิมจะใช้ไม่ได้ทันที`} />
+          <RowAction
+            url={`${base}/reset-pin`}
+            label="ออก PIN ใหม่"
+            confirmOptions={{
+              title: "ออก PIN ชั่วคราวใหม่?",
+              subject: userSubject,
+              description: "PIN เดิมจะใช้งานไม่ได้ทันที และเจ้าตัวต้องตั้ง PIN ใหม่ตอนเข้าใช้งานครั้งแรก",
+              confirmLabel: "ออก PIN ใหม่",
+              tone: "warning",
+            }}
+          />
           <RowAction
             url={`${base}/active`}
             label={user.isActive ? "ปิดการใช้งาน" : "เปิดใช้งาน"}
             extra={{ active: user.isActive ? "0" : "1" }}
-            confirm={user.isActive ? `ปิดการใช้งาน ${user.code}? จะเข้าระบบไม่ได้ทันที` : undefined}
+            confirmOptions={user.isActive ? {
+              title: "ปิดการใช้งานบัญชีนี้?",
+              subject: userSubject,
+              description: "ผู้ใช้รายนี้จะไม่สามารถเข้าสู่ระบบได้ทันที",
+              confirmLabel: "ปิดการใช้งาน",
+              tone: "danger",
+            } : undefined}
           />
           <EditUser user={user} roles={roles} />
         </>

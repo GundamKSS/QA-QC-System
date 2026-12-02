@@ -2,8 +2,10 @@
 
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useApiAction } from "@/lib/api/client";
+import { useConfirm } from "@/components/feedback/ConfirmDialogProvider";
+import { useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { parseMasterForm, type MasterFormState, type MasterValues, type ToggleState } from "@/lib/master/form";
 import type { MasterDef, MasterField } from "@/lib/master/registry";
 import type { MasterFieldOptions } from "@/lib/master/table";
@@ -129,15 +131,34 @@ export function MasterForm({ def, id, values, options, cancelHref, modal = false
     values: parseMasterForm(def, (key) => { const value = formData.get(key); return typeof value === "string" ? value : null; }).values,
     at: Date.now(),
   });
+  const { notify } = useDynamicIslandActions();
   const [state, action, pending] = useApiAction(id === null ? `/api/master/${def.slug}` : `/api/master/${def.slug}/${id}`, idle, failed, id === null ? "POST" : "PATCH");
   const base = useId();
   const current = state.status === "error" && state.values ? state.values : values;
   const errors = state.status === "error" ? (state.fieldErrors ?? {}) : {};
   const title = id === null ? `เพิ่ม${def.singular}` : `แก้ไข${def.singular}`;
+  const lastErrorAt = useRef<number | null>(null);
   useEffect(() => {
     onPendingChange?.(pending);
+    if (pending) {
+      notify({
+        id: "master-save",
+        tone: "loading",
+        message: id === null ? `กำลังเพิ่ม${def.singular}…` : `กำลังบันทึก${def.singular}…`,
+      });
+    }
     return () => onPendingChange?.(false);
-  }, [pending, onPendingChange]);
+  }, [pending, onPendingChange, id, def.singular, notify]);
+  useEffect(() => {
+    if (state.status === "error" && state.at !== lastErrorAt.current) {
+      lastErrorAt.current = state.at;
+      notify({
+        id: "master-save",
+        tone: "error",
+        message: state.message,
+      });
+    }
+  }, [state, notify]);
   return (
     // React resets a form after its action; re-keying restores what was typed when the server says no.
     <form key={state.status === "error" ? state.at : "initial"} action={action} aria-label={modal ? title : undefined} aria-labelledby={modal ? undefined : `${base}-t`} aria-busy={pending} className={modal ? "@container master-form--modal" : "@container min-w-0 space-y-5 app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-4 sm:p-5"}>
@@ -203,13 +224,64 @@ const toggleIdle: ToggleState = { status: "idle" };
 const toggleFailed = (message: string): ToggleState => ({ status: "error", message });
 
 export function ToggleActive({ slug, id, active, label, className = "" }: { slug: string; id: number; active: boolean; label: string; className?: string }) {
+  const { notify } = useDynamicIslandActions();
+  const confirm = useConfirm();
   const [state, action, pending] = useApiAction(`/api/master/${slug}/${id}/active`, toggleIdle, toggleFailed);
+  const wasPending = useRef(false);
+  const targetActiveRef = useRef(!active);
+  const formRef = useRef<HTMLFormElement>(null);
+  const confirmedRef = useRef(false);
+
+  useEffect(() => {
+    if (pending && !wasPending.current) {
+      targetActiveRef.current = !active;
+      notify({
+        id: `master-toggle-${id}`,
+        tone: "loading",
+        message: active ? "กำลังปิดใช้งาน…" : "กำลังเปิดใช้งาน…",
+        detail: label,
+      });
+    } else if (!pending && wasPending.current) {
+      if (state.status === "error") {
+        notify({
+          id: `master-toggle-${id}`,
+          tone: "error",
+          message: state.message,
+          detail: label,
+        });
+      } else {
+        notify({
+          id: `master-toggle-${id}`,
+          tone: "success",
+          message: targetActiveRef.current ? "เปิดใช้งานแล้ว" : "ปิดใช้งานแล้ว",
+          detail: label,
+        });
+      }
+    }
+    wasPending.current = pending;
+  }, [pending, state, active, id, label, notify]);
   return (
     <form
+      ref={formRef}
       action={action}
       className="min-w-0"
       onSubmit={(event) => {
-        if (active && !window.confirm(`ปิดใช้งาน “${label}”? รายการเดิมที่อ้างถึงยังอยู่ แต่จะเลือกใช้ใหม่ไม่ได้`)) event.preventDefault();
+        if (active && !confirmedRef.current) {
+          event.preventDefault();
+          void confirm({
+            title: "ปิดใช้งานรายการนี้?",
+            subject: label,
+            description: "รายการเดิมที่อ้างถึงยังอยู่ แต่จะเลือกใช้ใหม่ไม่ได้",
+            confirmLabel: "ปิดใช้งาน",
+            tone: "danger",
+          }).then((ok) => {
+            if (!ok) return;
+            confirmedRef.current = true;
+            formRef.current?.requestSubmit();
+          });
+          return;
+        }
+        confirmedRef.current = false;
       }}
     >
       <input type="hidden" name="active" value={active ? "0" : "1"} />

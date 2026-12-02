@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
 import { AppBack } from "@/components/ui/AppBack";
+import { InspectionReportLoading } from "@/components/reports/InspectionReportLoading";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useApiRead } from "@/lib/api/client";
 import { planStatusLabel, type PlanStatus } from "@/lib/plans/rules";
 import { formatSeverityLabel } from "@/lib/reports/metrics";
 import type {
-  InspectionReportData,
+  InspectionReportDetails,
+  InspectionReportOverview,
   ReportDefectItem,
   ReportPhoto,
   ReportUnitItem,
@@ -81,34 +83,83 @@ function unitPhotoToReportPhoto(photo: ReportUnitPhoto): ReportPhoto {
   };
 }
 
-export function InspectionReportView({ planId, canViewPlan = true, canEditSummary = false }: Props) {
-  const { data, error, reload } = useApiRead<InspectionReportData>(`/api/plans/${planId}/report`);
+export function InspectionReportView({ planId, ...permissions }: Props) {
+  const url = `/api/plans/${planId}/report`;
+  const { data, error, reload } = useApiRead<InspectionReportOverview>(`${url}?section=overview`);
+
+  if (!data) {
+    return error ? (
+      <div className="min-w-0 w-full space-y-5 p-4 sm:p-6">
+        <AppBack href="/reports">กลับไปรายการรายงาน</AppBack>
+        <LoadError message={error} onRetry={reload} />
+      </div>
+    ) : <InspectionReportLoading />;
+  }
+
+  return (
+    <InspectionReportContent {...permissions} data={data} url={url} overviewError={error} reloadOverview={reload} />
+  );
+}
+
+function InspectionReportContent({
+  data, url, canViewPlan = true, canEditSummary = false, overviewError, reloadOverview,
+}: Omit<Props, "planId"> & {
+  data: InspectionReportOverview;
+  url: string;
+  overviewError: string | null;
+  reloadOverview: () => void;
+}) {
+  const details = useApiRead<InspectionReportDetails>(`${url}?section=details`);
+  const [showDetails, setShowDetails] = useState(false);
   const [evidenceModal, setEvidenceModal] = useState<EvidenceModalState | null>(null);
   const [mediaFilter, setMediaFilter] = useState<"ALL" | "PHOTO" | "VIDEO">("ALL");
   const [unitSearch, setUnitSearch] = useState("");
   const [printPreview, setPrintPreview] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const printContent = useRef<HTMLDivElement>(null);
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDrafts, setSummaryDrafts] = useState<Record<number, DefectSummaryDraft>>({});
   const [savingSummary, setSavingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarySavedNotice, setSummarySavedNotice] = useState(false);
 
-  if (!data) {
-    return (
-      <div className="min-w-0 w-full space-y-5 p-4 sm:p-6">
-        <AppBack href="/reports">กลับไปรายการรายงาน</AppBack>
-        {error ? (
-          <LoadError message={error} onRetry={reload} />
-        ) : (
-          <div role="status" aria-label="กำลังโหลดรายงานผลการตรวจ" className="app-panel h-96 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />
-        )}
-      </div>
-    );
-  }
+  const canPrint = details.data !== null;
+  useEffect(() => {
+    if (!canPrint) return;
+    const beforePrint = () => flushSync(() => setPrinting(true));
+    const afterPrint = () => flushSync(() => setPrinting(false));
+    window.addEventListener("beforeprint", beforePrint);
+    window.addEventListener("afterprint", afterPrint);
+    return () => {
+      window.removeEventListener("beforeprint", beforePrint);
+      window.removeEventListener("afterprint", afterPrint);
+    };
+  }, [canPrint]);
 
-  const { plan, qcSummary, qaSummary, defectBreakdown, defectPhotos, inspectedUnits, approvals } = data;
+  const { plan, qcSummary, qaSummary, defectBreakdown } = data;
+  const detailsVisible = showDetails && details.data !== null;
+  const renderPrint = canPrint && (printPreview || printing);
+  const visibleDetails = detailsVisible || renderPrint ? details.data : null;
+  const { defectPhotos = [], inspectedUnits = [], approvals = [], unitPhotos = [] } = visibleDetails ?? {};
   const docNoLabel = plan.docType === "PO" ? "PO No." : "INVOICE No.";
   const lotQtyLabel = plan.docType === "PO" ? "จำนวนตาม PO" : "จำนวนตาม INVOICE";
+
+  const printReport = async () => {
+    flushSync(() => setPrinting(true));
+    const images = Array.from(printContent.current?.querySelectorAll("img") ?? []);
+    // Allow cold evidence images to decode before the browser captures the A4 pages.
+    let timeout: number | undefined;
+    try {
+      await Promise.race([
+        Promise.allSettled(images.map((image) => image.decode())),
+        new Promise<void>((resolve) => { timeout = window.setTimeout(resolve, 3000); }),
+      ]);
+      if (printContent.current) window.print();
+    } finally {
+      window.clearTimeout(timeout);
+      setPrinting(false);
+    }
+  };
 
   const startEditingSummary = () => {
     const nextDrafts: Record<number, DefectSummaryDraft> = {};
@@ -157,7 +208,7 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
           laborCost: draft?.laborCost ?? (item.laborCost != null ? String(item.laborCost) : ""),
         };
       });
-      const response = await fetch(`/api/plans/${plan.id}/report`, {
+      const response = await fetch(url, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ items }),
@@ -169,14 +220,13 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
       }
       setEditingSummary(false);
       setSummarySavedNotice(true);
-      reload();
+      reloadOverview();
     } catch {
       setSummaryError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — กรุณาลองใหม่อีกครั้ง");
     } finally {
       setSavingSummary(false);
     }
   };
-  const unitPhotos = data.unitPhotos ?? [];
   const unitPhotosAsReport = unitPhotos.map(unitPhotoToReportPhoto);
 
   const unitPhotoGroups = (() => {
@@ -261,8 +311,9 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={!canPrint || printing}
             onClick={() => setPrintPreview((prev) => !prev)}
-            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs sm:text-sm font-medium transition-all ${
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs sm:text-sm font-medium transition-all disabled:opacity-50 ${
               printPreview
                 ? "border-ember-500 bg-ember-500/20 text-ember-300"
                 : "border-carbon-700 bg-carbon-800 text-ti-200 hover:border-carbon-600 hover:text-ti-50"
@@ -273,16 +324,19 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
 
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 rounded-lg bg-ember-500 px-4 py-2 text-xs sm:text-sm font-semibold text-black shadow-lg shadow-ember-500/20 transition-all hover:bg-ember-400 active:scale-95"
+            disabled={!canPrint || printing}
+            onClick={() => void printReport()}
+            className="inline-flex items-center gap-2 rounded-lg bg-ember-500 px-4 py-2 text-xs sm:text-sm font-semibold text-black shadow-lg shadow-ember-500/20 transition-all hover:bg-ember-400 active:scale-95 disabled:opacity-50"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
             </svg>
-            <span>พิมพ์ / บันทึก PDF (A4)</span>
+            <span>{printing ? "กำลังเตรียมเอกสาร…" : "พิมพ์ / บันทึก PDF (A4)"}</span>
           </button>
         </div>
       </div>
+
+      {overviewError && <LoadError message={overviewError} onRetry={reloadOverview} />}
 
       {/* ============================================================== */}
       {/* 1. INTERACTIVE WEB DASHBOARD VIEW (HIDDEN DURING PRINT)         */}
@@ -459,8 +513,8 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
             </div>
 
             {summaryError && (
-              <p role="alert" className="mb-2 rounded-lg border border-red-800/60 bg-red-950/40 px-3 py-2 text-xs text-red-300">
-                {summaryError}
+              <p role="alert" className="mb-2 rounded-lg border-2 border-[#dc2626] bg-[#fef2f2] px-3 py-2 text-xs font-semibold text-[#991b1b]">
+                ✕ {summaryError}
               </p>
             )}
 
@@ -483,9 +537,11 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
                           ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข
                         </div>
                       </th>
-                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold print:hidden">
-                        หลักฐาน
-                      </th>
+                      {detailsVisible && (
+                        <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold print:hidden">
+                          หลักฐาน
+                        </th>
+                      )}
                     </tr>
                     <tr className="bg-carbon-800/60 text-[11px] text-ti-300">
                       <th className="border border-carbon-700 px-3 py-1.5 font-medium">รายละเอียดภาษาไทย</th>
@@ -598,47 +654,49 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
                             </>
                           )}
 
-                          <td className="border border-carbon-800 px-2.5 py-2 print:hidden">
-                            {firstMedia ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEvidenceModal({
-                                    title: `หลักฐานอาการ: ${item.defectCode} · ${item.defectName}`,
-                                    subtitle: `โมเดล ${plan.modelCode} · พบใน ${item.affectedUnitsCount} เครื่อง (${matchedMedia.length} ไฟล์หลักฐาน)`,
-                                    items: matchedMedia,
-                                    index: 0,
-                                  })
-                                }
-                                className="group inline-flex items-center gap-2 rounded-lg border border-carbon-700 bg-carbon-900/80 p-1 pr-2.5 text-left transition-all hover:border-ember-500/60 hover:bg-carbon-800"
-                              >
-                                <div className="relative h-9 w-12 shrink-0 overflow-hidden rounded bg-carbon-950 flex items-center justify-center">
-                                  {firstMedia.kind === "VIDEO" ? (
-                                    <span className="font-mono text-[10px] font-bold text-ember-400">▶ VID</span>
-                                  ) : (
-                                    <Image unoptimized fill
-                                      src={firstMedia.uri}
-                                      alt={item.defectName}
-                                      className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                                      loading="lazy"
-                                    />
-                                  )}
-                                  {matchedMedia.length > 1 && (
-                                    <span className="absolute bottom-0.5 right-0.5 rounded bg-black/80 px-1 text-[9px] font-mono font-bold text-ember-300">
-                                      +{matchedMedia.length - 1}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="whitespace-nowrap text-[11px] font-medium text-ember-400 group-hover:underline">
-                                    {matchedMedia.length > 1 ? `ดู (${matchedMedia.length})` : "ดูรูป"}
-                                  </p>
-                                </div>
-                              </button>
-                            ) : (
-                              <span className="text-[11px] text-ti-500">-</span>
-                            )}
-                          </td>
+                          {detailsVisible && (
+                            <td className="border border-carbon-800 px-2.5 py-2 print:hidden">
+                              {firstMedia ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEvidenceModal({
+                                      title: `หลักฐานอาการ: ${item.defectCode} · ${item.defectName}`,
+                                      subtitle: `โมเดล ${plan.modelCode} · พบใน ${item.affectedUnitsCount} เครื่อง (${matchedMedia.length} ไฟล์หลักฐาน)`,
+                                      items: matchedMedia,
+                                      index: 0,
+                                    })
+                                  }
+                                  className="group inline-flex items-center gap-2 rounded-lg border border-carbon-700 bg-carbon-900/80 p-1 pr-2.5 text-left transition-all hover:border-ember-500/60 hover:bg-carbon-800"
+                                >
+                                  <div className="relative h-9 w-12 shrink-0 overflow-hidden rounded bg-carbon-950 flex items-center justify-center">
+                                    {firstMedia.kind === "VIDEO" ? (
+                                      <span className="font-mono text-[10px] font-bold text-ember-400">▶ VID</span>
+                                    ) : (
+                                      <Image unoptimized fill
+                                        src={firstMedia.uri}
+                                        alt={item.defectName}
+                                        className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                                        loading="lazy"
+                                      />
+                                    )}
+                                    {matchedMedia.length > 1 && (
+                                      <span className="absolute bottom-0.5 right-0.5 rounded bg-black/80 px-1 text-[9px] font-mono font-bold text-ember-300">
+                                        +{matchedMedia.length - 1}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="whitespace-nowrap text-[11px] font-medium text-ember-400 group-hover:underline">
+                                      {matchedMedia.length > 1 ? `ดู (${matchedMedia.length})` : "ดูรูป"}
+                                    </p>
+                                  </div>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-ti-500">-</span>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -652,462 +710,484 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
             )}
           </section>
 
-          {/* Evidence Photos & Videos Gallery with Full Inspection Context */}
-          {defectPhotos.length > 0 && (
-            <section aria-labelledby="photo-gallery" className="mt-8 print:break-before-page">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 id="photo-gallery" className="text-sm font-semibold text-ti-200 print:text-black">
-                    ภาพถ่ายและวิดีโอหลักฐานจุดบกพร่อง (Inspection Evidence Photos & Videos)
-                  </h2>
-                  <p className="text-xs text-ti-400 print:text-gray-600">
-                    ระบุขั้นตอนการตรวจ, โมเดล, Serial เครื่อง, หัวข้อ Checklist และจุดที่พบข้อบกพร่องอย่างละเอียด (คลิกเพื่อดูภาพขยายหรือเล่นวิดีโอ)
-                  </p>
-                </div>
+          <div className="mt-6 flex flex-wrap items-center gap-3 print:hidden">
+            <button
+              type="button"
+              aria-expanded={showDetails}
+              aria-controls="inspection-report-details"
+              onClick={() => setShowDetails((open) => !open)}
+              className="min-h-11 rounded-control border border-ember-500/50 px-4 text-sm font-semibold text-ember-300 transition-colors hover:bg-ember-500/10"
+            >
+              {showDetails ? "ซ่อนรายละเอียด" : "แสดงเพิ่มเติม"}
+            </button>
+            {details.loading && !details.data && (
+              <p role="status" className="text-xs text-ti-400">กำลังโหลดรายละเอียดรายงาน…</p>
+            )}
+          </div>
+          {details.error && <div className="mt-3"><LoadError message={details.error} onRetry={details.reload} /></div>}
 
-                <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-                  <button
-                    type="button"
-                    onClick={() => setMediaFilter("ALL")}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                      mediaFilter === "ALL"
-                        ? "bg-ember-500 text-black font-semibold"
-                        : "bg-carbon-800 text-ti-300 hover:bg-carbon-700"
-                    }`}
-                  >
-                    ทั้งหมด ({defectPhotos.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMediaFilter("PHOTO")}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                      mediaFilter === "PHOTO"
-                        ? "bg-ember-500 text-black font-semibold"
-                        : "bg-carbon-800 text-ti-300 hover:bg-carbon-700"
-                    }`}
-                  >
-                    รูปภาพ ({photoCount})
-                  </button>
-                  {videoCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setMediaFilter("VIDEO")}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                        mediaFilter === "VIDEO"
-                          ? "bg-ember-500 text-black font-semibold"
-                          : "bg-carbon-800 text-ti-300 hover:bg-carbon-700"
-                      }`}
-                    >
-                      วิดีโอ ({videoCount})
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEvidenceModal({
-                        title: `หลักฐานจุดบกพร่องทั้งหมด (${filteredGalleryMedia.length} รายการ)`,
-                        subtitle: `แผน ${plan.planNo} · โมเดล ${plan.modelCode} (${plan.brandName})`,
-                        items: filteredGalleryMedia,
-                        index: 0,
-                      })
-                    }
-                    className="rounded-lg border border-ember-500/40 bg-ember-500/10 px-2.5 py-1 text-xs font-medium text-ember-400 transition-colors hover:bg-ember-500 hover:text-black"
-                  >
-                    เปิดดูแบบสไลด์ทั้งหมด ↗
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-2">
-                {filteredGalleryMedia.map((photo, idx) => (
-                  <div
-                    key={photo.id}
-                    onClick={() =>
-                      setEvidenceModal({
-                        title: `หลักฐานจุดบกพร่อง — เครื่อง S/N: ${photo.serialPump}`,
-                        subtitle: `${formatStageLabel(photo.role, photo.roundNo)} · โมเดล ${photo.modelCode ?? plan.modelCode}`,
-                        items: filteredGalleryMedia,
-                        index: idx,
-                      })
-                    }
-                    className="group flex flex-col cursor-pointer overflow-hidden rounded-xl border border-carbon-700 bg-carbon-800/90 transition-all hover:border-ember-500/70 hover:shadow-lg print:border-gray-400 print:bg-white"
-                  >
-                    {/* Top Stage & Severity Bar */}
-                    <div className="flex items-center justify-between gap-2 border-b border-carbon-700/70 bg-carbon-900/70 px-3 py-1.5 text-[10px] print:border-gray-300 print:bg-gray-100">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold ${
-                          photo.role === "QA"
-                            ? "bg-cyan-500/20 text-cyan-300 print:text-cyan-800"
-                            : (photo.roundNo ?? 1) > 1
-                            ? "bg-amber-500/20 text-amber-300 print:text-amber-800"
-                            : "bg-ember-500/20 text-ember-400 print:text-orange-800"
-                        }`}
-                      >
-                        {formatStageLabel(photo.role, photo.roundNo)}
-                      </span>
-
-                      <div className="flex items-center gap-1.5">
-                        {photo.severity && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-mono font-semibold ${
-                              photo.severity === "CRITICAL"
-                                ? "bg-red-500/20 text-red-300 print:text-red-700"
-                                : photo.severity === "MAJOR"
-                                ? "bg-amber-500/20 text-amber-300 print:text-amber-800"
-                                : "bg-blue-500/20 text-blue-300 print:text-blue-800"
-                            }`}
-                          >
-                            {photo.severity}
-                          </span>
-                        )}
-                        <span className="rounded bg-carbon-800 px-1.5 py-0.5 font-mono text-ti-300 print:border print:bg-white print:text-black">
-                          {photo.kind === "VIDEO" ? "VIDEO" : "PHOTO"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Media Preview */}
-                    <div className="relative aspect-video w-full bg-carbon-950 flex items-center justify-center overflow-hidden">
-                      {photo.uri ? (
-                        photo.kind === "VIDEO" ? (
-                          <>
-                            <video
-                              src={photo.uri}
-                              muted
-                              playsInline
-                              preload="metadata"
-                              className="h-full w-full object-cover opacity-80 transition-transform duration-300 group-hover:scale-105"
-                            />
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35 text-ember-400">
-                              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-ember-500/60 bg-black/75 text-lg shadow-lg">
-                                ▶
-                              </span>
-                              <span className="rounded bg-black/75 px-2 py-0.5 text-[11px] font-medium text-ti-100">
-                                คลิกเพื่อเล่นวิดีโอหลักฐาน
-                              </span>
-                            </div>
-                          </>
-                        ) : (
-                          <Image unoptimized fill
-                            src={photo.uri}
-                            alt={photo.defectName}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            loading="lazy"
-                          />
-                        )
-                      ) : (
-                        <span className="text-[11px] text-ti-500">ไม่มีไฟล์ภาพ</span>
-                      )}
-                      <div className="absolute bottom-2 right-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-medium text-ti-100 opacity-0 transition-opacity group-hover:opacity-100 print:hidden">
-                        คลิกดูรายละเอียดขยาย ↗
-                      </div>
-                    </div>
-
-                    {/* Structured Context Metadata */}
-                    <div className="flex flex-1 flex-col justify-between space-y-2 p-3 text-xs print:text-[10px]">
-                      <div className="space-y-1.5">
-                        {/* Model & Serials */}
-                        <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-carbon-900/60 px-2 py-1 text-[11px] print:bg-gray-100">
-                          <span className="font-mono font-semibold text-ti-200 print:text-black">
-                            รุ่น: {photo.modelCode ?? plan.modelCode}
-                          </span>
-                          <span className="font-mono text-ember-400 print:text-black">
-                            S/N ปั๊ม: {photo.serialPump}
-                          </span>
-                        </div>
-
-                        {/* Checklist Topic & Item */}
-                        <div className="space-y-0.5">
-                          <p className="text-[10px] font-medium uppercase tracking-wide text-ti-400 print:text-gray-600">
-                            หัวข้อและรายการที่ตรวจ
-                          </p>
-                          <p className="font-medium text-ti-100 line-clamp-2 print:text-black">
-                            {formatTopicHeader(photo.itemSeq, photo.topicCode, photo.itemTitle)}
-                          </p>
-                        </div>
-
-                        {/* Defect & Part */}
-                        <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 print:border-gray-300 print:bg-gray-50">
-                          <p className="font-semibold text-amber-300 print:text-black">
-                            อาการ: {photo.defectCode ? `${photo.defectCode} · ` : ""}
-                            {photo.defectName}
-                          </p>
-                          <p className="text-[11px] text-ti-300 print:text-gray-700">
-                            จุด/รายการย่อย: <span className="font-medium text-ti-100 print:text-black">{photo.part ?? "ไม่ระบุชิ้นส่วนย่อย"}</span>
-                          </p>
-                          {photo.itemRemark && (
-                            <p className="mt-0.5 text-[11px] italic text-ti-400 print:text-gray-600">
-                              หมายเหตุ: “{photo.itemRemark}”
-                            </p>
-                          )}
-                        </div>
+          <div id="inspection-report-details" hidden={!showDetails} aria-busy={showDetails && details.loading}>
+            {detailsVisible && (
+              <>
+                {/* Evidence Photos & Videos Gallery with Full Inspection Context */}
+                {defectPhotos.length > 0 && (
+                  <section aria-labelledby="photo-gallery" className="mt-8 print:break-before-page">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 id="photo-gallery" className="text-sm font-semibold text-ti-200 print:text-black">
+                          ภาพถ่ายและวิดีโอหลักฐานจุดบกพร่อง (Inspection Evidence Photos & Videos)
+                        </h2>
+                        <p className="text-xs text-ti-400 print:text-gray-600">
+                          ระบุขั้นตอนการตรวจ, โมเดล, Serial เครื่อง, หัวข้อ Checklist และจุดที่พบข้อบกพร่องอย่างละเอียด (คลิกเพื่อดูภาพขยายหรือเล่นวิดีโอ)
+                        </p>
                       </div>
 
-                      {/* Inspector & Time Footer */}
-                      <div className="flex items-center justify-between border-t border-carbon-700/50 pt-2 text-[10px] text-ti-400 print:border-gray-200 print:text-gray-600">
-                        <span>ผู้ตรวจ: {photo.inspectorName}</span>
-                        <span className="font-mono">
-                          {new Date(photo.capturedAt).toLocaleString("th-TH", {
-                            day: "numeric",
-                            month: "short",
-                            year: "2-digit",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Unit Walkaround Delivery Photos Gallery (4 sides + optional extras) */}
-          {unitPhotoGroups.length > 0 && (
-            <section aria-labelledby="unit-walkaround-gallery" className="mt-8">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 id="unit-walkaround-gallery" className="text-sm font-semibold text-ti-200 print:text-black">
-                    ภาพถ่ายรอบตัวเครื่องหลังตรวจผ่าน (Unit Delivery Photos)
-                  </h2>
-                  <p className="text-xs text-ti-400 print:text-gray-600">
-                    บันทึกภาพรอบตัวเครื่อง 4 ด้านและจุดสำคัญพร้อมลายน้ำ รุ่น / Serial / ผู้ตรวจ / วันเวลา ({unitPhotos.length} ภาพจาก {unitPhotoGroups.length} เครื่อง)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEvidenceModal({
-                      title: `ภาพถ่ายรอบตัวเครื่องทั้งหมด (${unitPhotos.length} ภาพ)`,
-                      subtitle: `แผน ${plan.planNo} · โมเดล ${plan.modelCode} (${plan.brandName})`,
-                      items: unitPhotosAsReport,
-                      index: 0,
-                    })
-                  }
-                  className="rounded-lg border border-pass/40 bg-pass/10 px-2.5 py-1 text-xs font-medium text-pass transition-colors hover:bg-pass hover:text-white print:hidden cursor-pointer"
-                >
-                  เปิดดูสไลด์ทั้งหมด ↗
-                </button>
-              </div>
-
-              <div className="space-y-4">
-                {unitPhotoGroups.map((group) => {
-                  const groupItems = group.photos.map(unitPhotoToReportPhoto);
-                  return (
-                    <div
-                      key={group.unitId}
-                      className="rounded-xl border border-carbon-700 bg-carbon-800/70 p-3.5 space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-carbon-700/60 pb-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-ti-50">
-                            S/N: {group.serialPump}
-                          </span>
-                          <span className="rounded bg-carbon-900 px-2 py-0.5 font-mono text-[10px] text-ti-300">
-                            {formatStageLabel(group.role, group.roundNo)}
-                          </span>
-                          <span
-                            className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                              group.result === "CONCESSION"
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-pass/20 text-pass"
-                            }`}
-                          >
-                            {group.result}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-ti-400">
-                          ผู้ตรวจ: {group.inspectorName} · {group.photos.length} ภาพ
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                        {group.photos.map((photo, idx) => (
+                      <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+                        <button
+                          type="button"
+                          onClick={() => setMediaFilter("ALL")}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                            mediaFilter === "ALL"
+                              ? "bg-ember-500 text-black font-semibold"
+                              : "bg-carbon-800 text-ti-300 hover:bg-carbon-700"
+                          }`}
+                        >
+                          ทั้งหมด ({defectPhotos.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMediaFilter("PHOTO")}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                            mediaFilter === "PHOTO"
+                              ? "bg-ember-500 text-black font-semibold"
+                              : "bg-carbon-800 text-ti-300 hover:bg-carbon-700"
+                          }`}
+                        >
+                          รูปภาพ ({photoCount})
+                        </button>
+                        {videoCount > 0 && (
                           <button
-                            key={photo.id}
                             type="button"
-                            onClick={() =>
-                              setEvidenceModal({
-                                title: `ภาพถ่ายรอบตัวเครื่อง — S/N: ${group.serialPump}`,
-                                subtitle: `${formatStageLabel(group.role, group.roundNo)} · โมเดล ${photo.modelCode}`,
-                                items: groupItems,
-                                index: idx,
-                              })
-                            }
-                            className="group overflow-hidden rounded-lg border border-carbon-700 bg-carbon-900 text-left transition-all hover:border-ember-500/70 cursor-pointer"
+                            onClick={() => setMediaFilter("VIDEO")}
+                            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                              mediaFilter === "VIDEO"
+                                ? "bg-ember-500 text-black font-semibold"
+                                : "bg-carbon-800 text-ti-300 hover:bg-carbon-700"
+                            }`}
                           >
-                            <div className="relative aspect-[4/3] w-full bg-black overflow-hidden">
-
-                              <Image unoptimized fill
-                                src={photo.uri}
-                                alt={`${photo.caption} - ${photo.serialPump}`}
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                                loading="lazy"
-                              />
-                              <span className="absolute top-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-ti-100">
-                                {photo.caption}
-                              </span>
-                            </div>
+                            วิดีโอ ({videoCount})
                           </button>
-                        ))}
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEvidenceModal({
+                              title: `หลักฐานจุดบกพร่องทั้งหมด (${filteredGalleryMedia.length} รายการ)`,
+                              subtitle: `แผน ${plan.planNo} · โมเดล ${plan.modelCode} (${plan.brandName})`,
+                              items: filteredGalleryMedia,
+                              index: 0,
+                            })
+                          }
+                          className="rounded-lg border border-ember-500/40 bg-ember-500/10 px-2.5 py-1 text-xs font-medium text-ember-400 transition-colors hover:bg-ember-500 hover:text-black"
+                        >
+                          เปิดดูแบบสไลด์ทั้งหมด ↗
+                        </button>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
 
-          {/* Inspected Units Drill-Down Table */}
-          <section aria-labelledby="unit-drilldown" className="mt-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
-              <h2 id="unit-drilldown" className="text-sm font-semibold text-ti-200 print:text-black">
-                บันทึกการตรวจสอบรายเครื่อง (Serial Unit Inspection Log)
-              </h2>
-              <div className="print:hidden">
-                <input
-                  type="search"
-                  placeholder="ค้นหา Serial / ผู้ตรวจ..."
-                  value={unitSearch}
-                  onChange={(e) => setUnitSearch(e.target.value)}
-                  className="h-8 rounded-lg border border-carbon-700 bg-carbon-800 px-3 text-xs text-ti-100 placeholder-ti-500 focus:border-ember-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="max-h-96 overflow-y-auto rounded-lg border border-carbon-700 print:max-h-none print:border-gray-400">
-              <table className="w-full text-left text-xs print:text-[10px]">
-                <thead className="sticky top-0 z-10 border-b border-carbon-700 bg-carbon-800 text-ti-300 print:static print:border-gray-400 print:bg-gray-100 print:text-black">
-                  <tr>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium">ลำดับ</th>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium">Serial ปั๊ม</th>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium">Serial มอเตอร์</th>
-                    <th className="whitespace-nowrap px-3 py-2 text-center font-medium">ขั้นตอน / ฝ่าย</th>
-                    <th className="whitespace-nowrap px-3 py-2 text-center font-medium">รอบที่</th>
-                    <th className="whitespace-nowrap px-3 py-2 text-center font-medium">ผลการตรวจ</th>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium">ข้อบกพร่องที่พบ</th>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium print:hidden">หลักฐานที่ถ่าย</th>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium">ผู้ตรวจสอบ</th>
-                    <th className="whitespace-nowrap px-3 py-2 font-medium">เวลาบันทึก</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-carbon-800 print:divide-gray-300">
-                  {filteredUnits.map((unit, idx) => {
-                    const unitMedia = getMediaForUnit(unit);
-                    const firstUnitMedia = unitMedia[0];
-                    return (
-                      <tr key={unit.id} className="hover:bg-carbon-800/30 print:hover:bg-transparent">
-                        <td className="px-3 py-1.5 font-mono text-ti-500 print:text-gray-600">{idx + 1}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 font-mono font-semibold text-ti-100 print:text-black">{unit.serialPump}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 font-mono text-ti-300 print:text-gray-700">{unit.serialMotor}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-center">
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                              unit.role === "QA" ? "bg-cyan-500/20 text-cyan-300 print:text-cyan-800" : "bg-carbon-800 text-ti-300 print:text-black"
-                            }`}
-                          >
-                            {unit.role}
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-center font-mono text-ti-400 print:text-gray-600">
-                          {unit.roundNo > 1 ? `Rework (${unit.roundNo})` : "ปกติ (1)"}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-center">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                              unit.result === "PASS"
-                                ? "bg-pass/20 text-pass print:text-green-700"
-                                : "bg-fail/20 text-fail print:text-red-700"
-                            }`}
-                          >
-                            {unit.result === "PASS" ? "PASS" : unit.failureDecision ?? "FAIL"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-1.5 text-ti-300 print:text-gray-800">{unit.defectsList ?? "-"}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 print:hidden">
-                          {firstUnitMedia ? (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEvidenceModal({
-                                  title: `หลักฐานการตรวจเครื่อง S/N: ${unit.serialPump}`,
-                                  subtitle: `${formatStageLabel(unit.role, unit.roundNo)} · โมเดล ${plan.modelCode} · ผู้ตรวจ ${unit.inspectorName}`,
-                                  items: unitMedia,
-                                  index: 0,
-                                })
-                              }
-                              className="group inline-flex items-center gap-2 rounded-lg border border-carbon-700 bg-carbon-900/90 p-1 pr-2.5 text-left transition-all hover:border-ember-500/60 hover:bg-carbon-800"
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-2">
+                      {filteredGalleryMedia.map((photo, idx) => (
+                        <div
+                          key={photo.id}
+                          onClick={() =>
+                            setEvidenceModal({
+                              title: `หลักฐานจุดบกพร่อง — เครื่อง S/N: ${photo.serialPump}`,
+                              subtitle: `${formatStageLabel(photo.role, photo.roundNo)} · โมเดล ${photo.modelCode ?? plan.modelCode}`,
+                              items: filteredGalleryMedia,
+                              index: idx,
+                            })
+                          }
+                          className="group flex flex-col cursor-pointer overflow-hidden rounded-xl border border-carbon-700 bg-carbon-800/90 transition-all hover:border-ember-500/70 hover:shadow-lg print:border-gray-400 print:bg-white"
+                        >
+                          {/* Top Stage & Severity Bar */}
+                          <div className="flex items-center justify-between gap-2 border-b border-carbon-700/70 bg-carbon-900/70 px-3 py-1.5 text-[10px] print:border-gray-300 print:bg-gray-100">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold ${
+                                photo.role === "QA"
+                                  ? "bg-cyan-500/20 text-cyan-300 print:text-cyan-800"
+                                  : (photo.roundNo ?? 1) > 1
+                                  ? "bg-amber-500/20 text-amber-300 print:text-amber-800"
+                                  : "bg-ember-500/20 text-ember-400 print:text-orange-800"
+                              }`}
                             >
-                              <div className="relative h-8 w-11 shrink-0 overflow-hidden rounded bg-carbon-950 flex items-center justify-center">
-                                {firstUnitMedia.kind === "VIDEO" ? (
-                                  <span className="font-mono text-[9px] font-bold text-ember-400">▶ VID</span>
-                                ) : (
-                                  <Image unoptimized fill
-                                    src={firstUnitMedia.uri}
-                                    alt={firstUnitMedia.defectName}
-                                    className="h-full w-full object-cover transition-transform group-hover:scale-105"
-                                    loading="lazy"
+                              {formatStageLabel(photo.role, photo.roundNo)}
+                            </span>
+
+                            <div className="flex items-center gap-1.5">
+                              {photo.severity && (
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-mono font-semibold ${
+                                    photo.severity === "CRITICAL"
+                                      ? "bg-red-500/20 text-red-300 print:text-red-700"
+                                      : photo.severity === "MAJOR"
+                                      ? "bg-amber-500/20 text-amber-300 print:text-amber-800"
+                                      : "bg-blue-500/20 text-blue-300 print:text-blue-800"
+                                  }`}
+                                >
+                                  {photo.severity}
+                                </span>
+                              )}
+                              <span className="rounded bg-carbon-800 px-1.5 py-0.5 font-mono text-ti-300 print:border print:bg-white print:text-black">
+                                {photo.kind === "VIDEO" ? "VIDEO" : "PHOTO"}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Media Preview */}
+                          <div className="relative aspect-video w-full bg-carbon-950 flex items-center justify-center overflow-hidden">
+                            {photo.uri ? (
+                              photo.kind === "VIDEO" ? (
+                                <>
+                                  <video
+                                    src={photo.uri}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="h-full w-full object-cover opacity-80 transition-transform duration-300 group-hover:scale-105"
                                   />
-                                )}
-                                {unitMedia.length > 1 && (
-                                  <span className="absolute bottom-0.5 right-0.5 rounded bg-black/85 px-1 text-[9px] font-mono font-bold text-ember-300">
-                                    +{unitMedia.length - 1}
-                                  </span>
+                                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35 text-ember-400">
+                                    <span className="flex h-11 w-11 items-center justify-center rounded-full border border-ember-500/60 bg-black/75 text-lg shadow-lg">
+                                      ▶
+                                    </span>
+                                    <span className="rounded bg-black/75 px-2 py-0.5 text-[11px] font-medium text-ti-100">
+                                      คลิกเพื่อเล่นวิดีโอหลักฐาน
+                                    </span>
+                                  </div>
+                                </>
+                              ) : (
+                                <Image unoptimized fill
+                                  src={photo.uri}
+                                  alt={photo.defectName}
+                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                  loading="lazy"
+                                />
+                              )
+                            ) : (
+                              <span className="text-[11px] text-ti-500">ไม่มีไฟล์ภาพ</span>
+                            )}
+                            <div className="absolute bottom-2 right-2 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-medium text-ti-100 opacity-0 transition-opacity group-hover:opacity-100 print:hidden">
+                              คลิกดูรายละเอียดขยาย ↗
+                            </div>
+                          </div>
+
+                          {/* Structured Context Metadata */}
+                          <div className="flex flex-1 flex-col justify-between space-y-2 p-3 text-xs print:text-[10px]">
+                            <div className="space-y-1.5">
+                              {/* Model & Serials */}
+                              <div className="flex flex-wrap items-center justify-between gap-1 rounded bg-carbon-900/60 px-2 py-1 text-[11px] print:bg-gray-100">
+                                <span className="font-mono font-semibold text-ti-200 print:text-black">
+                                  รุ่น: {photo.modelCode ?? plan.modelCode}
+                                </span>
+                                <span className="font-mono text-ember-400 print:text-black">
+                                  S/N ปั๊ม: {photo.serialPump}
+                                </span>
+                              </div>
+
+                              {/* Checklist Topic & Item */}
+                              <div className="space-y-0.5">
+                                <p className="text-[10px] font-medium uppercase tracking-wide text-ti-400 print:text-gray-600">
+                                  หัวข้อและรายการที่ตรวจ
+                                </p>
+                                <p className="font-medium text-ti-100 line-clamp-2 print:text-black">
+                                  {formatTopicHeader(photo.itemSeq, photo.topicCode, photo.itemTitle)}
+                                </p>
+                              </div>
+
+                              {/* Defect & Part */}
+                              <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5 print:border-gray-300 print:bg-gray-50">
+                                <p className="font-semibold text-amber-300 print:text-black">
+                                  อาการ: {photo.defectCode ? `${photo.defectCode} · ` : ""}
+                                  {photo.defectName}
+                                </p>
+                                <p className="text-[11px] text-ti-300 print:text-gray-700">
+                                  จุด/รายการย่อย: <span className="font-medium text-ti-100 print:text-black">{photo.part ?? "ไม่ระบุชิ้นส่วนย่อย"}</span>
+                                </p>
+                                {photo.itemRemark && (
+                                  <p className="mt-0.5 text-[11px] italic text-ti-400 print:text-gray-600">
+                                    หมายเหตุ: “{photo.itemRemark}”
+                                  </p>
                                 )}
                               </div>
-                              <span className="text-[11px] font-medium text-ember-400 group-hover:underline">
-                                {unitMedia.length > 1 ? `ดูเพิ่ม (${unitMedia.length} ไฟล์)` : "ดูรูปหลักฐาน"}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-ti-500">-</span>
-                          )}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-ti-200 print:text-black">{unit.inspectorName}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[11px] text-ti-400 print:text-gray-600">
-                          {unit.completedAt ? new Date(unit.completedAt).toLocaleString("th-TH") : "-"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                            </div>
 
-          {/* Digital Signatures & Approvals (FR-RPT-06) */}
-          <section aria-labelledby="approval-signoff" className="mt-10 border-t border-carbon-700/80 pt-6 print:border-gray-400">
-            <h2 id="approval-signoff" className="mb-4 text-sm font-semibold text-ti-200 print:text-black">
-              การลงนามอนุมัติผลตรวจสอบทางอิเล็กทรอนิกส์ (Digital Signatures & Approvals)
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              {approvals.map((appr, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-lg border border-carbon-700 bg-carbon-800/50 p-4 text-center print:border-gray-400 print:bg-white"
-                >
-                  <p className="text-xs font-semibold text-ti-200 print:text-black">{appr.title}</p>
-                  <div className="my-3 min-h-[48px] flex flex-col items-center justify-center">
-                    {appr.status === "APPROVED" ? (
-                      <div className="flex flex-col items-center">
-                        <span className="font-mono text-xs font-bold text-pass print:text-green-800">
-                          [DIGITALLY SIGNED]
-                        </span>
-                        <p className="text-sm font-medium text-ti-100 print:text-black">{appr.name}</p>
+                            {/* Inspector & Time Footer */}
+                            <div className="flex items-center justify-between border-t border-carbon-700/50 pt-2 text-[10px] text-ti-400 print:border-gray-200 print:text-gray-600">
+                              <span>ผู้ตรวจ: {photo.inspectorName}</span>
+                              <span className="font-mono">
+                                {new Date(photo.capturedAt).toLocaleString("th-TH", {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "2-digit",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Unit Walkaround Delivery Photos Gallery (4 sides + optional extras) */}
+                {unitPhotoGroups.length > 0 && (
+                  <section aria-labelledby="unit-walkaround-gallery" className="mt-8">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 id="unit-walkaround-gallery" className="text-sm font-semibold text-ti-200 print:text-black">
+                          ภาพถ่ายรอบตัวเครื่องหลังตรวจผ่าน (Unit Delivery Photos)
+                        </h2>
+                        <p className="text-xs text-ti-400 print:text-gray-600">
+                          บันทึกภาพรอบตัวเครื่อง 4 ด้านและจุดสำคัญพร้อมลายน้ำ รุ่น / Serial / ผู้ตรวจ / วันเวลา ({unitPhotos.length} ภาพจาก {unitPhotoGroups.length} เครื่อง)
+                        </p>
                       </div>
-                    ) : (
-                      <span className="text-xs text-ti-500 italic print:text-gray-500">รอการตรวจสอบและลงนาม</span>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEvidenceModal({
+                            title: `ภาพถ่ายรอบตัวเครื่องทั้งหมด (${unitPhotos.length} ภาพ)`,
+                            subtitle: `แผน ${plan.planNo} · โมเดล ${plan.modelCode} (${plan.brandName})`,
+                            items: unitPhotosAsReport,
+                            index: 0,
+                          })
+                        }
+                        className="rounded-lg border border-pass/40 bg-pass/10 px-2.5 py-1 text-xs font-medium text-pass transition-colors hover:bg-pass hover:text-white print:hidden cursor-pointer"
+                      >
+                        เปิดดูสไลด์ทั้งหมด ↗
+                      </button>
+                    </div>
+
+                    <div className="space-y-4">
+                      {unitPhotoGroups.map((group) => {
+                        const groupItems = group.photos.map(unitPhotoToReportPhoto);
+                        return (
+                          <div
+                            key={group.unitId}
+                            className="rounded-xl border border-carbon-700 bg-carbon-800/70 p-3.5 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-carbon-700/60 pb-2 text-xs">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-bold text-ti-50">
+                                  S/N: {group.serialPump}
+                                </span>
+                                <span className="rounded bg-carbon-900 px-2 py-0.5 font-mono text-[10px] text-ti-300">
+                                  {formatStageLabel(group.role, group.roundNo)}
+                                </span>
+                                <span
+                                  className={`rounded px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                                    group.result === "CONCESSION"
+                                      ? "bg-amber-500/20 text-amber-300"
+                                      : "bg-pass/20 text-pass"
+                                  }`}
+                                >
+                                  {group.result}
+                                </span>
+                              </div>
+                              <span className="text-[11px] text-ti-400">
+                                ผู้ตรวจ: {group.inspectorName} · {group.photos.length} ภาพ
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                              {group.photos.map((photo, idx) => (
+                                <button
+                                  key={photo.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setEvidenceModal({
+                                      title: `ภาพถ่ายรอบตัวเครื่อง — S/N: ${group.serialPump}`,
+                                      subtitle: `${formatStageLabel(group.role, group.roundNo)} · โมเดล ${photo.modelCode}`,
+                                      items: groupItems,
+                                      index: idx,
+                                    })
+                                  }
+                                  className="group overflow-hidden rounded-lg border border-carbon-700 bg-carbon-900 text-left transition-all hover:border-ember-500/70 cursor-pointer"
+                                >
+                                  <div className="relative aspect-[4/3] w-full bg-black overflow-hidden">
+
+                                    <Image unoptimized fill
+                                      src={photo.uri}
+                                      alt={`${photo.caption} - ${photo.serialPump}`}
+                                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                      loading="lazy"
+                                    />
+                                    <span className="absolute top-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold text-ti-100">
+                                      {photo.caption}
+                                    </span>
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* Inspected Units Drill-Down Table */}
+                <section aria-labelledby="unit-drilldown" className="mt-8">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-2">
+                    <h2 id="unit-drilldown" className="text-sm font-semibold text-ti-200 print:text-black">
+                      บันทึกการตรวจสอบรายเครื่อง (Serial Unit Inspection Log)
+                    </h2>
+                    <div className="print:hidden">
+                      <input
+                        type="search"
+                        placeholder="ค้นหา Serial / ผู้ตรวจ..."
+                        value={unitSearch}
+                        onChange={(e) => setUnitSearch(e.target.value)}
+                        className="h-8 rounded-lg border border-carbon-700 bg-carbon-800 px-3 text-xs text-ti-100 placeholder-ti-500 focus:border-ember-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
-                  <div className="border-t border-carbon-700/60 pt-2 text-[10px] text-ti-400 print:border-gray-300 print:text-gray-600">
-                    <p>รหัสพนักงาน: {appr.employeeCode}</p>
-                    <p>วันที่ลงนาม: {appr.signedAt ? new Date(appr.signedAt).toLocaleString("th-TH") : "-"}</p>
+
+                  <div className="max-h-96 overflow-y-auto rounded-lg border border-carbon-700 print:max-h-none print:border-gray-400">
+                    <table className="w-full text-left text-xs print:text-[10px]">
+                      <thead className="sticky top-0 z-10 border-b border-carbon-700 bg-carbon-800 text-ti-300 print:static print:border-gray-400 print:bg-gray-100 print:text-black">
+                        <tr>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">ลำดับ</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">Serial ปั๊ม</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">Serial มอเตอร์</th>
+                          <th className="whitespace-nowrap px-3 py-2 text-center font-medium">ขั้นตอน / ฝ่าย</th>
+                          <th className="whitespace-nowrap px-3 py-2 text-center font-medium">รอบที่</th>
+                          <th className="whitespace-nowrap px-3 py-2 text-center font-medium">ผลการตรวจ</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">ข้อบกพร่องที่พบ</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium print:hidden">หลักฐานที่ถ่าย</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">ผู้ตรวจสอบ</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">เวลาบันทึก</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-carbon-800 print:divide-gray-300">
+                        {filteredUnits.map((unit, idx) => {
+                          const unitMedia = getMediaForUnit(unit);
+                          const firstUnitMedia = unitMedia[0];
+                          return (
+                            <tr key={unit.id} className="hover:bg-carbon-800/30 print:hover:bg-transparent">
+                              <td className="px-3 py-1.5 font-mono text-ti-500 print:text-gray-600">{idx + 1}</td>
+                              <td className="whitespace-nowrap px-3 py-1.5 font-mono font-semibold text-ti-100 print:text-black">{unit.serialPump}</td>
+                              <td className="whitespace-nowrap px-3 py-1.5 font-mono text-ti-300 print:text-gray-700">{unit.serialMotor}</td>
+                              <td className="whitespace-nowrap px-3 py-1.5 text-center">
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                    unit.role === "QA" ? "bg-cyan-500/20 text-cyan-300 print:text-cyan-800" : "bg-carbon-800 text-ti-300 print:text-black"
+                                  }`}
+                                >
+                                  {unit.role}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-1.5 text-center font-mono text-ti-400 print:text-gray-600">
+                                {unit.roundNo > 1 ? `Rework (${unit.roundNo})` : "ปกติ (1)"}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-1.5 text-center">
+                                <span
+                                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                    unit.result === "PASS"
+                                      ? "bg-pass/20 text-pass print:text-green-700"
+                                      : "bg-fail/20 text-fail print:text-red-700"
+                                  }`}
+                                >
+                                  {unit.result === "PASS" ? "PASS" : unit.failureDecision ?? "FAIL"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-1.5 text-ti-300 print:text-gray-800">{unit.defectsList ?? "-"}</td>
+                              <td className="whitespace-nowrap px-3 py-1.5 print:hidden">
+                                {firstUnitMedia ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEvidenceModal({
+                                        title: `หลักฐานการตรวจเครื่อง S/N: ${unit.serialPump}`,
+                                        subtitle: `${formatStageLabel(unit.role, unit.roundNo)} · โมเดล ${plan.modelCode} · ผู้ตรวจ ${unit.inspectorName}`,
+                                        items: unitMedia,
+                                        index: 0,
+                                      })
+                                    }
+                                    className="group inline-flex items-center gap-2 rounded-lg border border-carbon-700 bg-carbon-900/90 p-1 pr-2.5 text-left transition-all hover:border-ember-500/60 hover:bg-carbon-800"
+                                  >
+                                    <div className="relative h-8 w-11 shrink-0 overflow-hidden rounded bg-carbon-950 flex items-center justify-center">
+                                      {firstUnitMedia.kind === "VIDEO" ? (
+                                        <span className="font-mono text-[9px] font-bold text-ember-400">▶ VID</span>
+                                      ) : (
+                                        <Image unoptimized fill
+                                          src={firstUnitMedia.uri}
+                                          alt={firstUnitMedia.defectName}
+                                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                                          loading="lazy"
+                                        />
+                                      )}
+                                      {unitMedia.length > 1 && (
+                                        <span className="absolute bottom-0.5 right-0.5 rounded bg-black/85 px-1 text-[9px] font-mono font-bold text-ember-300">
+                                          +{unitMedia.length - 1}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="text-[11px] font-medium text-ember-400 group-hover:underline">
+                                      {unitMedia.length > 1 ? `ดูเพิ่ม (${unitMedia.length} ไฟล์)` : "ดูรูปหลักฐาน"}
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-ti-500">-</span>
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-1.5 text-ti-200 print:text-black">{unit.inspectorName}</td>
+                              <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[11px] text-ti-400 print:text-gray-600">
+                                {unit.completedAt ? new Date(unit.completedAt).toLocaleString("th-TH") : "-"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                </div>
-              ))}
-            </div>
-          </section>
+                </section>
+
+                {/* Digital Signatures & Approvals (FR-RPT-06) */}
+                <section aria-labelledby="approval-signoff" className="mt-10 border-t border-carbon-700/80 pt-6 print:border-gray-400">
+                  <h2 id="approval-signoff" className="mb-4 text-sm font-semibold text-ti-200 print:text-black">
+                    การลงนามอนุมัติผลตรวจสอบทางอิเล็กทรอนิกส์ (Digital Signatures & Approvals)
+                  </h2>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    {approvals.map((appr, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-carbon-700 bg-carbon-800/50 p-4 text-center print:border-gray-400 print:bg-white"
+                      >
+                        <p className="text-xs font-semibold text-ti-200 print:text-black">{appr.title}</p>
+                        <div className="my-3 min-h-[48px] flex flex-col items-center justify-center">
+                          {appr.status === "APPROVED" ? (
+                            <div className="flex flex-col items-center">
+                              <span className="font-mono text-xs font-bold text-pass print:text-green-800">
+                                [DIGITALLY SIGNED]
+                              </span>
+                              <p className="text-sm font-medium text-ti-100 print:text-black">{appr.name}</p>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-ti-500 italic print:text-gray-500">รอการตรวจสอบและลงนาม</span>
+                          )}
+                        </div>
+                        <div className="border-t border-carbon-700/60 pt-2 text-[10px] text-ti-400 print:border-gray-300 print:text-gray-600">
+                          <p>รหัสพนักงาน: {appr.employeeCode}</p>
+                          <p>วันที่ลงนาม: {appr.signedAt ? new Date(appr.signedAt).toLocaleString("th-TH") : "-"}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
+          </div>
 
           {/* Footer Note */}
           <footer className="mt-8 border-t border-carbon-800 pt-4 text-center text-[10px] text-ti-500 print:border-gray-300 print:text-gray-500">
@@ -1119,7 +1199,7 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
         {/* 2. OFFICIAL A4 FORMAL PRINT CERTIFICATE & REPORT                */}
         {/*    (Shown when Print Preview is toggled OR during window.print) */}
         {/* ============================================================== */}
-        {(() => {
+        {renderPrint && (() => {
           const printPhotosOnly = defectPhotos.filter((m) => (m.kind ?? "PHOTO") === "PHOTO");
           const printVideosOnly = defectPhotos.filter((m) => m.kind === "VIDEO");
           const formatMediaCountText = (items: ReportPhoto[]) => {
@@ -1133,7 +1213,7 @@ export function InspectionReportView({ planId, canViewPlan = true, canEditSummar
           };
 
           return (
-            <div className={`${printPreview ? "block" : "hidden"} print:block overflow-x-auto`}>
+            <div ref={printContent} className={`${printPreview ? "block" : "hidden"} print:block overflow-x-auto`}>
               <div className="report-official-document mx-auto min-w-[720px] max-w-[210mm] rounded-lg border border-slate-300 bg-white p-6 sm:p-8 text-slate-900 shadow-2xl print:min-w-0 print:max-w-none print:rounded-none print:border-none print:p-0 print:shadow-none">
                 {/* Official Letterhead & ISO Document Control Box */}
                 <header className="border-b-2 border-slate-900 pb-4">
