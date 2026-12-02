@@ -13,12 +13,14 @@ import type { JobItem } from "@/lib/plans/jobs";
 import type { ScanLookupResult } from "@/lib/scan/service";
 import type { SerialEntryMode } from "@/lib/inspections/types";
 import { playScanSuccessSound, triggerScanHaptic } from "@/lib/scan/feedback";
+import { useDisplayMode } from "@/lib/display-mode/store";
 
 type ScanViewProps = {
   side?: "QA" | "QC";
 };
 
 export function ScanView({ side }: ScanViewProps = {}) {
+  const { effectiveMode } = useDisplayMode();
   const { data: jobsPayload, loading: jobsLoading, error: jobsError, reload: reloadJobs } = useJobsData("mine", null, side);
 
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -136,7 +138,15 @@ export function ScanView({ side }: ScanViewProps = {}) {
 
       {/* Main Scanner Action Card */}
       {!scanResult && (
-        <div className="rounded-card border border-carbon-700/80 bg-carbon-800/90 p-5 shadow-lg backdrop-blur">
+        <div
+          className={`rounded-card border border-carbon-700/80 p-5 ${
+            effectiveMode === "full"
+              ? "bg-carbon-800/90 shadow-lg backdrop-blur"
+              : effectiveMode === "balanced"
+                ? "bg-carbon-800 shadow-sm"
+                : "bg-carbon-800"
+          }`}
+        >
           {/* Quick Camera Action */}
           <button
             type="button"

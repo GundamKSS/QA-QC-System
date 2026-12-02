@@ -40,7 +40,7 @@ export function useStageTier(): StageTier | null {
   if (!hydrated) return null;
 
   const forceStatic = new URLSearchParams(window.location.search).get("stage") === "static";
-  if (forceStatic || effectiveMode === "lite" || signals.reducedMotion || hasLowResourceSignal(signals)) {
+  if (forceStatic || effectiveMode !== "full" || signals.reducedMotion || hasLowResourceSignal(signals)) {
     return "static";
   }
 

@@ -14,6 +14,7 @@ import { OfflineRunnerHost } from "@/components/inspections/OfflineRunnerHost";
 import { TopAppBar } from "@/components/shell/TopAppBar";
 import { NotificationProvider } from "@/components/notifications/NotificationProvider";
 import { ConfirmDialogProvider } from "@/components/feedback/ConfirmDialogProvider";
+import { DisplayModeLagDialog } from "@/components/display-mode/DisplayModeLagDialog";
 import { AppHoverMotion } from "@/components/shell/AppHoverMotion";
 
 export const viewport: Viewport = {
@@ -38,6 +39,7 @@ async function AppShellContent({ children }: { children: React.ReactNode }) {
     <div data-qcheck-employee={user.employeeCode} className="app-theme-sand app-arrival min-h-dvh flex bg-carbon-900 text-ti-50 selection:bg-ember-500 selection:text-carbon-950 print:block print:min-h-0 print:bg-white print:text-black">
       <AppHoverMotion />
       <IdleTimeoutGuard policy={devicePolicy} />
+      <DisplayModeLagDialog />
       <NotificationProvider key={user.id} userId={user.id}>
         <ConfirmDialogProvider>
           <DynamicIslandProvider>

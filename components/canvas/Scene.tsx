@@ -18,6 +18,7 @@ import { sampleCredentialPresentation } from "@/components/canvas/credentialPres
 import { ExplodedPart } from "./ExplodedPart";
 import type { InspectionId } from "./inspectionParts";
 import { Dust } from "./Dust";
+import { reportDisplayLagSignal } from "@/lib/display-mode/store";
 import { degrade, dprFor, initialQuality, qualitySettings, type QualityLevel } from "./quality";
 
 export type SceneProps = {
@@ -211,6 +212,9 @@ function FirstFrame({ onReady, onLost }: Pick<SceneProps, "onReady" | "onLost">)
 /** The auth stage's WebGL scene. Loaded on demand by <AuthStage>; never server-rendered. */
 export default function Scene({ selected, highlighted, hotspots, still, allowCoarseHigh, phase, phaseRound, typing, inputFocused, usernameExpanded, passwordExpanded, eventSource, onFade, onReady, onLost }: SceneProps) {
   const [quality, setQuality] = useState<QualityLevel>(() => detectQuality(allowCoarseHigh));
+  const qualityRef = useRef<QualityLevel>(quality);
+  const reportedModerateLagRef = useRef(false);
+  const reportedSevereLagRef = useRef(false);
   const dpr = dprFor(quality, window.devicePixelRatio);
   const [introSeconds] = useState(introDuration);
   const visible = useSyncExternalStore(subscribeVisible, () => !document.hidden, () => true);
@@ -236,8 +240,25 @@ export default function Scene({ selected, highlighted, hotspots, still, allowCoa
       camera={{ fov: stage.camera.fovDeg, near: 0.5, far: 60 }}
       onCreated={handleCreated}
     >
-      {/* Sustained low fps steps the level down (high → medium → low); it never climbs back. */}
-      <PerformanceMonitor onDecline={() => setQuality(degrade)} />
+      {/* Sustained low fps steps the level down (high → medium → low); reaching low recommends auto (hybrid), declining at low recommends lite. */}
+      <PerformanceMonitor
+        onDecline={() => {
+          if (qualityRef.current === "low") {
+            if (!reportedSevereLagRef.current) {
+              reportedSevereLagRef.current = true;
+              reportDisplayLagSignal("webgl-low-fps", "lite");
+            }
+            return;
+          }
+          const next = degrade(qualityRef.current);
+          qualityRef.current = next;
+          setQuality(next);
+          if (next === "low" && !reportedModerateLagRef.current) {
+            reportedModerateLagRef.current = true;
+            reportDisplayLagSignal("webgl-medium-to-low", "auto");
+          }
+        }}
+      />
       <ScanController inspecting={!!selected} blueprintActive={presentation.blueprint} exploded={presentation.exploded} blueprintRef={blueprintRef} assemblyRef={assemblyRef} still={still} phase={phase} phaseRound={phaseRound} introSeconds={introSeconds} frameRef={frameRef} uniformsRef={uniformsRef} />
       <CameraRig frameRef={frameRef} phase={phase} still={still} credentialExpanded={presentation.zoomed} passwordExpanded={presentation.exploded} selected={selected} eventSource={eventSource} onFade={onFade} />
       <StaticStudio />

@@ -1,5 +1,6 @@
 import type { Viewport } from "next";
 import { AuthStage } from "@/components/canvas/AuthStage";
+import { DisplayModeLagDialog } from "@/components/display-mode/DisplayModeLagDialog";
 import { StaticStage } from "@/components/dom/StaticStage";
 
 export const viewport: Viewport = { themeColor: "#1c3027", colorScheme: "dark" };
@@ -16,6 +17,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <StaticStage />
       </AuthStage>
       {children}
+      <DisplayModeLagDialog />
     </div>
   );
 }

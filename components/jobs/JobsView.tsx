@@ -916,7 +916,7 @@ function Shell({
                 className={`flex-1 rounded-full px-3 py-2 text-center text-xs font-semibold transition-colors ${
                   viewingAll
                     ? "bg-ember-500 text-white"
-                    : "border border-carbon-700 bg-carbon-900/70 text-ti-200 hover:text-ti-50"
+                    : "border border-carbon-700 bg-carbon-900 text-ti-200 hover:text-ti-50"
                 }`}
               >
                 ใบงานทั้งหมด
@@ -928,7 +928,7 @@ function Shell({
                 className={`flex-1 rounded-full px-3 py-2 text-center text-xs font-semibold transition-colors ${
                   !viewingAll
                     ? "bg-ember-500 text-white"
-                    : "border border-carbon-700 bg-carbon-900/70 text-ti-200 hover:text-ti-50"
+                    : "border border-carbon-700 bg-carbon-900 text-ti-200 hover:text-ti-50"
                 }`}
               >
                 งานของฉัน

@@ -4,7 +4,9 @@ import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { DISPLAY_MODE_STORAGE_KEY } from "@/lib/display-mode/rules";
 import {
+  evaluateInitialHardwarePrompt,
   handleCrossTabDisplayStorage,
+  measureDisplayInteraction,
   notifySafeDisplayTransition,
   refreshDisplayDeviceSignals,
   useDisplayMode,
@@ -26,7 +28,7 @@ function DisplayModeRouteSync() {
 
 /**
  * Central display-mode coordinator mounted once at the root layout.
- * - Syncs `<html data-display-mode="lite|full">` without remounting children.
+ * - Syncs `<html data-display-mode="lite|balanced|full">` without remounting children.
  * - Listens to `prefers-reduced-motion`, `pointer: coarse`, and cross-tab `storage` events.
  * - Commits queued Auto / cross-tab transitions only on safe route changes.
  */
@@ -35,6 +37,7 @@ export function DisplayModeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refreshDisplayDeviceSignals();
+    evaluateInitialHardwarePrompt();
 
     const reducedMotionQuery =
       typeof window.matchMedia === "function"
@@ -51,15 +54,23 @@ export function DisplayModeProvider({ children }: { children: ReactNode }) {
         handleCrossTabDisplayStorage(event.newValue);
       }
     };
+    const onInteractiveClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest("[data-display-lag-dialog]")) return;
+      if (!event.target.closest('button, a, [role="button"], summary')) return;
+      measureDisplayInteraction();
+    };
 
     reducedMotionQuery?.addEventListener("change", onMediaChange);
     coarsePointerQuery?.addEventListener("change", onMediaChange);
     window.addEventListener("storage", onStorage);
+    document.addEventListener("click", onInteractiveClick, { passive: true });
 
     return () => {
       reducedMotionQuery?.removeEventListener("change", onMediaChange);
       coarsePointerQuery?.removeEventListener("change", onMediaChange);
       window.removeEventListener("storage", onStorage);
+      document.removeEventListener("click", onInteractiveClick);
     };
   }, []);
 

@@ -7,11 +7,11 @@ import { useDisplayMode } from "@/lib/display-mode/store";
 const TARGET = ".app-primary-action, .app-metal-action, a.app-panel";
 const MOTION = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 
-/** A small pointer pull on actionable surfaces, including newly streamed content. Disabled in lite / reduced-motion mode. */
+/** A small pointer pull on actionable surfaces, including newly streamed content. Only enabled in full mode without reduced-motion. */
 export function AppHoverMotion() {
   const pathname = usePathname();
   const { effectiveMode, reducedMotion } = useDisplayMode();
-  const disabled = effectiveMode === "lite" || reducedMotion;
+  const disabled = effectiveMode !== "full" || reducedMotion;
 
   useEffect(() => {
     if (disabled) return;

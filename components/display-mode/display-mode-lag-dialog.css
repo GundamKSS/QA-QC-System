@@ -1,0 +1,33 @@
+.display-lag-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(440px, calc(100% - 24px));
+  max-width: none;
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid rgb(120 133 110 / 0.4);
+  border-radius: var(--radius-panel);
+  background: var(--color-carbon-800);
+  color: var(--color-ti-50);
+  box-shadow:
+    0 20px 48px -16px rgb(0 0 0 / 0.35),
+    0 6px 18px -6px rgb(0 0 0 / 0.2);
+}
+
+.display-lag-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.display-lag-dialog::backdrop {
+  background: rgb(21 39 31 / 0.45);
+}
+
+.display-lag-dialog-btn:focus-visible {
+  outline: 2px solid var(--color-ember-500);
+  outline-offset: 2px;
+}

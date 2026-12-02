@@ -179,7 +179,13 @@ export function NetworkSyncBadge({ className = "" }: Props) {
         <div
           role="dialog"
           aria-label="สถานะการเชื่อมต่อและข้อมูล"
-          className={`absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl border border-carbon-700 bg-carbon-800 p-4 z-50 text-left space-y-3.5 ${isLite ? "shadow-md" : "shadow-2xl backdrop-blur-md"}`}
+          className={`absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl border border-carbon-700 bg-carbon-800 p-4 z-50 text-left space-y-3.5 ${
+            effectiveMode === "full"
+              ? "shadow-2xl backdrop-blur-md"
+              : isLite
+                ? ""
+                : "shadow-lg"
+          }`}
         >
           {/* Popover Header */}
           <div className="flex items-center justify-between border-b border-carbon-700/80 pb-2.5">

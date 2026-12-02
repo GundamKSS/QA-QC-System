@@ -40,17 +40,23 @@
   to { opacity: 1; transform: none; }
 }
 
+html[data-display-mode="balanced"] .compressor-loader-centered,
+html[data-display-mode="balanced"] .compressor-loader-glass,
 html[data-display-mode="lite"] .compressor-loader-centered,
 html[data-display-mode="lite"] .compressor-loader-glass {
   background: #294635;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  box-shadow: 0 2px 6px rgb(0 0 0 / .2);
 }
+html[data-display-mode="balanced"] .compressor-loader-centered::backdrop,
 html[data-display-mode="lite"] .compressor-loader-centered::backdrop {
   background: rgb(21 39 31 / .35);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+}
+html[data-display-mode="lite"] .compressor-loader-centered,
+html[data-display-mode="lite"] .compressor-loader-glass {
+  box-shadow: none;
 }
 html[data-display-mode="lite"] .compressor-head,
 html[data-display-mode="lite"] .compressor-wheel,

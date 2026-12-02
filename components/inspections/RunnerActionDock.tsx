@@ -31,9 +31,12 @@ export function RunnerActionDock({
   const isNA = answer?.status === "NA";
   const isPassFail = item.inputType === "PASS_FAIL";
 
-  const surfaceClass = isLite
-    ? "runner-action-dock rounded-3xl border border-carbon-600 bg-carbon-800 p-3 shadow-sm"
-    : "runner-action-dock rounded-3xl border border-carbon-700 bg-carbon-800/95 p-3 shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none";
+  const surfaceClass =
+    effectiveMode === "full"
+      ? "runner-action-dock rounded-3xl border border-carbon-700 bg-carbon-800/95 p-3 shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none"
+      : effectiveMode === "balanced"
+        ? "runner-action-dock rounded-3xl border border-carbon-600 bg-carbon-800 p-3 shadow-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none"
+        : "runner-action-dock rounded-3xl border border-carbon-600 bg-carbon-800 p-3";
 
   const positionClass = keyboardOpen
     ? "relative mt-3 w-full max-w-[536px] lg:max-w-none mx-auto z-10"

@@ -486,7 +486,7 @@ export function UnitPhotosStep({
             role="dialog"
             aria-modal="true"
             aria-label={lightboxPhoto.label}
-            className={`fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 ${isLite ? "" : "backdrop-blur-sm"}`}
+            className={`fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 ${effectiveMode === "full" ? "backdrop-blur-sm" : ""}`}
             onClick={() => setLightboxPhoto(null)}
           >
             <div

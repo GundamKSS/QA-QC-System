@@ -950,115 +950,163 @@
   .app-theme-sand :where(a, button, summary, input, select, textarea, .app-panel, tbody tr, .app-location) { transition: none !important; }
 }
 
-/* Central Display Mode "lite" (docs/22-mobile-performance-plan.md §2, §4, §5):
-   Solid surfaces, crisp borders, no backdrop-filter blur, reduced shadows, static illustrations & transitions. */
-html[data-display-mode="lite"] .app-theme-sand {
+/* Central Display Mode overrides ("balanced" & "lite"):
+   - Both `balanced` (Auto hybrid) and `lite` cut all backdrop-filter blurs and fill glass surfaces with solid opaque colors.
+   - `balanced` retains light elevation shadows and lightweight transitions/animations.
+   - `lite` cuts all effects, animations, transitions, gradients, and shadows completely. */
+html[data-display-mode="lite"] *,
+html[data-display-mode="lite"] *::before,
+html[data-display-mode="lite"] *::after,
+html[data-display-mode="lite"] *::backdrop,
+html[data-display-mode="balanced"] *,
+html[data-display-mode="balanced"] *::before,
+html[data-display-mode="balanced"] *::after,
+html[data-display-mode="balanced"] *::backdrop {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-display-mode="lite"] .app-theme-sand,
+html[data-display-mode="balanced"] .app-theme-sand {
   --app-glass-background: var(--color-carbon-800);
   --app-glass-filter: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-topbar,
+html[data-display-mode="lite"] .app-theme-sand .app-topbar:has(.master-filters--docked)::before,
+html[data-display-mode="lite"] .app-theme-sand .app-rail-glass,
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island,
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-expanded="false"],
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-expanded="true"],
+html[data-display-mode="lite"] .app-theme-sand .inspection-glass-surface,
+html[data-display-mode="lite"] .app-theme-sand .inspection-step-island,
+html[data-display-mode="lite"] .app-theme-sand .inspection-step-island[data-expanded="false"],
+html[data-display-mode="lite"] .app-theme-sand .inspection-step-island[data-expanded="true"],
+html[data-display-mode="lite"] .app-theme-sand .inspection-topic-dock,
+html[data-display-mode="lite"] .app-theme-sand .runner-action-dock,
+html[data-display-mode="lite"] .app-theme-sand .app-back-btn,
+html[data-display-mode="lite"] .app-theme-sand .topbar-back,
+html[data-display-mode="lite"] .app-theme-sand .master-back:not(.topbar-back),
+html[data-display-mode="lite"] .app-theme-sand .master-filters,
+html[data-display-mode="lite"] .app-theme-sand .master-card-footer,
+html[data-display-mode="balanced"] .app-theme-sand .app-topbar,
+html[data-display-mode="balanced"] .app-theme-sand .app-topbar:has(.master-filters--docked)::before,
+html[data-display-mode="balanced"] .app-theme-sand .app-rail-glass,
+html[data-display-mode="balanced"] .app-theme-sand .app-dynamic-island,
+html[data-display-mode="balanced"] .app-theme-sand .app-dynamic-island[data-expanded="false"],
+html[data-display-mode="balanced"] .app-theme-sand .app-dynamic-island[data-expanded="true"],
+html[data-display-mode="balanced"] .app-theme-sand .inspection-glass-surface,
+html[data-display-mode="balanced"] .app-theme-sand .inspection-step-island,
+html[data-display-mode="balanced"] .app-theme-sand .inspection-step-island[data-expanded="false"],
+html[data-display-mode="balanced"] .app-theme-sand .inspection-step-island[data-expanded="true"],
+html[data-display-mode="balanced"] .app-theme-sand .inspection-topic-dock,
+html[data-display-mode="balanced"] .app-theme-sand .runner-action-dock,
+html[data-display-mode="balanced"] .app-theme-sand .app-back-btn,
+html[data-display-mode="balanced"] .app-theme-sand .topbar-back,
+html[data-display-mode="balanced"] .app-theme-sand .master-back:not(.topbar-back),
+html[data-display-mode="balanced"] .app-theme-sand .master-filters,
+html[data-display-mode="balanced"] .app-theme-sand .master-card-footer {
+  background-color: var(--color-carbon-800) !important;
+  background-image: none !important;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-island-expansion :where(input:not([role="combobox"]), select, .master-input, .master-select),
+html[data-display-mode="balanced"] .app-theme-sand .app-island-expansion :where(input:not([role="combobox"]), select, .master-input, .master-select) {
+  background-color: #fffdf6 !important;
+  border-color: var(--color-carbon-600) !important;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-notice="error"],
+html[data-display-mode="balanced"] .app-theme-sand .app-dynamic-island[data-notice="error"] {
+  background-color: #fef2f2 !important;
+  background-image: none !important;
+  border-color: #dc2626 !important;
+  border-width: 1.5px;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-mobile-tabs,
+html[data-display-mode="balanced"] .app-theme-sand .app-mobile-tabs {
+  background-color: #233c30 !important;
+  border-color: #45604a;
+}
+
+html[data-display-mode="lite"] .master-form-dialog.master-preparing,
+html[data-display-mode="balanced"] .master-form-dialog.master-preparing {
+  background: #294635 !important;
+}
+
+/* Balanced mode retains light elevation shadows on floating controls */
+html[data-display-mode="balanced"] .app-theme-sand .app-dynamic-island,
+html[data-display-mode="balanced"] .app-theme-sand .inspection-topic-dock {
+  border-color: var(--color-carbon-600);
+  box-shadow: 0 8px 22px -10px rgb(35 60 48 / .24);
+}
+
+/* Lite mode: flat solid fills, crisp borders, zero shadows, zero animations/transitions */
+html[data-display-mode="lite"] .app-theme-sand {
   background-image: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island,
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-expanded="false"],
+html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-expanded="true"],
+html[data-display-mode="lite"] .app-theme-sand .inspection-glass-surface,
+html[data-display-mode="lite"] .app-theme-sand .inspection-step-island,
+html[data-display-mode="lite"] .app-theme-sand .inspection-topic-dock,
+html[data-display-mode="lite"] .app-theme-sand .runner-action-dock,
+html[data-display-mode="lite"] .app-theme-sand .app-back-btn,
+html[data-display-mode="lite"] .app-theme-sand .topbar-back,
+html[data-display-mode="lite"] .app-theme-sand .master-back:not(.topbar-back) {
+  border-color: var(--color-carbon-600) !important;
+}
+
+html[data-display-mode="lite"] .app-theme-sand :where(
+  .app-panel,
+  .master-table-panel,
+  .master-card,
+  .master-empty,
+  .app-topbar,
+  .app-topbar::before,
+  .app-rail-glass,
+  .app-dynamic-island,
+  .app-dynamic-island[data-notice="error"],
+  .inspection-glass-surface,
+  .inspection-step-island,
+  .inspection-topic-dock,
+  .runner-action-dock,
+  .app-back-btn,
+  .topbar-back,
+  .master-back:not(.topbar-back),
+  .app-mobile-tabs,
+  .app-primary-action,
+  [class*="shadow"]
+),
+html[data-display-mode="lite"] .app-theme-sand .home-welcome::before,
+html[data-display-mode="lite"] .confirm-dialog,
+html[data-display-mode="lite"] .master-form-dialog,
+html[data-display-mode="lite"] .display-lag-dialog {
+  box-shadow: none !important;
 }
 
 html[data-display-mode="lite"] .app-theme-sand :where(.app-panel, .master-table-panel, .master-card, .master-empty) {
   background-color: var(--color-carbon-800);
   border-color: var(--color-carbon-700);
-  box-shadow: none;
 }
 
-html[data-display-mode="lite"] .app-theme-sand :where(
-  .app-topbar,
-  .app-rail-glass,
-  .app-dynamic-island,
-  .app-dynamic-island[data-expanded="true"],
-  .inspection-glass-surface,
-  .inspection-step-island,
-  .inspection-step-island[data-expanded="false"],
-  .inspection-topic-dock,
-  .runner-action-dock,
-  .app-back-btn,
-  .topbar-back,
-  .master-back:not(.topbar-back)
-) {
-  background-color: var(--color-carbon-800);
-  background-image: none;
-  border-color: var(--color-carbon-600);
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  box-shadow: 0 1px 2px rgb(35 60 48 / .12);
+html[data-display-mode="lite"] .confirm-dialog::backdrop,
+html[data-display-mode="lite"] .master-form-dialog::backdrop {
+  background: rgb(21 39 31 / .62);
 }
 
-html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-notice="error"] {
-  background-color: #fef2f2;
-  background-image: none;
-  border-color: #dc2626;
-  border-width: 1.5px;
-  box-shadow: 0 2px 8px rgb(220 38 38 / .18);
-}
-
-html[data-display-mode="lite"] .app-theme-sand .app-mobile-tabs {
-  background-color: #233c30;
-  border-color: #45604a;
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-  box-shadow: none;
-}
-
-html[data-display-mode="lite"] .app-theme-sand .home-welcome::before {
-  box-shadow: none;
-}
-
-html[data-display-mode="lite"] .app-theme-sand .app-primary-action {
-  box-shadow: none;
-}
-
-html[data-display-mode="lite"] .app-theme-sand .app-page-area > :where(div, section, article),
-html[data-display-mode="lite"] .app-theme-sand .topbar-back-visible,
-html[data-display-mode="lite"] .app-theme-sand .app-back-btn,
-html[data-display-mode="lite"] .app-theme-sand .master-back:not(.topbar-back),
-html[data-display-mode="lite"] .app-arrival,
-html[data-display-mode="lite"] .home-enter > *,
-html[data-display-mode="lite"] .auth-static-scan,
-html[data-reduced-motion="true"] .auth-static-scan {
+html[data-display-mode="lite"] *,
+html[data-display-mode="lite"] *::before,
+html[data-display-mode="lite"] *::after {
   animation: none !important;
+  transition: none !important;
 }
 
 html[data-display-mode="lite"] .auth-static-scan,
 html[data-reduced-motion="true"] .auth-static-scan {
   display: none;
-}
-
-html[data-display-mode="lite"] .app-theme-sand :where(
-  a,
-  button,
-  summary,
-  input,
-  select,
-  textarea,
-  .app-panel,
-  tbody tr,
-  .app-location,
-  .app-rail-icon,
-  .app-rail-label,
-  .app-rail-card,
-  .inspection-scroll-dock,
-  .inspection-scroll-dock .inspection-topic-dock,
-  .inspection-scroll-dock .inspection-topic-dock > *,
-  .inspection-step-island,
-  .inspection-step-chevron,
-  .inspection-step-expansion,
-  .app-island-anchor,
-  .app-dynamic-island,
-  .app-island-chevron,
-  .app-island-expansion,
-  .runner-action-dock
-) {
-  transition: none !important;
-}
-
-html[data-display-mode="lite"] .app-theme-sand :where(.animate-slide-next, .animate-slide-prev, .animate-slide-up, .animate-pulse, .animate-ping, .animate-bounce, .animate-spin, .animate-bell-ring) {
   animation: none !important;
-}
-
-html[data-display-mode="lite"] :where([role="dialog"], dialog) {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
 }

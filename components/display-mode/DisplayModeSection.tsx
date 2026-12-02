@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import {
+  DEFAULT_DISPLAY_PREFERENCE,
   DISPLAY_MODE_COPY,
   DISPLAY_MODE_OPTIONS,
   activeDisplayModeHint,
@@ -51,9 +52,11 @@ export function DisplayModeSection() {
   const pendingHint =
     pendingMode === "lite"
       ? DISPLAY_MODE_COPY.pendingLiteHint
-      : pendingMode === "full"
-        ? DISPLAY_MODE_COPY.pendingFullHint
-        : null;
+      : pendingMode === "balanced"
+        ? DISPLAY_MODE_COPY.pendingBalancedHint
+        : pendingMode === "full"
+          ? DISPLAY_MODE_COPY.pendingFullHint
+          : null;
 
   return (
     <section
@@ -101,7 +104,7 @@ export function DisplayModeSection() {
                   <span className="text-sm font-semibold text-ti-50">
                     {option.label}
                   </span>
-                  {option.value === "auto" && (
+                  {option.value === DEFAULT_DISPLAY_PREFERENCE && (
                     <span className="rounded-full border border-carbon-600 bg-carbon-800 px-2 py-0.5 text-[10px] font-medium text-ti-300">
                       ค่าเริ่มต้น
                     </span>
@@ -123,7 +126,11 @@ export function DisplayModeSection() {
                     <span
                       aria-hidden="true"
                       className={`size-2 rounded-full ${
-                        effectiveMode === "lite" ? "bg-pass" : "bg-ember-400"
+                        effectiveMode === "lite"
+                          ? "bg-pass"
+                          : effectiveMode === "balanced"
+                            ? "bg-amber-400"
+                            : "bg-ember-400"
                       }`}
                     />
                     <span>{activeHint}</span>

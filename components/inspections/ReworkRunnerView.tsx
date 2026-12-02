@@ -986,7 +986,15 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
       )}
 
       {/* Submission Dock */}
-      <footer className={`fixed bottom-0 inset-x-0 border-t border-carbon-700 p-4 space-y-2 z-20 ${isLite ? "bg-carbon-900" : "bg-carbon-900/95 backdrop-blur-md shadow-2xl"}`}>
+      <footer
+        className={`fixed bottom-0 inset-x-0 border-t border-carbon-700 p-4 space-y-2 z-20 ${
+          effectiveMode === "full"
+            ? "bg-carbon-900/95 backdrop-blur-md shadow-2xl"
+            : effectiveMode === "balanced"
+              ? "bg-carbon-900 shadow-lg"
+              : "bg-carbon-900"
+        }`}
+      >
         <div className="max-w-3xl mx-auto space-y-2">
           {blockers.length > 0 && (
             <p className="text-xs text-fail font-medium text-center truncate">
@@ -1020,7 +1028,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
         <div
           role="dialog"
           aria-modal="true"
-          className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 ${isLite ? "" : "backdrop-blur-sm"}`}
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 ${effectiveMode === "full" ? "backdrop-blur-sm" : ""}`}
           onClick={() => setPreviewPhotoUri(null)}
         >
           <div

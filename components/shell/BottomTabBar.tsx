@@ -15,6 +15,7 @@ export function BottomTabBar({ roles, programRole }: { roles: Role[]; programRol
   const keyboardOpen = useKeyboardOpen();
   const { effectiveMode, reducedMotion } = useDisplayMode();
   const isLite = effectiveMode === "lite";
+  const isFull = effectiveMode === "full";
   const noMotion = isLite || reducedMotion;
   // Hide bottom navigation during active checklist/rework runner sessions to prevent accidental exits and free thumb space.
   if (keyboardOpen || pathname.startsWith("/inspections/")) return null;
@@ -22,7 +23,7 @@ export function BottomTabBar({ roles, programRole }: { roles: Role[]; programRol
   return (
     <nav
       aria-label="เมนูหลัก"
-      className={`app-navigation app-mobile-tabs sm:hidden fixed bottom-0 inset-x-0 z-40 bg-carbon-900 border-t border-carbon-700/80 pb-[env(safe-area-inset-bottom)] select-none ${isLite ? "" : "backdrop-blur-md shadow-lg"}`}
+      className={`app-navigation app-mobile-tabs sm:hidden fixed bottom-0 inset-x-0 z-40 bg-carbon-900 border-t border-carbon-700/80 pb-[env(safe-area-inset-bottom)] select-none ${isFull ? "backdrop-blur-md shadow-lg" : isLite ? "" : "shadow-md"}`}
     >
       <ul className="flex h-12 items-stretch px-0.5">
         {bottomTabs(roles, programRole).map((tab) => {
