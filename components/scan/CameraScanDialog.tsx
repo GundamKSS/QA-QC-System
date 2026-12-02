@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useDisplayMode, useDisplayTransitionLock } from "@/lib/display-mode/store";
 import { cameraProblem, openRearCamera, scanMessages } from "@/lib/scan/camera";
 import { createQrDetector, type QrDetector } from "@/lib/scan/detector";
 import { playScanSuccessSound, playScanWarningSound, triggerScanHaptic } from "@/lib/scan/feedback";
@@ -34,6 +35,9 @@ const SCAN_EVERY_MS = 125;
  * Enhanced with Industrial Laser Reticle, Multi-sensory Audio/Haptic Feedback, Torch Toggle, and Simulator fallback.
  */
 export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props) {
+  useDisplayTransitionLock(true, "camera-scan");
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isStaticViewfinder = effectiveMode === "lite" || reducedMotion;
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -184,13 +188,19 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
     >
       <video ref={videoRef} muted playsInline autoPlay aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" />
 
-      {/* Industrial High-Tech Aiming Frame with Corner Brackets & Laser Glow */}
+      {/* Aiming Frame: Full mode adds laser sweep; Lite / reduced-motion keeps crisp static reticle (docs/22 §4). */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[min(76vw,22rem)] -translate-x-1/2 -translate-y-1/2 rounded-2xl transition-all duration-300 ${
-          isDetected
-            ? "border-[3px] border-pass shadow-[0_0_30px_rgba(34,197,94,0.8)] scale-105"
-            : "border-2 border-white/60 shadow-[0_0_20px_rgba(0,0,0,0.5)]"
+        className={`pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[min(76vw,22rem)] -translate-x-1/2 -translate-y-1/2 rounded-2xl ${
+          isStaticViewfinder
+            ? isDetected
+              ? "border-[3px] border-pass"
+              : "border-2 border-white/80"
+            : `transition-all duration-300 ${
+                isDetected
+                  ? "border-[3px] border-pass shadow-[0_0_30px_rgba(34,197,94,0.8)] scale-105"
+                  : "border-2 border-white/60 shadow-[0_0_20px_rgba(0,0,0,0.5)]"
+              }`
         }`}
       >
         {/* Corner HUD Brackets */}
@@ -199,19 +209,19 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
         <div className="absolute -bottom-1 -left-1 h-5 w-5 border-b-4 border-l-4 border-ember-400 rounded-bl-md" />
         <div className="absolute -bottom-1 -right-1 h-5 w-5 border-b-4 border-r-4 border-ember-400 rounded-br-md" />
 
-        {/* Dynamic Laser Scanning Line */}
-        {!isDetected && status.kind === "scanning" && (
+        {/* Dynamic Laser Scanning Line (suppressed in lite / reduced-motion) */}
+        {!isStaticViewfinder && !isDetected && status.kind === "scanning" && (
           <div className="absolute inset-x-2 h-0.5 bg-gradient-to-r from-transparent via-ember-400 to-transparent shadow-[0_0_10px_rgba(249,115,22,0.9)] animate-bounce" />
         )}
 
         {/* Center Target Dot */}
-        <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ember-400/80 animate-ping" />
+        <div className={`absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ember-400/80 ${isStaticViewfinder ? "" : "animate-ping"}`} />
       </div>
 
       {/* Top App Bar */}
       <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-3 bg-gradient-to-b from-black/80 via-black/40 to-transparent px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-ember-400 animate-pulse" />
+          <span className={`inline-block h-2.5 w-2.5 rounded-full bg-ember-400 ${isStaticViewfinder ? "" : "animate-pulse"}`} />
           <h2 id={`${id}-title`} className="text-base font-semibold tracking-tight">{title}</h2>
         </div>
         <div className="flex items-center gap-2">
@@ -272,7 +282,7 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
             </div>
           </div>
         ) : status.kind === "detected" ? (
-          <p role="status" className="text-sm font-bold text-pass animate-pulse">
+          <p role="status" className={`text-sm font-bold text-pass ${isStaticViewfinder ? "" : "animate-pulse"}`}>
             ✓ สแกนสำเร็จ: {status.code.slice(0, 32)}
           </p>
         ) : (

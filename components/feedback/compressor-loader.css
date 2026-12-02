@@ -39,3 +39,26 @@
   from { opacity: 0; transform: translateY(8px) scale(.99); }
   to { opacity: 1; transform: none; }
 }
+
+html[data-display-mode="lite"] .compressor-loader-centered,
+html[data-display-mode="lite"] .compressor-loader-glass {
+  background: #294635;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .2);
+}
+html[data-display-mode="lite"] .compressor-loader-centered::backdrop {
+  background: rgb(21 39 31 / .35);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-display-mode="lite"] .compressor-head,
+html[data-display-mode="lite"] .compressor-wheel,
+html[data-display-mode="lite"] .compressor-needle,
+html[data-display-mode="lite"] .compressor-loaded-panel,
+html[data-reduced-motion="true"] .compressor-head,
+html[data-reduced-motion="true"] .compressor-wheel,
+html[data-reduced-motion="true"] .compressor-needle,
+html[data-reduced-motion="true"] .compressor-loaded-panel {
+  animation: none !important;
+}

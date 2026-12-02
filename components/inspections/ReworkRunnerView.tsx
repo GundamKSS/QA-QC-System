@@ -2,7 +2,8 @@
 
 import { AppBack } from "@/components/ui/AppBack";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDisplayMode, useDisplayTransitionLock } from "@/lib/display-mode/store";
 import { DefectSelector, COMMON_STANDARD_DEFECTS } from "@/components/inspections/DefectSelector";
 import { EvidenceCapture } from "@/components/inspections/EvidenceCapture";
 import { UnitPhotosStep } from "@/components/inspections/UnitPhotosStep";
@@ -13,9 +14,11 @@ import {
   requiresUnitPhotos,
 } from "@/lib/inspections/rules";
 import {
+  INITIAL_UNIT_PHOTO_DRAFT_STATE,
   clearUnitPhotoDraft,
   loadUnitPhotoDraft,
-  saveUnitPhotoDraft,
+  persistUnitPhotoDraft,
+  type UnitPhotoDraftState,
 } from "@/lib/inspections/unit-photo-draft";
 import type {
   InspectionItem,
@@ -114,15 +117,28 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
   );
   const [decision, setDecision] = useState<UnitAction | null>("REWORK");
   const [unitPhotos, setUnitPhotos] = useState<UnitWalkaroundPhoto[]>([]);
+  const [photoDraftState, setPhotoDraftState] = useState<UnitPhotoDraftState>(INITIAL_UNIT_PHOTO_DRAFT_STATE);
+  const photoSaveSeqRef = useRef(0);
+  const submittingRef = useRef(false);
   const [previewPhotoUri, setPreviewPhotoUri] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isLite = effectiveMode === "lite";
+  const noMotion = isLite || reducedMotion;
+
+  useDisplayTransitionLock(isSubmitting, "rework-submit");
 
   useEffect(() => {
     let cancelled = false;
     void loadUnitPhotoDraft(photoDraftKey).then((loaded) => {
       if (!cancelled && loaded.length > 0) {
         setUnitPhotos(loaded);
+        setPhotoDraftState({
+          status: "saved",
+          savedSlots: loaded.map((p) => p.slot),
+          errorMessage: null,
+        });
       }
     });
     return () => {
@@ -130,9 +146,28 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
     };
   }, [photoDraftKey]);
 
-  function handleUnitPhotosChange(next: UnitWalkaroundPhoto[]) {
+  async function persistPhotos(next: UnitWalkaroundPhoto[]): Promise<boolean> {
+    const seq = ++photoSaveSeqRef.current;
+    const prevSaved = photoDraftState.savedSlots;
+    setPhotoDraftState((prev) => ({
+      status: next.length > 0 ? "saving" : "idle",
+      savedSlots: prev.savedSlots.filter((slot) => next.some((p) => p.slot === slot)),
+      errorMessage: null,
+    }));
+    const result = await persistUnitPhotoDraft(photoDraftKey, next, prevSaved);
+    if (seq === photoSaveSeqRef.current) {
+      setPhotoDraftState(result.state);
+    }
+    return result.ok;
+  }
+
+  function handleUnitPhotosChange(next: UnitWalkaroundPhoto[]): Promise<boolean> {
     setUnitPhotos(next);
-    void saveUnitPhotoDraft(photoDraftKey, next);
+    return persistPhotos(next);
+  }
+
+  function handleRetryPhotoDraft(): Promise<boolean> {
+    return persistPhotos(unitPhotos);
   }
 
   // Metrics calculation
@@ -356,17 +391,19 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
     }
     setTimeout(() => {
       const el = document.getElementById(`item-card-${itemId}`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      el?.scrollIntoView({ behavior: noMotion ? "auto" : "smooth", block: "center" });
     }, 60);
   }
 
   async function handleSubmit() {
+    if (submittingRef.current) return;
     if (blockers.length > 0) {
       triggerHaptic("warn");
       setErrorMessage(blockers[0]);
       return;
     }
 
+    submittingRef.current = true;
     triggerHaptic("complete");
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -385,6 +422,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
       const data = await res.json();
       if (!res.ok) {
         setErrorMessage(data.message || "ไม่สามารถบันทึกผลการ Rework ได้");
+        submittingRef.current = false;
         setIsSubmitting(false);
         return;
       }
@@ -393,6 +431,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
       router.push("/jobs");
     } catch {
       setErrorMessage("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง");
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -903,6 +942,10 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
           modelCode={modelCode}
           serialPump={inspection.serialPump}
           inspectorName={resolvedInspectorName}
+          savedSlots={photoDraftState.savedSlots}
+          draftStatus={photoDraftState.status}
+          draftError={photoDraftState.errorMessage}
+          onRetrySaveDraft={handleRetryPhotoDraft}
         />
       )}
 
@@ -943,7 +986,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
       )}
 
       {/* Submission Dock */}
-      <footer className="fixed bottom-0 inset-x-0 border-t border-carbon-700 bg-carbon-900/95 backdrop-blur-md p-4 space-y-2 z-20 shadow-2xl">
+      <footer className={`fixed bottom-0 inset-x-0 border-t border-carbon-700 p-4 space-y-2 z-20 ${isLite ? "bg-carbon-900" : "bg-carbon-900/95 backdrop-blur-md shadow-2xl"}`}>
         <div className="max-w-3xl mx-auto space-y-2">
           {blockers.length > 0 && (
             <p className="text-xs text-fail font-medium text-center truncate">
@@ -977,7 +1020,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className={`fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 ${isLite ? "" : "backdrop-blur-sm"}`}
           onClick={() => setPreviewPhotoUri(null)}
         >
           <div

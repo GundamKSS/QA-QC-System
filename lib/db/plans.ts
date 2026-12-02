@@ -6,7 +6,7 @@ import {
 } from "@/lib/plans/rules";
 import type {
   DocPlan, DocType, JobCard, ModelInfo, NewPlan, Origin, PlanDetail, PlanListFilter, PlanListRow, PlanStore, PlanSummary, ReceiptDoc, ReceiptDocKey,
-  WorkOrder, WorkOrderAssignee,
+  UpdatePlanChange, UpdatePlanResult, WorkOrder, WorkOrderAssignee,
 } from "@/lib/plans/store";
 
 /*
@@ -34,15 +34,15 @@ const toDoc = (row: DocRow): ReceiptDoc => ({
 });
 
 type ModelRow = {
-  id: number; code: string; description: string | null; brand_name: string; vendor_id: number | null; origin: Origin; is_active: boolean;
+  id: number; code: string; fg_code: string | null; description: string | null; brand_name: string; vendor_id: number | null; origin: Origin; is_active: boolean;
   pump_type: string | null; qc_checklist: string | null; qa_checklist: string | null;
 };
 const toModel = (row: ModelRow): ModelInfo => ({
-  id: row.id, code: row.code, description: row.description, brandName: row.brand_name, vendorId: row.vendor_id, origin: row.origin, isActive: Boolean(row.is_active),
+  id: row.id, code: row.code, fgCode: row.fg_code ?? null, description: row.description, brandName: row.brand_name, vendorId: row.vendor_id, origin: row.origin, isActive: Boolean(row.is_active),
   pumpType: row.pump_type, qcChecklist: row.qc_checklist, qaChecklist: row.qa_checklist,
 });
 const MODEL_SELECT = `
-  SELECT m.id, m.code, m.description, b.name AS brand_name, m.vendor_id, m.origin, m.is_active, pt.name AS pump_type, qct.name AS qc_checklist, qat.name AS qa_checklist
+  SELECT m.id, m.code, m.fg_code, m.description, b.name AS brand_name, m.vendor_id, m.origin, m.is_active, pt.name AS pump_type, qct.name AS qc_checklist, qat.name AS qa_checklist
     FROM dbo.models m
     JOIN dbo.brands b ON b.id = m.brand_id
     LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
@@ -102,9 +102,9 @@ BEGIN
      ORDER BY CASE WHEN @lot_qty <= a.lot_max THEN 0 ELSE 1 END, a.lot_min DESC;
 END
 
-INSERT INTO dbo.plans (plan_no, receipt_doc_id, model_id, description, manufacturer, lot_qty, receipt_date, opened_by,
+INSERT INTO dbo.plans (plan_no, receipt_doc_id, model_id, description, manufacturer, lot_qty, receipt_date, qc_deadline, opened_by,
                        qc_template_version_id, qa_template_version_id, qc_percent, qc_required, aql_level, qa_required, remarks, production_wo_no, created_by, updated_by)
-SELECT @plan_no, @doc_id, m.id, @description, @manufacturer, @lot_qty, CONVERT(DATE, @receipt_date, 23), @by,
+SELECT @plan_no, @doc_id, m.id, @description, @manufacturer, @lot_qty, CONVERT(DATE, @receipt_date, 23), CONVERT(DATE, @plan_qc_deadline, 23), @by,
        qct.current_version_id, qat.current_version_id, CAST(@qc_percent AS DECIMAL(5,2)), @qc_required, @aql_level, @qa_required, @remarks, @production_wo_no, @by, @by
   FROM dbo.models m
   LEFT JOIN dbo.checklist_templates qct ON qct.id = m.qc_template_id
@@ -228,7 +228,7 @@ const LIST_FROM = `
 const LIST_ORDER: Record<NonNullable<PlanListFilter["sort"]>, string> = {
   opened: "p.opened_at DESC, p.id DESC",
   plan_no: "p.plan_no",
-  deadline: "CASE WHEN d.qc_deadline IS NULL THEN 1 ELSE 0 END, d.qc_deadline, p.opened_at DESC, p.id DESC",
+  deadline: "CASE WHEN p.qc_deadline IS NULL THEN 1 ELSE 0 END, p.qc_deadline, p.opened_at DESC, p.id DESC",
 };
 
 type ListParam = { name: string; type: sql.ISqlType | (() => sql.ISqlType); value: unknown };
@@ -469,6 +469,7 @@ export function createSqlPlanStore(): PlanStore {
           .input("manufacturer", sql.NVarChar(200), plan.manufacturer)
           .input("lot_qty", sql.Int, plan.lotQty)
           .input("receipt_date", sql.VarChar(10), plan.receiptDate)
+          .input("plan_qc_deadline", sql.VarChar(10), plan.qcDeadline)
           .input("remarks", sql.NVarChar(1000), plan.remarks)
           .input("production_wo_no", sql.NVarChar(64), plan.productionWoNo)
           .input("qc_percent", sql.VarChar(8), plan.qcPercent.toFixed(2))
@@ -498,12 +499,13 @@ export function createSqlPlanStore(): PlanStore {
       const result = await pool.request().input("id", sql.BigInt, id).query<{
         id: string; plan_no: string; status: PlanStatus; receipt_doc_id: string; model_id: number; description: string | null; manufacturer: string | null;
         lot_qty: number; lot_called_total: number; qc_done_total: number; qc_percent: string; qc_required: number; receipt_date: string | null;
-        remarks: string | null; production_wo_no: string | null; waiting_goods: boolean; opened_at: Date; opened_by_name: string | null;
+        qc_deadline: string | null; remarks: string | null; production_wo_no: string | null; waiting_goods: boolean; opened_at: Date; opened_by_name: string | null;
         cancelled_at: Date | null; cancel_reason: string | null; responsible_name: string | null;
       }>(`
         SELECT CAST(p.id AS VARCHAR(20)) AS id, p.plan_no, p.status, CAST(p.receipt_doc_id AS VARCHAR(20)) AS receipt_doc_id, p.model_id,
                p.description, p.manufacturer, p.lot_qty, p.lot_called_total, p.qc_done_total, CAST(p.qc_percent AS VARCHAR(8)) AS qc_percent,
-               p.qc_required, CONVERT(CHAR(10), p.receipt_date, 23) AS receipt_date, p.remarks, p.production_wo_no, p.waiting_goods, p.opened_at,
+               p.qc_required, CONVERT(CHAR(10), p.receipt_date, 23) AS receipt_date, CONVERT(CHAR(10), p.qc_deadline, 23) AS qc_deadline,
+               p.remarks, p.production_wo_no, p.waiting_goods, p.opened_at,
                COALESCE(u.full_name, u.employee_code) AS opened_by_name, p.cancelled_at, p.cancel_reason,
                COALESCE(r.full_name, r.employee_code) AS responsible_name
           FROM dbo.plans p LEFT JOIN dbo.users u ON u.id = p.opened_by LEFT JOIN dbo.users r ON r.id = p.responsible_qc_id
@@ -516,7 +518,7 @@ export function createSqlPlanStore(): PlanStore {
         id: Number(row.id), planNo: row.plan_no, status: row.status, doc: toDoc(docResult.recordset[0]), model: toModel(modelResult.recordset[0]),
         description: row.description, manufacturer: row.manufacturer, lotQty: row.lot_qty, lotCalledTotal: row.lot_called_total,
         qcDoneTotal: row.qc_done_total, qcPercent: Number(row.qc_percent), qcRequired: row.qc_required, receiptDate: row.receipt_date,
-        remarks: row.remarks, productionWoNo: row.production_wo_no, waitingGoods: Boolean(row.waiting_goods), openedAt: row.opened_at, openedBy: row.opened_by_name,
+        qcDeadline: row.qc_deadline, remarks: row.remarks, productionWoNo: row.production_wo_no, waitingGoods: Boolean(row.waiting_goods), openedAt: row.opened_at, openedBy: row.opened_by_name,
         cancelledAt: row.cancelled_at, cancelReason: row.cancel_reason, responsibleQc: row.responsible_name,
       };
       return detail;
@@ -540,7 +542,7 @@ export function createSqlPlanStore(): PlanStore {
           waiting_goods: boolean; opened_at: Date;
         }>(`
           SELECT CAST(p.id AS VARCHAR(20)) AS id, p.plan_no, p.status, d.doc_type, d.doc_no, v.name AS vendor_name, m.code AS model_code,
-                 pt.name AS pump_type, p.lot_qty, p.qc_done_total, p.qc_required, CONVERT(CHAR(10), d.qc_deadline, 23) AS qc_deadline,
+                 pt.name AS pump_type, p.lot_qty, p.qc_done_total, p.qc_required, CONVERT(CHAR(10), p.qc_deadline, 23) AS qc_deadline,
                  p.waiting_goods, p.opened_at
           ${LIST_FROM}${clause}
           ORDER BY ${LIST_ORDER[filter.sort ?? "opened"]}
@@ -587,8 +589,8 @@ export function createSqlPlanStore(): PlanStore {
             ISNULL(SUM(CASE WHEN live = 1 AND p.waiting_goods = 1 THEN 1 ELSE 0 END), 0) AS waitingGoods,
             ISNULL(SUM(CASE WHEN live = 1 THEN p.qc_done_total ELSE 0 END), 0) AS qcDone,
             ISNULL(SUM(CASE WHEN live = 1 THEN p.qc_required ELSE 0 END), 0) AS qcRequired,
-            ISNULL(SUM(CASE WHEN live = 1 AND d.qc_deadline >= @d AND d.qc_deadline <= DATEADD(DAY, @soon, @d) THEN 1 ELSE 0 END), 0) AS deadlineSoon,
-            ISNULL(SUM(CASE WHEN live = 1 AND d.qc_deadline < @d THEN 1 ELSE 0 END), 0) AS overdue
+            ISNULL(SUM(CASE WHEN live = 1 AND p.qc_deadline >= @d AND p.qc_deadline <= DATEADD(DAY, @soon, @d) THEN 1 ELSE 0 END), 0) AS deadlineSoon,
+            ISNULL(SUM(CASE WHEN live = 1 AND p.qc_deadline < @d THEN 1 ELSE 0 END), 0) AS overdue
           FROM dbo.plans p
           JOIN dbo.receipt_docs d ON d.id = p.receipt_doc_id
           CROSS APPLY (SELECT CASE WHEN p.status IN ('CANCELLED', 'COMPLETED') THEN 0 ELSE 1 END AS live) l`);
@@ -662,6 +664,155 @@ export function createSqlPlanStore(): PlanStore {
       if (!row) return { kind: "not_found" };
       if (row.kind === "plan_cancelled") return { kind: "plan_cancelled" };
       return { kind: "saved", docId: Number(row.doc_id), docNo: row.doc_no ?? "", before: row.before, planNos: row.plan_nos ? row.plan_nos.split(",") : [] };
+    },
+
+    async updatePlan(planId: number, change: UpdatePlanChange): Promise<UpdatePlanResult> {
+      const pool = await getPool();
+      const tx = new sql.Transaction(pool);
+      await tx.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
+      try {
+        const result = await new sql.Request(tx)
+          .input("plan", sql.BigInt, planId)
+          .input("lot_qty", sql.Int, change.lotQty)
+          .input("qc_required", sql.Int, change.qcRequired)
+          .input("receipt_date", sql.VarChar(10), change.receiptDate)
+          .input("qc_deadline", sql.VarChar(10), change.qcDeadline)
+          .input("remarks", sql.NVarChar(1000), change.remarks)
+          .input("invoice_date", sql.VarChar(10), change.invoiceDate)
+          .input("doc_date", sql.VarChar(10), change.docDate)
+          .input("by", sql.BigInt, change.by)
+          .query<{
+            kind: "saved" | "not_found" | "plan_closed" | "lot_below_progress";
+            status: PlanStatus | null;
+            minimum: number | null;
+            plan_no: string | null;
+            doc_id: string | null;
+            doc_no: string | null;
+            before_lot_qty: number | null;
+            before_qc_required: number | null;
+            before_receipt_date: string | null;
+            before_qc_deadline: string | null;
+            before_remarks: string | null;
+            before_invoice_date: string | null;
+            before_doc_date: string | null;
+          }>(`
+            DECLARE @doc_id BIGINT, @doc_type VARCHAR(8), @doc_no NVARCHAR(64), @plan_no VARCHAR(16), @status VARCHAR(16),
+                    @before_lot INT, @before_req INT, @called INT, @done INT, @min_lot INT,
+                    @before_receipt CHAR(10), @before_deadline CHAR(10), @before_remarks NVARCHAR(1000),
+                    @before_inv CHAR(10), @before_doc CHAR(10),
+                    @aql_level VARCHAR(10), @qa_required INT;
+
+            SELECT @doc_id = p.receipt_doc_id, @plan_no = p.plan_no, @status = p.status,
+                   @before_lot = p.lot_qty, @before_req = p.qc_required,
+                   @called = p.lot_called_total, @done = p.qc_done_total,
+                   @before_receipt = CONVERT(CHAR(10), p.receipt_date, 23),
+                   @before_deadline = CONVERT(CHAR(10), p.qc_deadline, 23),
+                   @before_remarks = p.remarks,
+                   @aql_level = COALESCE(p.aql_level, m.default_aql_level)
+              FROM dbo.plans p WITH (UPDLOCK, HOLDLOCK)
+              JOIN dbo.models m ON m.id = p.model_id
+             WHERE p.id = @plan;
+
+            IF @doc_id IS NULL
+            BEGIN
+                SELECT 'not_found' AS kind, NULL AS status, NULL AS minimum, NULL AS plan_no, NULL AS doc_id, NULL AS doc_no,
+                       NULL AS before_lot_qty, NULL AS before_qc_required, NULL AS before_receipt_date, NULL AS before_qc_deadline,
+                       NULL AS before_remarks, NULL AS before_invoice_date, NULL AS before_doc_date;
+                RETURN;
+            END
+
+            IF @status IN ('CANCELLED', 'COMPLETED')
+            BEGIN
+                SELECT 'plan_closed' AS kind, @status AS status, NULL AS minimum, NULL AS plan_no, NULL AS doc_id, NULL AS doc_no,
+                       NULL AS before_lot_qty, NULL AS before_qc_required, NULL AS before_receipt_date, NULL AS before_qc_deadline,
+                       NULL AS before_remarks, NULL AS before_invoice_date, NULL AS before_doc_date;
+                RETURN;
+            END
+
+            SET @min_lot = CASE WHEN @called >= @done THEN @called ELSE @done END;
+            IF @min_lot < 1 SET @min_lot = 1;
+            IF @lot_qty < @min_lot
+            BEGIN
+                SELECT 'lot_below_progress' AS kind, NULL AS status, @min_lot AS minimum, NULL AS plan_no, NULL AS doc_id, NULL AS doc_no,
+                       NULL AS before_lot_qty, NULL AS before_qc_required, NULL AS before_receipt_date, NULL AS before_qc_deadline,
+                       NULL AS before_remarks, NULL AS before_invoice_date, NULL AS before_doc_date;
+                RETURN;
+            END
+
+            SELECT @doc_type = doc_type, @doc_no = doc_no,
+                   @before_inv = CONVERT(CHAR(10), invoice_date, 23),
+                   @before_doc = CONVERT(CHAR(10), doc_date, 23)
+              FROM dbo.receipt_docs WITH (UPDLOCK, HOLDLOCK)
+             WHERE id = @doc_id;
+
+            IF @aql_level IS NOT NULL
+            BEGIN
+                SELECT TOP (1) @qa_required = CASE WHEN a.sample_size > @lot_qty THEN @lot_qty ELSE a.sample_size END
+                  FROM dbo.aql_table a
+                 WHERE a.level = @aql_level AND a.is_active = 1 AND @lot_qty >= a.lot_min
+                 ORDER BY CASE WHEN @lot_qty <= a.lot_max THEN 0 ELSE 1 END, a.lot_min DESC;
+            END
+
+            IF @doc_type = 'INVOICE'
+                UPDATE dbo.receipt_docs
+                   SET invoice_date = CONVERT(DATE, @invoice_date, 23), updated_at = SYSUTCDATETIME(), updated_by = @by
+                 WHERE id = @doc_id;
+            ELSE
+                UPDATE dbo.receipt_docs
+                   SET doc_date = CONVERT(DATE, @doc_date, 23), updated_at = SYSUTCDATETIME(), updated_by = @by
+                 WHERE id = @doc_id;
+
+            UPDATE dbo.plans
+               SET lot_qty = @lot_qty,
+                   qc_required = @qc_required,
+                   qa_required = COALESCE(@qa_required, qa_required),
+                   receipt_date = CONVERT(DATE, @receipt_date, 23),
+                   qc_deadline = CONVERT(DATE, @qc_deadline, 23),
+                   remarks = @remarks,
+                   updated_at = SYSUTCDATETIME(),
+                   updated_by = @by
+             WHERE id = @plan;
+
+            IF @qa_required IS NOT NULL
+                UPDATE dbo.work_orders
+                   SET called_qty = @lot_qty,
+                       qty_need = CASE WHEN @qa_required >= qty_done THEN @qa_required ELSE qty_done END,
+                       updated_at = SYSUTCDATETIME(),
+                       updated_by = @by
+                 WHERE plan_id = @plan AND type = 'QA' AND status IN ('IN_PROGRESS', 'RETURNED');
+
+            ${SETTLE_LOT}
+
+            SELECT 'saved' AS kind, NULL AS status, NULL AS minimum, @plan_no AS plan_no,
+                   CAST(@doc_id AS VARCHAR(20)) AS doc_id, @doc_no AS doc_no,
+                   @before_lot AS before_lot_qty, @before_req AS before_qc_required,
+                   @before_receipt AS before_receipt_date, @before_deadline AS before_qc_deadline,
+                   @before_remarks AS before_remarks, @before_inv AS before_invoice_date, @before_doc AS before_doc_date;
+          `);
+        await tx.commit();
+        const row = result.recordset[0];
+        if (!row || row.kind === "not_found") return { kind: "not_found" };
+        if (row.kind === "plan_closed") return { kind: "plan_closed", status: row.status ?? "CANCELLED" };
+        if (row.kind === "lot_below_progress") return { kind: "lot_below_progress", minimum: Number(row.minimum ?? 1) };
+        return {
+          kind: "saved",
+          planNo: row.plan_no ?? "",
+          docId: Number(row.doc_id),
+          docNo: row.doc_no ?? "",
+          before: {
+            lotQty: Number(row.before_lot_qty ?? 0),
+            qcRequired: Number(row.before_qc_required ?? 0),
+            receiptDate: row.before_receipt_date?.trim() || null,
+            qcDeadline: row.before_qc_deadline?.trim() || null,
+            remarks: row.before_remarks ?? null,
+            invoiceDate: row.before_invoice_date?.trim() || null,
+            docDate: row.before_doc_date?.trim() || null,
+          },
+        };
+      } catch (error) {
+        await tx.rollback().catch(() => undefined);
+        throw error;
+      }
     },
 
     async setWaitingGoods(id, value, by) {

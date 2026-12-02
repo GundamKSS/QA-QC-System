@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ProgramRole, Role } from "@/lib/auth/types";
+import { measureDisplayInteraction, useDisplayMode } from "@/lib/display-mode/store";
 import { useReducedMotion } from "@/lib/hooks/useBrowserState";
 import { useNetworkSync } from "@/lib/inspections/offline-sync";
 import { useDynamicIslandState } from "@/components/shell/DynamicIslandProvider";
@@ -29,7 +30,9 @@ type Props = {
 export function DynamicIsland({ roles, programRole }: Props) {
   const pathname = usePathname();
   const { config, expanded, setExpanded, collapse } = useDynamicIslandState();
+  const { effectiveMode } = useDisplayMode();
   const reducedMotion = useReducedMotion();
+  const noMotion = effectiveMode === "lite" || reducedMotion;
   const { status, isOnline, pendingCount } = useNetworkSync();
   const panelId = useId();
   const islandRef = useRef<HTMLDivElement>(null);
@@ -136,7 +139,7 @@ export function DynamicIsland({ roles, programRole }: Props) {
   }
 
   function scrollToTop() {
-    window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+    window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
   }
 
   return (
@@ -200,7 +203,7 @@ export function DynamicIsland({ roles, programRole }: Props) {
                   isOffline
                     ? "bg-[#dc2626]"
                     : isSyncing
-                      ? "animate-pulse bg-ember-500"
+                      ? `${noMotion ? "" : "animate-pulse "}bg-ember-500`
                       : "bg-amber-500"
                 }`}
               />
@@ -221,7 +224,10 @@ export function DynamicIsland({ roles, programRole }: Props) {
               aria-expanded={expanded}
               aria-controls={panelId}
               aria-label={config?.expandLabel ?? (expanded ? "ย่อตัวกรอง" : "เปิดค้นหาและตัวกรอง")}
-              onClick={() => setExpanded?.((prev) => !prev)}
+              onClick={() => {
+                measureDisplayInteraction();
+                setExpanded?.((prev) => !prev);
+              }}
               className={`app-island-btn relative flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500 ${
                 expanded
                   ? "bg-carbon-700/50 text-ti-50"

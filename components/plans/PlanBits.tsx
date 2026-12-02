@@ -34,10 +34,10 @@ export function ChecklistBadge({ status }: { status: PlanStatus }) {
   return <span className={`inline-block rounded-full border px-2 py-0.5 text-xs ${tone}`}>{CHECKLIST_STATUSES[key].label}</span>;
 }
 
-/** FR-PLAN-13: the Invoice's 90-day deadline with a countdown; red once overdue, orange in the last 14 days. */
+/** FR-PLAN-13: the Invoice's 90-day deadline from factory arrival date (วันที่สินค้าเข้าโรงงาน); red once overdue, orange in the last 14 days. */
 export function Deadline({ deadline, today, docType, compact }: { deadline: string | null; today: string; docType: "INVOICE" | "PO"; compact?: boolean }) {
   if (docType === "PO") return <span className="text-ti-500">— (ผลิตเอง)</span>;
-  if (!deadline) return <span className="text-ti-500">—</span>;
+  if (!deadline) return <span className="text-ti-500">{compact ? "—" : "รอวันที่สินค้าเข้าโรงงาน"}</span>;
   const left = daysLeft(deadline, today);
   const tone = left < 0 ? "text-red-300" : left <= 14 ? "text-ember-400" : "text-ti-400";
   const count = left < 0 ? `เลย ${-left} วัน` : `เหลือ ${left} วัน`;

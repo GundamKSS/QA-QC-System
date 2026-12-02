@@ -30,6 +30,9 @@ async function PlanReportContent({
   if (!/^\d{1,12}$/.test(id)) notFound();
   const user = await requirePageAccess("reports", `/plans/${id}/report`);
   const canViewPlan = user.roles.some((r) => ["QC_HEAD", "QA_HEAD", "ADMIN"].includes(r));
+  const canEditSummary =
+    user.programRole === "DEV" ||
+    user.roles.some((r) => ["ADMIN", "QC_HEAD", "QA_HEAD", "QC_INSPECTOR", "QA_INSPECTOR"].includes(r));
 
-  return <InspectionReportView planId={Number(id)} canViewPlan={canViewPlan} />;
+  return <InspectionReportView planId={Number(id)} canViewPlan={canViewPlan} canEditSummary={canEditSummary} />;
 }

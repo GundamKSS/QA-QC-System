@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { useDisplayMode, useDisplayTransitionLock } from "@/lib/display-mode/store";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import { cameraProblem } from "@/lib/scan/camera";
 import { openLiveCameraStream, type FacingMode } from "./EvidenceCapture";
@@ -30,6 +31,9 @@ export function DefectSpotCameraDialog({
   onSnap,
   onClose,
 }: Props) {
+  useDisplayTransitionLock(true, "defect-spot-camera");
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isStatic = effectiveMode === "lite" || reducedMotion;
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -150,7 +154,7 @@ export function DefectSpotCameraDialog({
       {/* Aiming frame: Matches QR Code scanner frame with luminous amber accent */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[min(72vw,22rem)] -translate-x-1/2 -translate-y-1/2 rounded-panel border-[3px] border-amber-400 shadow-[0_0_20px_rgba(251,191,36,0.35)] outline-2 outline-black/60 flex flex-col justify-between p-3"
+        className={`pointer-events-none absolute left-1/2 top-1/2 aspect-square w-[min(72vw,22rem)] -translate-x-1/2 -translate-y-1/2 rounded-panel border-[3px] border-amber-400 outline-2 outline-black/60 flex flex-col justify-between p-3 ${isStatic ? "" : "shadow-[0_0_20px_rgba(251,191,36,0.35)]"}`}
       >
         <div className="self-start rounded-md bg-black/85 border border-amber-400/60 px-2.5 py-1 text-xs font-mono font-bold text-amber-300 shadow-md">
           จุด: {part}

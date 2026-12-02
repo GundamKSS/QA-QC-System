@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDisplayMode, useDisplayTransitionLock } from "@/lib/display-mode/store";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import { captureWatermarkedPhoto } from "@/lib/inspections/photo-watermark";
+import { UNIT_PHOTO_DRAFT_SAVE_ERROR } from "@/lib/inspections/unit-photo-draft";
 import {
   UNIT_PHOTO_SLOT_HINTS,
   UNIT_PHOTO_SLOT_LABELS,
@@ -25,7 +27,8 @@ type Props = {
   modelCode: string;
   serialPump: string;
   inspectorName: string;
-  onCapture: (photo: UnitWalkaroundPhoto) => void;
+  /** Returns `true` (or void) once confirmed saved in device storage, or `false` on write failure (MOB-11). */
+  onCapture: (photo: UnitWalkaroundPhoto) => void | boolean | Promise<boolean>;
   onClose: () => void;
 };
 
@@ -51,6 +54,9 @@ export function UnitWalkaroundCameraDialog({
   onCapture,
   onClose,
 }: Props) {
+  useDisplayTransitionLock(true, "walkaround-camera");
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isStatic = effectiveMode === "lite" || reducedMotion;
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -61,6 +67,9 @@ export function UnitWalkaroundCameraDialog({
   const [activeSlot, setActiveSlot] = useState<UnitPhotoSlot>(initialSlot);
   const [activeExtraLabel, setActiveExtraLabel] = useState<string>(initialLabel ?? "");
   const [snapBanner, setSnapBanner] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [pendingRetryPhoto, setPendingRetryPhoto] = useState<UnitWalkaroundPhoto | null>(null);
+  const [savingCapture, setSavingCapture] = useState(false);
   const [flashActive, setFlashActive] = useState(false);
 
   const capturedSlotMap = useMemo(
@@ -127,9 +136,63 @@ export function UnitWalkaroundCameraDialog({
     ? UNIT_PHOTO_SLOT_HINTS[activeSlot]
     : "ถ่ายภาพมุมเสริมหรือรายละเอียดสำคัญของเครื่อง";
 
+  async function persistAndAdvance(photo: UnitWalkaroundPhoto, angleLabel: string) {
+    setSavingCapture(true);
+    setSaveError(null);
+    setSnapBanner("กำลังเก็บรูปลงเครื่อง…");
+
+    let saved = true;
+    try {
+      const outcome = await onCapture(photo);
+      saved = outcome !== false;
+    } catch {
+      saved = false;
+    } finally {
+      setSavingCapture(false);
+    }
+
+    if (!saved) {
+      setSnapBanner(null);
+      setSaveError(UNIT_PHOTO_DRAFT_SAVE_ERROR);
+      setPendingRetryPhoto(photo);
+      triggerHaptic("warn");
+      return;
+    }
+
+    setPendingRetryPhoto(null);
+    setSaveError(null);
+
+    if (!continuous) {
+      onClose();
+      return;
+    }
+
+    const updatedSet = new Set(capturedPhotos.map((p) => p.slot));
+    updatedSet.add(photo.slot);
+
+    if (isRequiredSlot(photo.slot)) {
+      const currentIdx = REQUIRED_UNIT_PHOTO_SLOTS.indexOf(photo.slot);
+      const nextRequired =
+        REQUIRED_UNIT_PHOTO_SLOTS.slice(currentIdx + 1).find((s) => !updatedSet.has(s)) ??
+        REQUIRED_UNIT_PHOTO_SLOTS.find((s) => !updatedSet.has(s));
+
+      if (nextRequired) {
+        setSnapBanner(`บันทึก ${angleLabel} แล้ว → เลื่อนไป ${UNIT_PHOTO_SLOT_LABELS[nextRequired]}`);
+        setActiveSlot(nextRequired);
+      } else {
+        setSnapBanner("ถ่ายครบทั้ง 4 ด้านหลักแล้ว ✓");
+        triggerHaptic("complete");
+      }
+    } else {
+      setSnapBanner(`บันทึกรูปเพิ่มเติม (${angleLabel}) แล้ว ✓`);
+      setActiveSlot("FRONT");
+      setActiveExtraLabel("");
+    }
+  }
+
   function handleSnap() {
     const videoEl = videoRef.current;
-    if (!videoEl || status.kind !== "ready") return;
+    if (!videoEl || status.kind !== "ready" || savingCapture) return;
 
     const captured = captureWatermarkedPhoto(videoEl, {
       modelCode,
@@ -149,37 +212,12 @@ export function UnitWalkaroundCameraDialog({
     };
 
     triggerHaptic("shutter");
-    setFlashActive(true);
-    window.setTimeout(() => setFlashActive(false), 160);
-
-    onCapture(newPhoto);
-
-    if (!continuous) {
-      onClose();
-      return;
+    if (!isStatic) {
+      setFlashActive(true);
+      window.setTimeout(() => setFlashActive(false), 160);
     }
 
-    const updatedSet = new Set(capturedPhotos.map((p) => p.slot));
-    updatedSet.add(activeSlot);
-
-    if (isRequiredSlot(activeSlot)) {
-      const currentIdx = REQUIRED_UNIT_PHOTO_SLOTS.indexOf(activeSlot);
-      const nextRequired =
-        REQUIRED_UNIT_PHOTO_SLOTS.slice(currentIdx + 1).find((s) => !updatedSet.has(s)) ??
-        REQUIRED_UNIT_PHOTO_SLOTS.find((s) => !updatedSet.has(s));
-
-      if (nextRequired) {
-        setSnapBanner(`บันทึก ${activeAngleLabel} แล้ว → เลื่อนไป ${UNIT_PHOTO_SLOT_LABELS[nextRequired]}`);
-        setActiveSlot(nextRequired);
-      } else {
-        setSnapBanner("ถ่ายครบทั้ง 4 ด้านหลักแล้ว ✓");
-        triggerHaptic("complete");
-      }
-    } else {
-      setSnapBanner(`บันทึกรูปเพิ่มเติม (${activeAngleLabel}) แล้ว ✓`);
-      setActiveSlot("FRONT");
-      setActiveExtraLabel("");
-    }
+    void persistAndAdvance(newPhoto, activeAngleLabel);
   }
 
   const activeThumb = capturedSlotMap.get(activeSlot);
@@ -282,7 +320,26 @@ export function UnitWalkaroundCameraDialog({
           })}
         </div>
 
-        {snapBanner && (
+        {saveError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-fail/80 bg-black/90 px-3 py-2 text-center text-xs font-medium text-red-200 space-y-1.5"
+          >
+            <p>{saveError}</p>
+            {pendingRetryPhoto && (
+              <button
+                type="button"
+                disabled={savingCapture}
+                onClick={() => void persistAndAdvance(pendingRetryPhoto, pendingRetryPhoto.label)}
+                className="inline-flex h-8 items-center justify-center rounded-control border border-red-300/60 bg-fail/20 px-3 text-xs font-semibold text-white hover:bg-fail/30 disabled:opacity-50 cursor-pointer"
+              >
+                {savingCapture ? "กำลังบันทึก…" : "ลองบันทึกอีกครั้ง"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {snapBanner && !saveError && (
           <div
             role="status"
             aria-live="polite"
@@ -359,10 +416,10 @@ export function UnitWalkaroundCameraDialog({
 
               <button
                 type="button"
-                disabled={status.kind !== "ready"}
+                disabled={status.kind !== "ready" || savingCapture}
                 onClick={handleSnap}
                 aria-label={`ถ่ายรูป${activeAngleLabel}`}
-                className="group relative flex items-center justify-center size-20 rounded-full border-4 border-ember-400 bg-black shadow-xl shadow-ember-500/30 active:scale-95 transition-all disabled:opacity-40 cursor-pointer touch-manipulation"
+                className={`group relative flex items-center justify-center size-20 rounded-full border-4 border-ember-400 bg-black disabled:opacity-40 cursor-pointer touch-manipulation ${isStatic ? "" : "shadow-xl shadow-ember-500/30 active:scale-95 transition-all"}`}
               >
                 <span className="size-15 rounded-full bg-ember-400 group-hover:bg-ember-300 group-active:scale-90 transition-all flex items-center justify-center text-black font-bold shadow-inner">
                   <svg aria-hidden="true" className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

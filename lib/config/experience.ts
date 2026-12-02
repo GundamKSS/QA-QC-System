@@ -234,7 +234,8 @@ export const loginCopy = {
   preparing: "กำลังเตรียม…",
   /** Shown only when JavaScript is off: the form is sent by script. */
   needsScript: "ต้องเปิด JavaScript ในเบราว์เซอร์เพื่อเข้าสู่ระบบ",
-  forgot: "ลืมรหัสผ่าน? ติดต่อผู้ดูแลระบบ (Admin) เพื่อรีเซ็ต",
+  forgotLink: "ลืมรหัสผ่าน?",
+  forgot: "ลืมรหัสผ่านบัญชีกลาง? รีเซ็ตผ่านอีเมลบริษัทได้เอง · รหัสช่างหน้างาน (PIN) ติดต่อ Admin หรือหัวหน้า QC",
   capsLock: "Caps Lock เปิดอยู่",
   thaiLayout: "รหัสผ่านมีอักษรไทย — ตรวจว่าแป้นพิมพ์เป็นภาษาอังกฤษ",
   requiredEmployee: "กรอกรหัสพนักงาน",
@@ -269,6 +270,39 @@ export const changePasswordCopy = {
   pending: "หน้าตั้งรหัสผ่านจะเปิดใช้ใน Pass 7 — ตอนนี้ออกจากระบบได้ก่อน",
   /** Field users (DEC-12): shown after a temporary PIN is issued. */
   pinIntro: "คุณได้รับ PIN ชั่วคราว กรุณาตั้ง PIN ของตัวเองก่อนเริ่มใช้งาน",
+} as const;
+
+export const forgotPasswordCopy = {
+  pageTitle: "รีเซ็ตรหัสผ่าน",
+  eyebrow: "TRW Central Account · Password Reset",
+  hrLineUrl: "https://line.me/R/ti/p/@035mexfg",
+  requestTitle: "รีเซ็ตรหัสผ่าน",
+  requestLead: "กรอกรหัสพนักงานหรืออีเมลบริษัท ระบบจะส่งรหัสผ่านชั่วคราวไปที่อีเมล Outlook ของคุณ",
+  resetTitle: "ยืนยันและตั้งรหัสผ่านใหม่",
+  resetLead: "กรอกรหัสผ่านชั่วคราวที่ได้รับทางอีเมล แล้วตั้งรหัสผ่านใหม่ของคุณ",
+  doneTitle: "ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว",
+  identifierLabel: "รหัสพนักงาน (Username) หรือ อีเมลบริษัท",
+  identifierPlaceholder: "เช่น TRW1001 หรือ name@tirawatgroup.com",
+  tempPasswordLabel: "รหัสผ่านชั่วคราว (จากอีเมล)",
+  tempPasswordPlaceholder: "XXXX-XXXX",
+  newPasswordLabel: "รหัสผ่านใหม่",
+  newPasswordPlaceholder: "อย่างน้อย 8 ตัวอักษร",
+  confirmPasswordLabel: "ยืนยันรหัสผ่านใหม่",
+  confirmPasswordPlaceholder: "กรอกรหัสผ่านใหม่อีกครั้ง",
+  sendTempButton: "ส่งรหัสชั่วคราวไปที่อีเมล",
+  sendingTempButton: "กำลังส่งรหัสผ่านชั่วคราว…",
+  resendButton: "ส่งรหัสใหม่อีกครั้ง",
+  cooldownButton: (sec: number) => `ส่งใหม่อีกครั้งใน ${sec} วินาที`,
+  cooldownShort: (sec: number) => `ขอใหม่ใน ${sec} วิ`,
+  hasCodeLink: "มีรหัสผ่านชั่วคราวในอีเมลแล้ว? ไปหน้าตั้งรหัสผ่านใหม่",
+  saveNewPasswordButton: "ยืนยันและตั้งรหัสผ่านใหม่",
+  savingNewPasswordButton: "กำลังบันทึกรหัสผ่านใหม่…",
+  backToRequest: "← กลับไปขอรหัสชั่วคราว",
+  backToLogin: "กลับไปหน้าเข้าสู่ระบบ",
+  goToLogin: "ไปหน้าเข้าสู่ระบบ",
+  contactHrLine: "ติดต่อ HR ผ่าน LINE",
+  passwordsMismatch: "รหัสผ่านทั้ง 2 ช่องยังไม่ตรงกัน",
+  fieldPinNote: "รหัสช่างหน้างาน (Fxxxx) ใช้ PIN — กรุณาติดต่อ Admin หรือหัวหน้า QC เพื่อรีเซ็ต",
 } as const;
 
 export const roleLabels: Record<string, string> = {

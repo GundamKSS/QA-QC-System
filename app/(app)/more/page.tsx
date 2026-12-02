@@ -2,6 +2,7 @@ import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { SignOutButton } from "@/components/dom/SignOutButton";
+import { DisplayModeSection } from "@/components/display-mode/DisplayModeSection";
 import { roleLabels, programRoleLabels, loginCopy } from "@/lib/config/experience";
 import Link from "next/link";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -63,6 +64,7 @@ async function Account() {
       )}
       <SignOutButton />
     </section>
+    <DisplayModeSection />
     {/* Places that may have no tab on mobile (docs/09 §2, docs/16 §0): shown only to roles that may open them. */}
     {menu.length > 0 && (
       <nav aria-label="เมนูอื่น" className="space-y-2">

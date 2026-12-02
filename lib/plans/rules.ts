@@ -406,12 +406,21 @@ export function workloadOf(
 }
 
 export type AssigneeError =
+  | "first_required"
   | "first_two_required"
   | "duplicate"
   | "too_many"
   | "target_qty_mismatch"
   | "invalid_target_qty"
   | "target_qty_incomplete";
+
+/**
+ * UAT Slide 3 (confirmed): When a work order calls in exactly 1 unit (`calledQty === 1`),
+ * 1 QC inspector is allowed (both PO and INVOICE). For 2+ units, at least 2 inspectors are required.
+ */
+export function minAssigneesFor(calledQty: number | null | undefined): number {
+  return calledQty === 1 ? 1 : MIN_ASSIGNEES;
+}
 
 /**
  * Splits totalQty evenly across `count` people.
@@ -461,15 +470,22 @@ export function validateAssigneeTargets(
 }
 
 /**
- * docs/13 §1.4: 5 slots, slots 1–2 required, so 2–5 people share one work order.
- * Empty optional slots are dropped and the rest renumbered 3, 4, 5.
+ * docs/13 §1.4 & UAT Slide 3: slots 1–2 required by default (`minRequired = 2`), or slot 1 required when
+ * `minRequired = 1` (single-unit call-in). Empty optional slots are dropped and the rest renumbered.
  */
-export function assigneeSlots(userIds: readonly (string | null | undefined)[]):
+export function assigneeSlots(
+  userIds: readonly (string | null | undefined)[],
+  minRequired: number = MIN_ASSIGNEES,
+):
   | { ok: true; assignees: { slot: number; userId: string }[] }
   | { ok: false; error: AssigneeError } {
   if (userIds.length > MAX_ASSIGNEES) return { ok: false, error: "too_many" };
   const ids = userIds.map((id) => id?.trim() || null);
-  if (!ids[0] || !ids[1]) return { ok: false, error: "first_two_required" };
+  if (minRequired <= 1) {
+    if (!ids[0]) return { ok: false, error: "first_required" };
+  } else if (!ids[0] || !ids[1]) {
+    return { ok: false, error: "first_two_required" };
+  }
   const chosen = ids.filter((id): id is string => id !== null);
   if (new Set(chosen).size !== chosen.length) return { ok: false, error: "duplicate" };
   return { ok: true, assignees: chosen.map((userId, index) => ({ slot: index + 1, userId })) };

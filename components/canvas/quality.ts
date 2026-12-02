@@ -8,15 +8,17 @@ export type DeviceHints = {
   cores?: number;
   memoryGb?: number;
   coarsePointer?: boolean;
+  /** Allow capable touch devices (e.g. Display Mode "full" or promoted "auto") to start at "high". */
+  allowCoarseHigh?: boolean;
   /** `?quality=` in the URL, for testing a tier on a capable machine. */
   forced?: string | null;
 };
 
-/** The level to start at, from what the browser tells us about the device (docs/07 §8). */
-export function initialQuality({ cores, memoryGb, coarsePointer, forced }: DeviceHints): QualityLevel {
+/** The level to start at, from what the browser tells us about the device (docs/07 §8, docs/22 §1). */
+export function initialQuality({ cores, memoryGb, coarsePointer, allowCoarseHigh, forced }: DeviceHints): QualityLevel {
   if (forced && (ORDER as string[]).includes(forced)) return forced as QualityLevel;
   const { cores: coreLimit, memoryGb: memoryLimit } = stage.quality.mediumBelow;
-  if (coarsePointer) return "medium";
+  if (coarsePointer && !allowCoarseHigh) return "medium";
   if (typeof cores === "number" && cores <= coreLimit) return "medium";
   if (typeof memoryGb === "number" && memoryGb <= memoryLimit) return "medium";
   return "high";

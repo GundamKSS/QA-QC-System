@@ -33,6 +33,7 @@ export type ReceiptDoc = ReceiptDocKey &
 export type ModelInfo = {
   id: number;
   code: string;
+  fgCode?: string | null;
   description: string | null;
   brandName: string;
   /** The vendor this model defaults to on the open-plan form (null = none linked). */
@@ -55,6 +56,7 @@ export type NewPlan = {
   manufacturer: string | null;
   lotQty: number;
   receiptDate: string | null;
+  qcDeadline: string | null;
   remarks: string | null;
   /** เลขที่ผลิต of a PO plan (FR-PLAN-05), kept beside the document number for look-back; null for an Invoice. */
   productionWoNo: string | null;
@@ -83,6 +85,7 @@ export type PlanDetail = {
   qcPercent: number;
   qcRequired: number;
   receiptDate: string | null;
+  qcDeadline: string | null;
   remarks: string | null;
   productionWoNo: string | null;
   waitingGoods: boolean;
@@ -155,6 +158,24 @@ export type SetDocVendorResult =
   | { kind: "saved"; docId: number; docNo: string; before: number | null; planNos: string[] }
   | { kind: "not_found" }
   | { kind: "plan_cancelled" };
+
+export type UpdatePlanSnapshot = {
+  lotQty: number;
+  qcRequired: number;
+  receiptDate: string | null;
+  qcDeadline: string | null;
+  remarks: string | null;
+  invoiceDate: string | null;
+  docDate: string | null;
+};
+
+export type UpdatePlanChange = UpdatePlanSnapshot & { by: string };
+
+export type UpdatePlanResult =
+  | { kind: "saved"; planNo: string; docId: number; docNo: string; before: UpdatePlanSnapshot }
+  | { kind: "not_found" }
+  | { kind: "plan_closed"; status: PlanStatus }
+  | { kind: "lot_below_progress"; minimum: number };
 
 export type CancelWorkOrderResult =
   | { kind: "cancelled"; planId: number; woNo: string; calledQty: number }
@@ -264,6 +285,8 @@ export interface PlanStore {
    * is cancelled. Every plan and work order of that document follows. The vendor is checked by the service.
    */
   setDocVendor(planId: number, change: { vendorId: number | null; by: string }): Promise<SetDocVendorResult>;
+  /** Edit live plan fields (lotQty, invoiceDate/docDate, receiptDate, remarks) and recalculate QC target & deadline. */
+  updatePlan(planId: number, change: UpdatePlanChange): Promise<UpdatePlanResult>;
 
   /** Active QC Inspectors (W2) with their open work-order count, by name. */
   listInspectors(): Promise<Inspector[]>;
@@ -426,6 +449,7 @@ export function createMemoryPlanStore(
         qcPercent: input.qcPercent,
         qcRequired: input.qcRequired,
         receiptDate: input.receiptDate,
+        qcDeadline: input.qcDeadline,
         remarks: input.remarks,
         productionWoNo: input.productionWoNo,
         waitingGoods: false,
@@ -465,7 +489,7 @@ export function createMemoryPlanStore(
           return {
             id: plan.id, planNo: plan.planNo, status: plan.status, docType: doc.docType, docNo: doc.docNo,
             vendorName: vendorName(doc.vendorId), modelCode: model.code, pumpType: model.pumpType, lotQty: plan.lotQty,
-            qcDoneTotal: plan.qcDoneTotal, qcRequired: plan.qcRequired, qcDeadline: doc.qcDeadline, waitingGoods: plan.waitingGoods,
+            qcDoneTotal: plan.qcDoneTotal, qcRequired: plan.qcRequired, qcDeadline: plan.qcDeadline, waitingGoods: plan.waitingGoods,
             openedAt: plan.openedAt,
           };
         })
@@ -508,7 +532,7 @@ export function createMemoryPlanStore(
         if (plan.waitingGoods) summary.waitingGoods++;
         summary.qcDone += plan.qcDoneTotal;
         summary.qcRequired += plan.qcRequired;
-        const deadline = docs.find((doc) => doc.id === plan.docId)?.qcDeadline;
+        const deadline = plan.qcDeadline;
         if (!deadline) continue;
         if (deadline < today) summary.overdue++;
         else if (deadline <= soon) summary.deadlineSoon++;
@@ -559,6 +583,39 @@ export function createMemoryPlanStore(
       doc.vendorId = change.vendorId;
       const planNos = plans.filter((item) => item.docId === doc.id && item.status !== "CANCELLED").map((item) => item.planNo);
       return { kind: "saved", docId: doc.id, docNo: doc.docNo, before, planNos };
+    },
+    async updatePlan(planId, change) {
+      const plan = plans.find((item) => item.id === planId);
+      if (!plan) return { kind: "not_found" };
+      if (plan.status === "CANCELLED" || plan.status === "COMPLETED") {
+        return { kind: "plan_closed", status: plan.status };
+      }
+      const minimum = Math.max(1, plan.lotCalledTotal, plan.qcDoneTotal);
+      if (change.lotQty < minimum) {
+        return { kind: "lot_below_progress", minimum };
+      }
+      const doc = docs.find((item) => item.id === plan.docId)!;
+      const before: UpdatePlanSnapshot = {
+        lotQty: plan.lotQty,
+        qcRequired: plan.qcRequired,
+        receiptDate: plan.receiptDate,
+        qcDeadline: plan.qcDeadline,
+        remarks: plan.remarks,
+        invoiceDate: doc.invoiceDate,
+        docDate: doc.docDate,
+      };
+      plan.lotQty = change.lotQty;
+      plan.qcRequired = change.qcRequired;
+      plan.receiptDate = change.receiptDate;
+      plan.qcDeadline = change.qcDeadline;
+      plan.remarks = change.remarks;
+      if (doc.docType === "INVOICE") {
+        doc.invoiceDate = change.invoiceDate;
+      } else {
+        doc.docDate = change.docDate;
+      }
+      settle(plan);
+      return { kind: "saved", planNo: plan.planNo, docId: doc.id, docNo: doc.docNo, before };
     },
     async listInspectors() {
       const { getInspectionStore } = await import("@/lib/inspections/runtime");

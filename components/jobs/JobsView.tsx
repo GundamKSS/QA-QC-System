@@ -14,6 +14,7 @@ import { jobPendingDays } from "@/lib/plans/job-progress";
 import { OPEN_WORK_ORDER_STATUSES, WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS, thaiToday } from "@/lib/plans/rules";
 import { useJobsData } from "./useJobsData";
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
+import { measureDisplayInteraction } from "@/lib/display-mode/store";
 
 type Props = {
   /** QC Head or QA Head: gets the all / mine switch and can open the plan behind a work order. */
@@ -70,7 +71,10 @@ export function JobsView({
           loading={loading}
           isHead={isHead}
           targetId={targetId}
-          onStartInspection={setInspectingJob}
+          onStartInspection={(job) => {
+            measureDisplayInteraction();
+            setInspectingJob(job);
+          }}
         />
       ) : (
         !error && <CardsSkeleton label="กำลังโหลดใบงาน" />

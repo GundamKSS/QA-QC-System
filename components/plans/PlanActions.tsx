@@ -4,7 +4,7 @@ import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useApiAction, useApiCall } from "@/lib/api/client";
 import type { PlanWorkOrderSummary } from "@/lib/plans/detail";
-import { MAX_CANCEL_REASON } from "@/lib/plans/rules";
+import { DEFAULT_QC_DEADLINE_DAYS, MAX_CANCEL_REASON, qcDeadline, qcRequired } from "@/lib/plans/rules";
 import type { PlanActionState } from "@/lib/plans/state";
 
 const idle: PlanActionState = { status: "idle" };
@@ -158,6 +158,231 @@ export function PlanVendorEditor({
       )}
       {state.status === "error" && <p role="alert" className="mt-1 text-xs text-red-300">{state.message}</p>}
     </div>
+  );
+}
+
+/**
+ * Edit live plan header & lot details (UAT Slide 2):
+ * lotQty, invoiceDate (or docDate for PO), receiptDate ("วันที่สินค้าเข้าโรงงาน"), and remarks.
+ */
+export function EditPlanButton({
+  planId,
+  planNo,
+  docType,
+  docNo,
+  lotQty: initialLotQty,
+  minLotQty,
+  qcPercent,
+  invoiceDate: initialInvoiceDate,
+  docDate: initialDocDate,
+  receiptDate: initialReceiptDate,
+  remarks: initialRemarks,
+  siblingCount,
+}: {
+  planId: number;
+  planNo: string;
+  docType: "INVOICE" | "PO";
+  docNo: string;
+  lotQty: number;
+  minLotQty: number;
+  qcPercent: number;
+  invoiceDate: string | null;
+  docDate: string | null;
+  receiptDate: string | null;
+  remarks: string | null;
+  siblingCount: number;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [state, action, pending] = useApiAction(`/api/plans/${planId}/edit`, idle, failed, "PATCH");
+  const [lotQty, setLotQty] = useState(String(initialLotQty));
+  const [invoiceDate, setInvoiceDate] = useState(initialInvoiceDate ?? "");
+  const [docDate, setDocDate] = useState(initialDocDate ?? "");
+  const [receiptDate, setReceiptDate] = useState(initialReceiptDate ?? "");
+  const [remarks, setRemarks] = useState(initialRemarks ?? "");
+  const lastClosedAt = useRef(0);
+  const base = useId();
+
+  useEffect(() => {
+    if (state.status === "done" && state.at !== lastClosedAt.current) {
+      lastClosedAt.current = state.at;
+      dialogRef.current?.close();
+    }
+  }, [state]);
+
+  const openModal = () => {
+    setLotQty(String(initialLotQty));
+    setInvoiceDate(initialInvoiceDate ?? "");
+    setDocDate(initialDocDate ?? "");
+    setReceiptDate(initialReceiptDate ?? "");
+    setRemarks(initialRemarks ?? "");
+    dialogRef.current?.showModal();
+  };
+
+  const parsedLot = (() => {
+    const clean = lotQty.replace(/,/g, "").trim();
+    return /^\d{1,7}$/.test(clean) && Number(clean) > 0 ? Number(clean) : null;
+  })();
+  const previewQc = parsedLot ? qcRequired(parsedLot, qcPercent) : null;
+  const lotBelowMin = parsedLot !== null && parsedLot < minLotQty;
+  const isInvoice = docType === "INVOICE";
+  let previewDeadline: string | null = null;
+  if (isInvoice && receiptDate) {
+    try {
+      const iso = qcDeadline(receiptDate, DEFAULT_QC_DEADLINE_DAYS);
+      previewDeadline = `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+    } catch {
+      previewDeadline = null;
+    }
+  }
+  const canSubmit = !pending && parsedLot !== null && !lotBelowMin && (!isInvoice || Boolean(invoiceDate));
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openModal}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-carbon-700 bg-carbon-800 px-3 py-1.5 text-xs font-medium text-ti-200 hover:border-ember-500/50 hover:bg-carbon-700 hover:text-ti-50 transition-colors cursor-pointer"
+      >
+        <svg className="h-4 w-4 text-ember-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+        </svg>
+        <span>แก้ไขข้อมูลแผน</span>
+      </button>
+
+      <dialog
+        ref={dialogRef}
+        aria-labelledby={`${base}-title`}
+        className="m-auto w-[min(32rem,calc(100vw-2rem))] app-panel rounded-panel border border-carbon-600 bg-carbon-800 p-0 text-ti-50 backdrop:bg-black/70 shadow-2xl"
+      >
+        <form action={action} className="space-y-4 p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3 border-b border-carbon-700/80 pb-3">
+            <div>
+              <h2 id={`${base}-title`} className="text-lg font-semibold text-ti-50">
+                แก้ไขข้อมูลแผน <span className="font-mono text-ember-400">{planNo}</span>
+              </h2>
+              <p className="text-xs text-ti-400 mt-0.5">
+                {isInvoice ? "Invoice" : "PO"}: <span className="font-mono text-ti-200">{docNo}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="text-ti-400 hover:text-ti-100 p-1 text-lg leading-none cursor-pointer"
+              aria-label="ปิด"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1 text-sm text-ti-300">
+              <span>จำนวนล็อตตาม {isInvoice ? "Invoice" : "PO"} <span className="text-ember-400">*</span></span>
+              <input
+                name="lotQty"
+                inputMode="numeric"
+                required
+                value={lotQty}
+                onChange={(event) => setLotQty(event.target.value)}
+                className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 font-mono text-sm text-ti-50 focus:border-ember-500"
+              />
+              {lotBelowMin ? (
+                <span className="block text-xs text-red-300">
+                  ต้องไม่น้อยกว่ายอดเรียกเข้า/ตรวจแล้ว ({minLotQty.toLocaleString("th-TH")} เครื่อง)
+                </span>
+              ) : previewQc !== null ? (
+                <span className="block text-xs text-ti-400">
+                  QC ต้องตรวจ ({qcPercent}%): <b className="font-mono text-ti-100">{previewQc}</b> เครื่อง
+                </span>
+              ) : null}
+            </label>
+
+            {isInvoice ? (
+              <label className="block space-y-1 text-sm text-ti-300">
+                <span>วันที่ Invoice <span className="text-ember-400">*</span></span>
+                <input
+                  name="invoiceDate"
+                  type="date"
+                  required
+                  value={invoiceDate}
+                  onChange={(event) => setInvoiceDate(event.target.value)}
+                  className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500"
+                />
+                {siblingCount > 1 && (
+                  <span className="block text-[11px] text-ti-500">
+                    อัปเดตหัวเอกสารร่วมกันทั้ง {siblingCount} แผนใน Invoice นี้
+                  </span>
+                )}
+              </label>
+            ) : (
+              <label className="block space-y-1 text-sm text-ti-300">
+                <span>วันที่ PO</span>
+                <input
+                  name="docDate"
+                  type="date"
+                  value={docDate}
+                  onChange={(event) => setDocDate(event.target.value)}
+                  className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500"
+                />
+              </label>
+            )}
+          </div>
+
+          <label className="block space-y-1 text-sm text-ti-300">
+            <span>วันที่สินค้าเข้าโรงงาน</span>
+            <input
+              name="receiptDate"
+              type="date"
+              value={receiptDate}
+              onChange={(event) => setReceiptDate(event.target.value)}
+              className="h-11 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500"
+            />
+            {isInvoice && (
+              <span className="block text-xs text-ti-400">
+                {previewDeadline
+                  ? `กำหนดตรวจ 90 วัน: ${previewDeadline}`
+                  : "เมื่อระบุวันที่สินค้าเข้าโรงงาน ระบบจะคำนวณกำหนดตรวจ 90 วันให้อัตโนมัติ"}
+              </span>
+            )}
+          </label>
+
+          <label className="block space-y-1 text-sm text-ti-300">
+            <span>หมายเหตุ</span>
+            <textarea
+              name="remarks"
+              rows={2}
+              maxLength={1000}
+              value={remarks}
+              onChange={(event) => setRemarks(event.target.value)}
+              placeholder="ไม่บังคับ"
+              className="w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 py-2 text-sm text-ti-50 focus:border-ember-500 placeholder:text-ti-600"
+            />
+          </label>
+
+          {state.status === "error" && (
+            <p role="alert" className="rounded-control border border-red-800/60 bg-red-950/40 p-2.5 text-sm text-red-300">
+              {state.message}
+            </p>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-carbon-700/80 pt-3">
+            <button
+              type="button"
+              onClick={() => dialogRef.current?.close()}
+              className="h-11 rounded-control border border-ti-600 px-4 text-sm text-ti-200 hover:border-ti-400 cursor-pointer"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="h-11 rounded-control bg-ember-500 px-5 text-sm font-semibold text-carbon-900 hover:bg-ember-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              {pending ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }
 

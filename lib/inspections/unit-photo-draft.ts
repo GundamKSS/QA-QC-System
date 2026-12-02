@@ -1,6 +1,23 @@
 "use client";
 
-import type { UnitWalkaroundPhoto } from "./types";
+import type { UnitPhotoSlot, UnitWalkaroundPhoto } from "./types";
+
+export const UNIT_PHOTO_DRAFT_SAVE_ERROR = "ยังเก็บรูปในเครื่องไม่ได้";
+
+export type UnitPhotoDraftSaveStatus = "idle" | "saving" | "saved" | "error";
+
+export type UnitPhotoDraftState = {
+  status: UnitPhotoDraftSaveStatus;
+  /** Slots confirmed written to device storage; only these may be marked as saved (MOB-11). */
+  savedSlots: readonly UnitPhotoSlot[];
+  errorMessage: string | null;
+};
+
+export const INITIAL_UNIT_PHOTO_DRAFT_STATE: UnitPhotoDraftState = {
+  status: "idle",
+  savedSlots: [],
+  errorMessage: null,
+};
 
 const DB_NAME = "qcheck_unit_photo_drafts_v1";
 const STORE_NAME = "drafts";
@@ -117,4 +134,43 @@ export async function clearUnitPhotoDraft(key: string): Promise<void> {
       resolve();
     }
   });
+}
+
+/**
+ * Persist walkaround photos and return confirmed draft state (docs/22 MOB-11).
+ * Never marks newly captured slots as saved until storage confirms the write succeeded.
+ */
+export async function persistUnitPhotoDraft(
+  key: string,
+  photos: readonly UnitWalkaroundPhoto[],
+  previousSavedSlots: readonly UnitPhotoSlot[] = [],
+  writer: (draftKey: string, items: readonly UnitWalkaroundPhoto[]) => Promise<boolean> = saveUnitPhotoDraft,
+): Promise<{ ok: boolean; state: UnitPhotoDraftState }> {
+  let ok = false;
+  try {
+    ok = await writer(key, photos);
+  } catch {
+    ok = false;
+  }
+
+  if (ok) {
+    return {
+      ok: true,
+      state: {
+        status: photos.length > 0 ? "saved" : "idle",
+        savedSlots: photos.map((photo) => photo.slot),
+        errorMessage: null,
+      },
+    };
+  }
+
+  const currentSlotSet = new Set(photos.map((photo) => photo.slot));
+  return {
+    ok: false,
+    state: {
+      status: "error",
+      savedSlots: previousSavedSlots.filter((slot) => currentSlotSet.has(slot)),
+      errorMessage: UNIT_PHOTO_DRAFT_SAVE_ERROR,
+    },
+  };
 }

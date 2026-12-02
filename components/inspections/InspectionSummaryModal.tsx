@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { useDisplayMode } from "@/lib/display-mode/store";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import {
   DISPOSITION_LABELS,
@@ -50,6 +51,9 @@ export function InspectionSummaryModal({
   onSubmit,
 }: Props) {
   const id = useId();
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isLite = effectiveMode === "lite";
+  const noMotion = isLite || reducedMotion;
   const [submittingAction, setSubmittingAction] = useState<UnitAction | null>(null);
   const [showAllItems, setShowAllItems] = useState(false);
 
@@ -164,7 +168,7 @@ export function InspectionSummaryModal({
           )}
 
           {showAllItems && (
-            <ul className="space-y-1.5 max-h-44 overflow-y-auto pr-1 animate-slide-up">
+            <ul className={`space-y-1.5 max-h-44 overflow-y-auto pr-1 ${noMotion ? "" : "animate-slide-up"}`}>
               {items.map((it) => {
                 const ans = answers[it.id];
                 const isItemPass = ans?.status === "NORMAL";
@@ -315,6 +319,8 @@ export function InspectionSummaryModal({
                     <img
                       src={ph.uri}
                       alt={ph.label}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   </div>

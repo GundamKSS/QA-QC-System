@@ -2,12 +2,17 @@
 
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDisplayMode } from "@/lib/display-mode/store";
 import {
   EXTRA_UNIT_PHOTO_PRESETS,
   MAX_EXTRA_UNIT_PHOTOS,
   UNIT_PHOTO_SLOT_HINTS,
   UNIT_PHOTO_SLOT_LABELS,
 } from "@/lib/inspections/rules";
+import {
+  UNIT_PHOTO_DRAFT_SAVE_ERROR,
+  type UnitPhotoDraftSaveStatus,
+} from "@/lib/inspections/unit-photo-draft";
 import {
   EXTRA_UNIT_PHOTO_SLOTS,
   REQUIRED_UNIT_PHOTO_SLOTS,
@@ -20,13 +25,19 @@ import { UnitWalkaroundCameraDialog } from "@/components/inspections/UnitWalkaro
 
 type Props = {
   photos: readonly UnitWalkaroundPhoto[];
-  onPhotosChange: (next: UnitWalkaroundPhoto[]) => void;
+  /** Returns `true` (or void) once confirmed saved in device storage, or `false` on write failure (MOB-11). */
+  onPhotosChange: (next: UnitWalkaroundPhoto[]) => void | boolean | Promise<boolean>;
   required: boolean;
   modelCode: string;
   serialPump: string;
   inspectorName: string;
   mode?: "step" | "inline";
   isConcession?: boolean;
+  /** Slots confirmed persisted in device storage (MOB-11). If omitted, assumes all displayed photos are saved. */
+  savedSlots?: readonly UnitPhotoSlot[];
+  draftStatus?: UnitPhotoDraftSaveStatus;
+  draftError?: string | null;
+  onRetrySaveDraft?: () => Promise<boolean> | void;
 };
 
 type CameraSession = {
@@ -48,20 +59,37 @@ export function UnitPhotosStep({
   inspectorName,
   mode = "step",
   isConcession = false,
+  savedSlots,
+  draftStatus = "idle",
+  draftError = null,
+  onRetrySaveDraft,
 }: Props) {
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isLite = effectiveMode === "lite";
+  const isStatic = isLite || reducedMotion;
   const [cameraSession, setCameraSession] = useState<CameraSession | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<string>(EXTRA_UNIT_PHOTO_PRESETS[0]);
   const [customTagMode, setCustomTagMode] = useState(false);
   const [customTagText, setCustomTagText] = useState("");
   const [lightboxPhoto, setLightboxPhoto] = useState<UnitWalkaroundPhoto | null>(null);
+  const [retryingSave, setRetryingSave] = useState(false);
 
   const photoBySlot = useMemo(
     () => new Map(photos.map((p) => [p.slot, p])),
     [photos],
   );
+  const savedSlotSet = useMemo(
+    () => (savedSlots ? new Set(savedSlots) : null),
+    [savedSlots],
+  );
+  const isSlotConfirmedSaved = (slot: UnitPhotoSlot) =>
+    savedSlotSet ? savedSlotSet.has(slot) : draftStatus !== "saving" && draftStatus !== "error";
 
   const requiredPhotosCount = REQUIRED_UNIT_PHOTO_SLOTS.filter((s) =>
     photoBySlot.has(s),
+  ).length;
+  const requiredConfirmedCount = REQUIRED_UNIT_PHOTO_SLOTS.filter(
+    (s) => photoBySlot.has(s) && isSlotConfirmedSaved(s),
   ).length;
   const extraPhotos = EXTRA_UNIT_PHOTO_SLOTS.flatMap((slot) => {
     const found = photoBySlot.get(slot);
@@ -72,13 +100,24 @@ export function UnitPhotosStep({
   const nextExtraSlot: ExtraUnitPhotoSlot | undefined =
     EXTRA_UNIT_PHOTO_SLOTS.find((s) => !photoBySlot.has(s));
 
-  function upsertPhoto(photo: UnitWalkaroundPhoto) {
+  async function upsertPhoto(photo: UnitWalkaroundPhoto): Promise<boolean> {
     const next = [...photos.filter((p) => p.slot !== photo.slot), photo];
-    onPhotosChange(next);
+    const outcome = await onPhotosChange(next);
+    return outcome !== false;
   }
 
   function removePhoto(slot: UnitPhotoSlot) {
-    onPhotosChange(photos.filter((p) => p.slot !== slot));
+    void onPhotosChange(photos.filter((p) => p.slot !== slot));
+  }
+
+  async function handleRetryDraft() {
+    if (!onRetrySaveDraft || retryingSave) return;
+    setRetryingSave(true);
+    try {
+      await onRetrySaveDraft();
+    } finally {
+      setRetryingSave(false);
+    }
   }
 
   const resolvedExtraLabel = customTagMode
@@ -132,6 +171,31 @@ export function UnitPhotosStep({
         </div>
       </div>
 
+      {/* Storage Persistence Error Banner (MOB-11) */}
+      {(draftStatus === "error" || draftError) && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-fail/60 bg-fail/10 p-3.5 text-xs text-fail space-y-2"
+        >
+          <div className="space-y-0.5">
+            <p className="font-bold">{draftError ?? UNIT_PHOTO_DRAFT_SAVE_ERROR}</p>
+            <p className="text-[11px] text-ti-200 leading-relaxed">
+              พื้นที่จัดเก็บในเครื่องอาจเต็มหรือถูกจำกัด กรุณาลองบันทึกอีกครั้งก่อนออกจากหน้านี้
+            </p>
+          </div>
+          {onRetrySaveDraft && (
+            <button
+              type="button"
+              disabled={retryingSave}
+              onClick={() => void handleRetryDraft()}
+              className="inline-flex h-9 items-center justify-center rounded-control border border-fail/60 bg-carbon-900 px-3.5 text-xs font-semibold text-ti-50 hover:bg-carbon-800 disabled:opacity-50 cursor-pointer"
+            >
+              {retryingSave ? "กำลังบันทึก…" : "ลองบันทึกอีกครั้ง"}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Quick Continuous Capture CTA */}
       {firstMissingRequired ? (
         <button
@@ -142,7 +206,7 @@ export function UnitPhotosStep({
               continuous: true,
             })
           }
-          className="h-12 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 text-carbon-950 text-sm font-bold shadow-md transition-all active:scale-[0.99] cursor-pointer flex items-center justify-center gap-2"
+          className={`h-12 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 text-carbon-950 text-sm font-bold cursor-pointer flex items-center justify-center gap-2 ${isStatic ? "" : "shadow-md transition-all active:scale-[0.99]"}`}
         >
           <span>
             {requiredPhotosCount === 0
@@ -150,10 +214,24 @@ export function UnitPhotosStep({
               : `ถ่ายต่อด้านที่ยังขาด (${UNIT_PHOTO_SLOT_LABELS[firstMissingRequired]})`}
           </span>
         </button>
-      ) : (
+      ) : draftStatus === "saving" ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-300 font-semibold"
+        >
+          <span>กำลังเก็บรูปในเครื่อง…</span>
+          <span className="font-mono">{requiredConfirmedCount}/4</span>
+        </div>
+      ) : requiredConfirmedCount === REQUIRED_UNIT_PHOTO_SLOTS.length && draftStatus !== "error" ? (
         <div className="rounded-2xl border border-pass/50 bg-pass/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-pass font-semibold">
-          <span>✓ ถ่ายภาพครบทั้ง 4 ด้านหลักแล้ว</span>
-          <span className="font-mono">{requiredPhotosCount}/4</span>
+          <span>✓ เก็บภาพครบทั้ง 4 ด้านหลักลงเครื่องแล้ว</span>
+          <span className="font-mono">{requiredConfirmedCount}/4</span>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-300 font-semibold">
+          <span>ถ่ายครบ 4 ด้านแล้ว · รอยืนยันการเก็บลงเครื่อง</span>
+          <span className="font-mono">{requiredConfirmedCount}/4</span>
         </div>
       )}
 
@@ -195,10 +273,18 @@ export function UnitPhotosStep({
             );
           }
 
+          const confirmedSaved = isSlotConfirmedSaved(slot);
+
           return (
             <div
               key={slot}
-              className="relative flex flex-col overflow-hidden rounded-2xl border border-pass/60 bg-carbon-900"
+              className={`relative flex flex-col overflow-hidden rounded-2xl border bg-carbon-900 ${
+                confirmedSaved
+                  ? "border-pass/60"
+                  : draftStatus === "error"
+                    ? "border-fail/70"
+                    : "border-amber-500/60"
+              }`}
             >
               <button
                 type="button"
@@ -210,10 +296,24 @@ export function UnitPhotosStep({
                 <img
                   src={photo.uri}
                   alt={`${label} - ${serialPump}`}
-                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                  loading="lazy"
+                  decoding="async"
+                  className={`h-full w-full object-cover ${isStatic ? "" : "transition-transform group-hover:scale-105"}`}
                 />
-                <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-pass/90 px-2 py-0.5 text-[10px] font-bold text-white shadow">
-                  ✓ {label}
+                <span
+                  className={`absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white shadow ${
+                    confirmedSaved
+                      ? "bg-pass/90"
+                      : draftStatus === "error"
+                        ? "bg-fail/95"
+                        : "bg-amber-600/95"
+                  }`}
+                >
+                  {confirmedSaved
+                    ? `✓ ${label}`
+                    : draftStatus === "error"
+                      ? `! ยังไม่บันทึก · ${label}`
+                      : `กำลังเก็บ… ${label}`}
                 </span>
               </button>
               <div className="flex items-center justify-between gap-1 px-2.5 py-1.5 border-t border-carbon-700/70 bg-carbon-900/90">
@@ -341,6 +441,8 @@ export function UnitPhotosStep({
                   <img
                     src={photo.uri}
                     alt={photo.label}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </button>
@@ -384,11 +486,11 @@ export function UnitPhotosStep({
             role="dialog"
             aria-modal="true"
             aria-label={lightboxPhoto.label}
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+            className={`fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 ${isLite ? "" : "backdrop-blur-sm"}`}
             onClick={() => setLightboxPhoto(null)}
           >
             <div
-              className="relative max-w-2xl w-full rounded-2xl border border-carbon-600 bg-carbon-900 p-3 space-y-2 shadow-2xl"
+              className={`relative max-w-2xl w-full rounded-2xl border border-carbon-600 bg-carbon-900 p-3 space-y-2 ${isLite ? "shadow-md" : "shadow-2xl"}`}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-2 px-1">

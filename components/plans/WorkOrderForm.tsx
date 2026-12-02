@@ -4,7 +4,7 @@ import { HelpTip } from "@/components/dom/HelpTip";
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 import { useApiAction } from "@/lib/api/client";
-import { callInError, formatWorkOrderNo, isOverInspect, MAX_ASSIGNEES, minCallIn, planWorkOrder, WORK_ORDER_TYPE_LABELS } from "@/lib/plans/rules";
+import { callInError, formatWorkOrderNo, isOverInspect, MAX_ASSIGNEES, minAssigneesFor, minCallIn, planWorkOrder, WORK_ORDER_TYPE_LABELS } from "@/lib/plans/rules";
 import type { WorkOrderFormState, WorkOrderFormValues } from "@/lib/plans/state";
 import type { Inspector } from "@/lib/plans/store";
 import type { WorkOrderFormPayload } from "@/lib/plans/work-order-form";
@@ -113,9 +113,10 @@ function FormBody({
   });
   const needsConfirmation = overInspection && !confirmedOver;
 
+  const minAssignees = minAssigneesFor(qty);
   const missing = [
     qty === null && "จำนวน",
-    picked.length < 2 && `ผู้ตรวจอีก ${2 - picked.length} คน`,
+    picked.length < minAssignees && `ผู้ตรวจอีก ${minAssignees - picked.length} คน`,
     hasIncompleteTargets && "จำนวนรายคนให้ครบทุกคน",
     isTargetMismatch && (targetSum < (qty ?? 0) ? `ยอดรายคนขาดอีก ${(qty ?? 0) - targetSum} ตัว` : `ยอดรายคนเกิน ${targetSum - (qty ?? 0)} ตัว`),
   ].filter(Boolean) as string[];

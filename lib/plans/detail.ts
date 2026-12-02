@@ -26,6 +26,7 @@ export type PlanView = {
   qcPercent: number;
   qcRequired: number;
   receiptDate: string | null;
+  qcDeadline: string | null;
   remarks: string | null;
   /** เลขที่ผลิต (WO) of a PO plan; null for an Invoice. */
   productionWoNo: string | null;
@@ -34,7 +35,7 @@ export type PlanView = {
   cancelledAt: string | null;
   cancelReason: string | null;
   responsibleQc: string | null;
-  model: { code: string; brandName: string; pumpType: string | null; qcChecklist: string | null; qaChecklist: string | null };
+  model: { code: string; fgCode: string | null; brandName: string; pumpType: string | null; qcChecklist: string | null; qaChecklist: string | null };
   doc: {
     docType: "INVOICE" | "PO";
     docNo: string;
@@ -96,6 +97,7 @@ const toView = (plan: PlanDetail): PlanView => ({
   qcPercent: plan.qcPercent,
   qcRequired: plan.qcRequired,
   receiptDate: plan.receiptDate,
+  qcDeadline: plan.qcDeadline,
   remarks: plan.remarks,
   productionWoNo: plan.productionWoNo,
   openedAt: plan.openedAt.toISOString(),
@@ -103,7 +105,14 @@ const toView = (plan: PlanDetail): PlanView => ({
   cancelledAt: plan.cancelledAt ? plan.cancelledAt.toISOString() : null,
   cancelReason: plan.cancelReason,
   responsibleQc: plan.responsibleQc,
-  model: { code: plan.model.code, brandName: plan.model.brandName, pumpType: plan.model.pumpType, qcChecklist: plan.model.qcChecklist, qaChecklist: plan.model.qaChecklist },
+  model: {
+    code: plan.model.code,
+    fgCode: plan.model.fgCode ?? null,
+    brandName: plan.model.brandName,
+    pumpType: plan.model.pumpType,
+    qcChecklist: plan.model.qcChecklist,
+    qaChecklist: plan.model.qaChecklist,
+  },
   doc: {
     docType: plan.doc.docType,
     docNo: plan.doc.docNo,

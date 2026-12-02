@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   cancelPlan: vi.fn(),
   setWaitingGoods: vi.fn(),
   setPlanVendor: vi.fn(),
+  updatePlan: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUser: mocks.getCurrentUser }));
@@ -23,6 +24,7 @@ vi.mock("@/lib/plans/service", () => ({
   cancelPlan: mocks.cancelPlan,
   setWaitingGoods: mocks.setWaitingGoods,
   setPlanVendor: mocks.setPlanVendor,
+  updatePlan: mocks.updatePlan,
 }));
 
 import { CANCEL_MESSAGES, NO_ACCOUNT } from "@/lib/plans/api";
@@ -32,12 +34,13 @@ import { GET as lookup } from "@/app/api/plans/lookup-doc/route";
 import { POST as cancel } from "@/app/api/plans/[id]/cancel/route";
 import { POST as waitingGoods } from "@/app/api/plans/[id]/waiting-goods/route";
 import { PATCH as vendor } from "@/app/api/plans/[id]/vendor/route";
+import { PATCH as editPlan } from "@/app/api/plans/[id]/edit/route";
 
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 const qcHead = { id: "11", employeeCode: "TRW0011", fullName: "หัวหน้า QC", roles: ["QC_HEAD"], mustChangePassword: false };
 const trail = { ip: "10.0.0.5", userAgent: "test" };
-const planCalls = () => [mocks.openPlan, mocks.lookupReceiptDoc, mocks.cancelPlan, mocks.setWaitingGoods, mocks.setPlanVendor];
+const planCalls = () => [mocks.openPlan, mocks.lookupReceiptDoc, mocks.cancelPlan, mocks.setWaitingGoods, mocks.setPlanVendor, mocks.updatePlan];
 const outage = Object.assign(new Error("raw"), { name: "ConnectionError", code: "ECONNREFUSED" });
 
 const call = (
@@ -59,6 +62,7 @@ const writers: [string, Handler, string][] = [
   ["cancel", cancel, "POST"],
   ["waiting goods", waitingGoods, "POST"],
   ["vendor", vendor, "PATCH"],
+  ["edit plan", editPlan, "PATCH"],
 ];
 const everyRoute: [string, Handler, string][] = [...writers, ["lookup", lookup, "GET"]];
 
@@ -90,6 +94,7 @@ describe.each(everyRoute)("%s — access rules shared by every plan route", (_na
     mocks.cancelPlan.mockResolvedValue({ kind: "not_found" });
     mocks.setWaitingGoods.mockResolvedValue({ kind: "not_found" });
     mocks.setPlanVendor.mockResolvedValue({ kind: "not_found" });
+    mocks.updatePlan.mockResolvedValue({ kind: "not_found" });
     expect((await call(handler, {}, { method })).status).not.toBe(403);
   });
 
@@ -362,5 +367,54 @@ describe("PATCH /api/plans/[id]/vendor", () => {
     expect(await response.json()).toEqual({ status: "error", message, at: expect.any(Number) });
     expect(mocks.audit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /api/plans/[id]/edit", () => {
+  beforeEach(() => {
+    mocks.updatePlan.mockResolvedValue({
+      kind: "saved",
+      planNo: "QP-2610-0012",
+      docId: 8,
+      docNo: "INV-2610-001",
+      before: { lotQty: 350, qcRequired: 35, receiptDate: null, qcDeadline: null, remarks: null, invoiceDate: "2026-10-01", docDate: null },
+      after: { lotQty: 500, qcRequired: 50, receiptDate: "2026-10-10", qcDeadline: "2027-01-08", remarks: "อัปเดตล็อต", invoiceDate: "2026-10-05", docDate: null },
+    });
+  });
+
+  it("edits the plan, audits before → after, and refreshes plan, home, and jobs pages", async () => {
+    const response = await call(
+      editPlan,
+      { lotQty: "500", invoiceDate: "2026-10-05", receiptDate: "2026-10-10", remarks: "อัปเดตล็อต" },
+      { method: "PATCH" },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "done", at: expect.any(Number) });
+    expect(mocks.updatePlan).toHaveBeenCalledWith(
+      "store",
+      { planId: 12, lotQty: 500, invoiceDate: "2026-10-05", receiptDate: "2026-10-10", remarks: "อัปเดตล็อต" },
+      { actorId: "77" },
+    );
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "plan.edit",
+        entity: { type: "plans", id: "12" },
+      }),
+      trail,
+    );
+    for (const path of ["/plans", "/plans/12", "/home", "/jobs"]) {
+      expect(mocks.revalidatePath).toHaveBeenCalledWith(path);
+    }
+  });
+
+  it("maps lot_below_progress and plan_closed to 409", async () => {
+    mocks.updatePlan.mockResolvedValue({ kind: "lot_below_progress", minimum: 120 });
+    const belowRes = await call(editPlan, { lotQty: "80" }, { method: "PATCH" });
+    expect(belowRes.status).toBe(409);
+    expect((await belowRes.json()).message).toContain("120");
+
+    mocks.updatePlan.mockResolvedValue({ kind: "plan_closed", status: "CANCELLED" });
+    const closedRes = await call(editPlan, { lotQty: "500" }, { method: "PATCH" });
+    expect(closedRes.status).toBe(409);
   });
 });

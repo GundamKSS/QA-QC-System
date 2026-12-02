@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useApiAction } from "@/lib/api/client";
-import { MAX_CANCEL_REASON } from "@/lib/plans/rules";
+import { MAX_CANCEL_REASON, minAssigneesFor } from "@/lib/plans/rules";
 import type { PlanActionState } from "@/lib/plans/state";
 import type { Inspector, WorkOrderAssignee } from "@/lib/plans/store";
 import { AssigneePicker } from "@/components/plans/AssigneePicker";
@@ -91,7 +91,7 @@ export function EditAssigneesButton({
             <button type="button" onClick={() => dialogRef.current?.close()} className="h-11 rounded-control border border-ti-600 px-4 text-sm text-ti-200 hover:border-ti-400">
               ไม่บันทึก
             </button>
-            <button type="submit" disabled={pending || picked.length < 2} className="h-11 rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 hover:bg-ember-400 disabled:opacity-50">
+            <button type="submit" disabled={pending || picked.length < minAssigneesFor(calledQty)} className="h-11 rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 hover:bg-ember-400 disabled:opacity-50">
               {pending ? "กำลังบันทึก…" : "บันทึกผู้ตรวจ"}
             </button>
           </div>

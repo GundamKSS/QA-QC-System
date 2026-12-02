@@ -10,7 +10,7 @@ import { PLAN_TABS, type PlanTab } from "@/lib/plans/detail-query";
 import { cancelBlock, canFlagWaitingGoods, planStatusLabel } from "@/lib/plans/rules";
 import type { DocPlan, VendorInfo } from "@/lib/plans/store";
 import { InspectionsTab } from "./InspectionsTab";
-import { CancelPlanButton, PlanVendorEditor, SubmitToQaButton, WaitingGoodsToggle } from "./PlanActions";
+import { CancelPlanButton, EditPlanButton, PlanVendorEditor, SubmitToQaButton, WaitingGoodsToggle } from "./PlanActions";
 import { ChecklistBadge, dateText, Deadline, Item, planProgress, ProgressBadge, QcBar, Stat, when } from "./PlanBits";
 import { usePlanDetail } from "./usePlanDetail";
 import { WorkOrdersTab } from "./WorkOrdersTab";
@@ -82,7 +82,23 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
               {plan.description && <span className="text-ti-400"> · {plan.description}</span>}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canEdit && plan.status !== "CANCELLED" && plan.status !== "COMPLETED" && (
+              <EditPlanButton
+                planId={plan.id}
+                planNo={plan.planNo}
+                docType={plan.doc.docType}
+                docNo={plan.doc.docNo}
+                lotQty={plan.lotQty}
+                minLotQty={Math.max(1, plan.lotCalledTotal, plan.qcDoneTotal)}
+                qcPercent={plan.qcPercent}
+                invoiceDate={plan.doc.invoiceDate}
+                docDate={plan.doc.docDate}
+                receiptDate={plan.receiptDate}
+                remarks={plan.remarks}
+                siblingCount={siblings.length}
+              />
+            )}
             <Link
               href={`/plans/${plan.id}/report`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-carbon-700 bg-carbon-800 px-3 py-1.5 text-xs font-medium text-ember-400 hover:border-ember-500/50 hover:bg-carbon-700 hover:text-ember-300 transition-colors"
@@ -293,12 +309,13 @@ function InfoTab({ plan, siblings, today, canEdit, vendors, inspectionSummary }:
           <h2 id="plan-title" className="text-base font-medium text-ti-50">ส่วนแผน</h2>
           <dl className="grid gap-x-4 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <Item term="Model" value={plan.model.code} mono />
+            <Item term="รหัสสินค้า FG" value={plan.model.fgCode ?? "—"} mono />
             <Item term="Brand" value={plan.model.brandName} />
             <Item term="ประเภทปั๊ม" value={plan.model.pumpType ?? "—"} />
             <Item term="Checklist QC" value={plan.model.qcChecklist ?? "—"} />
             <Item term="Checklist QA" value={plan.model.qaChecklist ?? "—"} />
             <Item term="จำนวนตาม Invoice/PO" value={`${plan.lotQty.toLocaleString("th-TH")} เครื่อง`} />
-            <Item term="วันที่รับสินค้าเข้า" value={dateText(plan.receiptDate)} />
+            <Item term="วันที่สินค้าเข้าโรงงาน" value={dateText(plan.receiptDate)} />
             <Item term="ผู้ผลิต (โรงงาน)" value={plan.manufacturer ?? "—"} />
             <Item term="เปิดโดย" value={`${plan.openedBy ?? "—"} · ${when.format(new Date(plan.openedAt))}`} />
             <Item term="QC ผู้รับผิดชอบหลัก" value={plan.responsibleQc ?? "— (ตั้งเมื่อเปิดใบงานแรก)"} />
@@ -357,7 +374,7 @@ function InfoTab({ plan, siblings, today, canEdit, vendors, inspectionSummary }:
         </div>
         <div className="border-t border-carbon-700 pt-3 text-sm">
           <p className="text-xs text-ti-400">กำหนดตรวจ 90 วัน</p>
-          {isInvoice ? <Deadline deadline={doc.qcDeadline} today={today} docType="INVOICE" /> : <p className="text-ti-500">ไม่ใช้กับปั๊มผลิตเอง</p>}
+          {isInvoice ? <Deadline deadline={plan.qcDeadline} today={today} docType="INVOICE" /> : <p className="text-ti-500">ไม่ใช้กับปั๊มผลิตเอง</p>}
         </div>
         <dl className="grid grid-cols-3 gap-2 border-t border-carbon-700 pt-3 text-center text-sm">
           <Stat term="ล็อต" value={plan.lotQty} />

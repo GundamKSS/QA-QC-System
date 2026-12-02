@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { measureDisplayInteraction, useDisplayMode } from "@/lib/display-mode/store";
 import { useNetworkSync } from "@/lib/inspections/offline-sync";
 
 type Props = {
@@ -16,6 +17,9 @@ type Props = {
  */
 export function NetworkSyncBadge({ className = "" }: Props) {
   const { status, isOnline, pingMs, pendingCount, syncingProgress, syncError, recheck } = useNetworkSync();
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isLite = effectiveMode === "lite";
+  const isStatic = isLite || reducedMotion;
   const [isOpen, setIsOpen] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -87,7 +91,10 @@ export function NetworkSyncBadge({ className = "" }: Props) {
       {/* Main Status Button (Fixed Size 36x36px) */}
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          measureDisplayInteraction();
+          setIsOpen((prev) => !prev);
+        }}
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         title={buttonTitle}
@@ -122,7 +129,7 @@ export function NetworkSyncBadge({ className = "" }: Props) {
             strokeWidth="2"
             strokeLinecap="round"
             strokeLinejoin="round"
-            className="animate-pulse"
+            className={isStatic ? undefined : "animate-pulse"}
             aria-hidden="true"
           >
             <path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" />
@@ -172,7 +179,7 @@ export function NetworkSyncBadge({ className = "" }: Props) {
         <div
           role="dialog"
           aria-label="สถานะการเชื่อมต่อและข้อมูล"
-          className="absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl border border-carbon-700 bg-carbon-800 p-4 shadow-2xl z-50 text-left space-y-3.5 backdrop-blur-md"
+          className={`absolute right-0 top-full mt-2 w-72 sm:w-80 rounded-2xl border border-carbon-700 bg-carbon-800 p-4 z-50 text-left space-y-3.5 ${isLite ? "shadow-md" : "shadow-2xl backdrop-blur-md"}`}
         >
           {/* Popover Header */}
           <div className="flex items-center justify-between border-b border-carbon-700/80 pb-2.5">
@@ -224,11 +231,11 @@ export function NetworkSyncBadge({ className = "" }: Props) {
                       : "text-[#16a34a]"
                 }`}
               >
-                {syncError ? "รอตรวจสอบ" : isSyncing
-                  ? "กำลังอัปโหลด…"
-                  : hasPending
-                    ? `รออัปโหลด ${pendingCount} รายการ`
-                    : "ข้อมูลตรงกับระบบแล้ว"}
+                  {syncError ? "รอตรวจสอบ" : isSyncing
+                    ? "กำลังบันทึก…"
+                    : hasPending
+                      ? `รอส่ง ${pendingCount} รายการ`
+                      : "ส่งแล้ว"}
               </span>
             </div>
             <p className="text-[11px] text-ti-300">
@@ -252,17 +259,19 @@ export function NetworkSyncBadge({ className = "" }: Props) {
             >
               {isChecking ? (
                 <>
-                  <svg
-                    className="size-3.5 animate-spin text-ti-300"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
-                  >
-                    <circle cx="12" cy="12" r="10" strokeOpacity="0.25" />
-                    <path d="M12 2a10 10 0 0 1 10 10" />
-                  </svg>
+                  {!isStatic && (
+                    <svg
+                      className="size-3.5 animate-spin text-ti-300"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" strokeOpacity="0.25" />
+                      <path d="M12 2a10 10 0 0 1 10 10" />
+                    </svg>
+                  )}
                   <span>กำลังทดสอบการเชื่อมต่อ…</span>
                 </>
               ) : (

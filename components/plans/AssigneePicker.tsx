@@ -5,7 +5,7 @@ import { DragDropProvider, DragOverlay, useDraggable, useDroppable, type DragEnd
 import { HelpTip } from "@/components/dom/HelpTip";
 import { WorkOrderIcon } from "@/components/plans/WorkOrderIcon";
 import { useId, useMemo, useRef, useState } from "react";
-import { MAX_ASSIGNEES, MIN_ASSIGNEES, splitAssigneeTargets, teamMax, workloadOf, type WorkloadLevel } from "@/lib/plans/rules";
+import { MAX_ASSIGNEES, minAssigneesFor, splitAssigneeTargets, teamMax, workloadOf, type WorkloadLevel } from "@/lib/plans/rules";
 import type { Inspector, WorkOrderAssignee } from "@/lib/plans/store";
 import { assigneeFieldName, assigneeTargetFieldName, DEFAULT_ASSIGNEE_SLOTS } from "@/lib/plans/work-orders";
 
@@ -197,7 +197,8 @@ export function AssigneePicker({
     .filter((person) => person.active)
     .filter((person) => !term || person.name.toLowerCase().includes(term) || person.code.toLowerCase().includes(term))
     .sort((a, b) => a.openUnits - b.openUnits || a.open - b.open || a.name.localeCompare(b.name));
-  const desktopSlotCount = Math.min(MAX_ASSIGNEES, Math.max(MIN_ASSIGNEES, value.length + 1));
+  const minRequired = minAssigneesFor(totalQty);
+  const desktopSlotCount = Math.min(MAX_ASSIGNEES, Math.max(minRequired, value.length + 1));
   const hiddenFieldCount = Math.max(DEFAULT_ASSIGNEE_SLOTS, value.length);
 
   return (
@@ -241,7 +242,7 @@ export function AssigneePicker({
           ผู้ตรวจ QC <span className="text-ember-400">*</span>
         </legend>
         <div className="flex items-center justify-between gap-2 text-xs text-ti-400">
-          <span id={`${base}-help`}>เลือกแล้ว {value.length} คน · ขั้นต่ำ {MIN_ASSIGNEES} คน</span>
+          <span id={`${base}-help`}>เลือกแล้ว {value.length} คน · ขั้นต่ำ {minRequired} คน</span>
           <HelpTip label="วิธีเลือกผู้ตรวจและอ่านเกจ">
             แตะหรือลากเพื่อเลือกผู้ตรวจ (ลำดับ 1 = ผู้รับผิดชอบหลัก) เกจเทียบงานค้างกับคนสูงสุดในทีม (100% = {maxUnits} เครื่อง)
           </HelpTip>
@@ -309,7 +310,7 @@ export function AssigneePicker({
           {value.length === 0 ? (
             <div className="rounded-panel border border-dashed border-carbon-600 p-5 text-center">
               <p className="text-sm font-medium text-ti-300">ยังไม่ได้เลือก QC ผู้ตรวจ</p>
-              <p className="mt-1 text-xs text-ti-500">เลือกผู้ตรวจอย่างน้อย {MIN_ASSIGNEES} คน</p>
+              <p className="mt-1 text-xs text-ti-500">เลือกผู้ตรวจอย่างน้อย {minRequired} คน</p>
               <button
                 type="button"
                 onClick={openSheet}
@@ -424,7 +425,7 @@ export function AssigneePicker({
                 const id = value[index];
                 const person = id ? people.get(id) : undefined;
                 return (
-                  <Slot key={index} base={base} slot={index + 1} required={index < MIN_ASSIGNEES}>
+                  <Slot key={index} base={base} slot={index + 1} required={index < minRequired}>
                     {id && (
                       <Chip
                         base={base}
@@ -482,7 +483,7 @@ export function AssigneePicker({
               <div>
                 <h3 className="text-base font-semibold text-ti-50">เลือก QC ผู้รับผิดชอบ</h3>
                 <p className="text-xs text-ti-400">
-                  เลือกแล้ว {value.length} คน · ขั้นต่ำ {MIN_ASSIGNEES} คน
+                  เลือกแล้ว {value.length} คน · ขั้นต่ำ {minRequired} คน
                 </p>
               </div>
               <button
@@ -557,8 +558,8 @@ export function AssigneePicker({
             {/* Bottom bar inside dialog */}
             <div className="border-t border-carbon-700 pt-3 flex items-center justify-between gap-3">
               <span className="text-xs text-ti-300">
-                {value.length < MIN_ASSIGNEES ? (
-                  <span className="text-ember-400 font-medium">เลือกอีก {MIN_ASSIGNEES - value.length} คน</span>
+                {value.length < minRequired ? (
+                  <span className="text-ember-400 font-medium">เลือกอีก {minRequired - value.length} คน</span>
                 ) : (
                   <span className="text-pass font-medium">เลือกแล้ว {value.length} คน</span>
                 )}

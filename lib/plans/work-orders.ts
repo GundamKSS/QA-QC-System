@@ -1,4 +1,4 @@
-import { assigneeSlots, MAX_ASSIGNEES, MAX_CANCEL_REASON, validateAssigneeTargets, type AssigneeError, type CallInError, type WorkOrderType } from "./rules";
+import { assigneeSlots, MAX_ASSIGNEES, MAX_CANCEL_REASON, minAssigneesFor, MIN_ASSIGNEES, validateAssigneeTargets, type AssigneeError, type CallInError, type WorkOrderType } from "./rules";
 import type { PlanStore, SetAssigneesResult } from "./store";
 
 /** What the open-work-order form sends (FR-JOB-00/01, docs/16 §4). `assignees` are slots 1–5 in order, "" = empty. */
@@ -33,8 +33,11 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (value: string) => ISO_DATE.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 const text = (value: string | null | undefined) => value?.trim() || null;
 
-function checkAssignees(assignees: readonly (string | null)[]): { ok: true; ids: string[] } | { ok: false; error: AssigneeError } {
-  const slots = assigneeSlots(assignees.slice(0, MAX_ASSIGNEES + 1));
+function checkAssignees(
+  assignees: readonly (string | null)[],
+  minRequired: number = MIN_ASSIGNEES,
+): { ok: true; ids: string[] } | { ok: false; error: AssigneeError } {
+  const slots = assigneeSlots(assignees.slice(0, MAX_ASSIGNEES + 1), minRequired);
   return slots.ok ? { ok: true, ids: slots.assignees.map((item) => item.userId) } : { ok: false, error: slots.error };
 }
 
@@ -56,7 +59,7 @@ export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput,
   const remarks = text(input.remarks);
   if (remarks && remarks.length > 1000) errors.remarks = "too_long";
 
-  const people = checkAssignees(input.assignees);
+  const people = checkAssignees(input.assignees, minAssigneesFor(qty));
   if (!people.ok) errors.assignees = people.error;
 
   let validatedTargets: (number | null)[] | undefined;
@@ -95,17 +98,22 @@ export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput,
 
 export type SetAssigneesOutcome = SetAssigneesResult | { kind: "invalid"; error: AssigneeError };
 
-/** W4: change the 2–5 people of an open work order. */
+/** W4: change the people of an open work order (1+ when calledQty === 1, else 2+). */
 export async function setWorkOrderAssignees(
   store: PlanStore,
   input: { workOrderId: string; assignees: readonly (string | null)[]; assigneeTargets?: readonly (number | null)[]; totalQty?: number | null },
   context: { actorId: string },
 ): Promise<SetAssigneesOutcome> {
-  const people = checkAssignees(input.assignees);
+  const existingWo =
+    input.totalQty === undefined && typeof store.getWorkOrder === "function"
+      ? await store.getWorkOrder(input.workOrderId)
+      : null;
+  const effectiveQty = input.totalQty ?? existingWo?.calledQty ?? null;
+  const people = checkAssignees(input.assignees, minAssigneesFor(effectiveQty));
   if (!people.ok) return { kind: "invalid", error: people.error };
   let validatedTargets: (number | null)[] | undefined;
   if (input.assigneeTargets) {
-    const targetCheck = validateAssigneeTargets(input.assigneeTargets, people.ids.length, input.totalQty);
+    const targetCheck = validateAssigneeTargets(input.assigneeTargets, people.ids.length, effectiveQty);
     if (!targetCheck.ok) return { kind: "invalid", error: targetCheck.error };
     validatedTargets = targetCheck.targets;
   }
@@ -188,6 +196,8 @@ export function workOrderErrorMessage(
       return `ต้องเรียกเข้าอย่างน้อย ${(context.minimum ?? 0).toLocaleString("th-TH")} (Need)`;
     case "lot_fully_called":
       return "ล็อตนี้เรียกเข้าครบแล้ว";
+    case "first_required":
+      return "ต้องเลือกผู้ตรวจอย่างน้อย 1 คน (ช่อง 1)";
     case "first_two_required":
       return "ต้องเลือกผู้ตรวจอย่างน้อย 2 คน (ช่อง 1 และ 2)";
     case "duplicate":

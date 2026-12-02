@@ -139,9 +139,17 @@ describe("checkProgramPermission", () => {
 });
 
 describe("getDatacenterAuthUrl", () => {
-  it("resolves the endpoint URL from config and env", () => {
+  it("resolves the default endpoint URL from config", () => {
+    vi.stubEnv("API_DATACENTER", "");
+    vi.stubEnv("API_Datacenter", "");
     const url = getDatacenterAuthUrl();
-    expect(url).toBe("http://192.168.0.248:8000/auth/auth_permission_prog");
+    expect(url).toBe("https://datacenter.tirawatgroup.com/employee/auth/auth_permission_prog");
+  });
+
+  it("normalizes trailing slashes from API_DATACENTER env", () => {
+    vi.stubEnv("API_DATACENTER", "https://datacenter.tirawatgroup.com/employee/");
+    const url = getDatacenterAuthUrl();
+    expect(url).toBe("https://datacenter.tirawatgroup.com/employee/auth/auth_permission_prog");
   });
 });
 

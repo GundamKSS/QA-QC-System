@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useDisplayMode, useDisplayTransitionLock } from "@/lib/display-mode/store";
 import type { InspectionPhoto, InspectionVideo } from "@/lib/inspections/types";
 import { InsecureContextError, cameraProblem } from "@/lib/scan/camera";
 
@@ -66,6 +67,9 @@ export function EvidenceCapture({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isStatic = effectiveMode === "lite" || reducedMotion;
+  useDisplayTransitionLock(cameraMode !== null || isRecording, "evidence-camera");
 
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -413,7 +417,7 @@ export function EvidenceCapture({
                 )}
                 {isRecording && (
                   <div className="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full bg-fail/90 px-2.5 py-1 text-[11px] font-mono font-bold text-white shadow">
-                    <span className="size-2 rounded-full bg-white animate-ping" />
+                    <span className={`size-2 rounded-full bg-white ${isStatic ? "" : "animate-ping"}`} />
                     <span>REC {recordingSeconds}s</span>
                   </div>
                 )}
@@ -466,6 +470,8 @@ export function EvidenceCapture({
                 <img
                   src={photo.uri}
                   alt={`หลักฐาน ${idx + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover"
                 />
                 <button

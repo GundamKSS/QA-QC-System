@@ -14,7 +14,7 @@ export function StaticStage() {
       {/* Engineering grid, fading out with distance. */}
       <div className="absolute inset-0 bg-[linear-gradient(color-mix(in_srgb,var(--color-ti-200)_5%,transparent)_1px,transparent_1px),linear-gradient(90deg,color-mix(in_srgb,var(--color-ti-200)_5%,transparent)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:radial-gradient(70%_50%_at_50%_20%,black,transparent)] lg:[mask-image:radial-gradient(45%_60%_at_30%_50%,black,transparent)]" />
       {/* Keep this fallback scan until the real 3D laser has drawn its first frame. */}
-      <div className="absolute inset-x-[8%] top-[6%] h-px bg-[linear-gradient(90deg,transparent,var(--color-ember-500),transparent)] opacity-0 [--scan-travel:30dvh] motion-safe:animate-scan group-data-ready/stage:hidden lg:inset-x-auto lg:left-[10%] lg:w-[40%] lg:top-[18%] lg:[--scan-travel:60dvh]" />
+      <div className="auth-static-scan absolute inset-x-[8%] top-[6%] h-px bg-[linear-gradient(90deg,transparent,var(--color-ember-500),transparent)] opacity-0 [--scan-travel:30dvh] motion-safe:animate-scan group-data-ready/stage:hidden lg:inset-x-auto lg:left-[10%] lg:w-[40%] lg:top-[18%] lg:[--scan-travel:60dvh]" />
       {/* Vignette into carbon black. */}
       <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_50%_40%,transparent_55%,var(--color-carbon-950)_100%)]" />
     </div>

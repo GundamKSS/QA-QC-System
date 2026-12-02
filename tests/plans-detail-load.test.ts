@@ -62,9 +62,9 @@ describe("loadPlanDetail", () => {
     const { plan } = await loaded(1);
     expect(Object.keys(plan).sort()).toEqual([
       "cancelReason", "cancelledAt", "description", "doc", "id", "lotCalledTotal", "lotQty", "manufacturer", "model", "openedAt", "openedBy", "planNo",
-      "productionWoNo", "qcDoneTotal", "qcPercent", "qcRequired", "receiptDate", "remarks", "responsibleQc", "status", "waitingGoods",
+      "productionWoNo", "qcDeadline", "qcDoneTotal", "qcPercent", "qcRequired", "receiptDate", "remarks", "responsibleQc", "status", "waitingGoods",
     ]);
-    expect(Object.keys(plan.model).sort()).toEqual(["brandName", "code", "pumpType", "qaChecklist", "qcChecklist"]);
+    expect(Object.keys(plan.model).sort()).toEqual(["brandName", "code", "fgCode", "pumpType", "qaChecklist", "qcChecklist"]);
     expect(Object.keys(plan.doc).sort()).toEqual(["department", "docDate", "docNo", "docType", "expectedSkuCount", "invoiceDate", "qcDeadline", "remarks", "vendorId", "vendorName"]);
   });
 

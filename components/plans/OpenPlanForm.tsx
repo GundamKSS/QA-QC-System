@@ -61,6 +61,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
   const [description, setDescription] = useState(echoed.description ?? "");
   const [lotQty, setLotQty] = useState(echoed.lotQty ?? "");
   const [invoiceDate, setInvoiceDate] = useState(echoed.invoiceDate ?? "");
+  const [receiptDate, setReceiptDate] = useState(echoed.receiptDate ?? "");
   // Held in state (not `defaultValue`) so a scanned sticker can fill them.
   const [department, setDepartment] = useState(echoed.department ?? "");
   const [docDate, setDocDate] = useState(echoed.docDate ?? "");
@@ -105,11 +106,10 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
 
   const lot = lotOf(lotQty);
   const qc = lot ? qcRequired(lot, settings.qcPercent) : null;
-  const effectiveInvoiceDate = found ? found.header.invoiceDate : invoiceDate;
   let deadline: string | null = null;
-  if (docType === "INVOICE" && effectiveInvoiceDate) {
+  if (docType === "INVOICE" && receiptDate) {
     try {
-      deadline = found?.header.qcDeadline ?? qcDeadline(effectiveInvoiceDate, settings.deadlineDays);
+      deadline = qcDeadline(receiptDate, settings.deadlineDays);
     } catch {
       deadline = null;
     }
@@ -150,11 +150,14 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
   }
 
   const isDocReady = Boolean(docNo.trim());
+  const isDuplicateCombo = Boolean(duplicate);
   const docBorderClass =
     isDocReady && result?.kind === "new"
       ? "!border-emerald-500 focus:!border-emerald-400 focus:ring-1 focus:ring-emerald-500/30"
-      : isDocReady && (result?.kind === "found" || result?.kind === "error")
+      : isDocReady && (result?.kind === "error" || isDuplicateCombo)
       ? "!border-red-500 focus:!border-red-400 focus:ring-1 focus:ring-red-500/30"
+      : isDocReady && result?.kind === "found"
+      ? "!border-sky-500/60 focus:!border-sky-400 focus:ring-1 focus:ring-sky-500/30"
       : "";
 
   const field = (name: keyof OpenPlanFormValues) => ({
@@ -232,17 +235,24 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                       <SpinnerIcon className="size-5" />
                     ) : isDocReady && result?.kind === "new" ? (
                       <CheckIcon className="size-5 text-emerald-400" />
-                    ) : isDocReady && (result?.kind === "found" || result?.kind === "error") ? (
+                    ) : isDocReady && (result?.kind === "error" || isDuplicateCombo) ? (
                       <XIcon className="size-5 text-red-400" />
+                    ) : isDocReady && result?.kind === "found" ? (
+                      <InfoIcon className="size-5 text-sky-400" />
                     ) : null}
                   </div>
                 </div>
                 {isDocReady && !checking && result?.kind === "new" && (
-                  <span className="block text-xs font-medium text-emerald-400">✓ เลขนี้ยังไม่มีในระบบ (ไม่ซ้ำ)</span>
+                  <span className="block text-xs font-medium text-emerald-400">✓ เลขนี้ยังไม่มีในระบบ</span>
                 )}
-                {isDocReady && !checking && result?.kind === "found" && (
+                {isDocReady && !checking && result?.kind === "found" && !duplicate && (
+                  <span className="block text-xs font-medium text-sky-400">
+                    พบเอกสารนี้ในระบบแล้ว (เปิดไปแล้ว {result.plans.length} แผน · เลือกรุ่นอื่นเปิดเพิ่มได้)
+                  </span>
+                )}
+                {isDocReady && !checking && result?.kind === "found" && duplicate && (
                   <span className="block text-xs font-medium text-red-400">
-                    ✕ เลขนี้มีในระบบแล้ว (เปิดไปแล้ว {result.plans.length} แผน)
+                    ✕ เลขเอกสารและรุ่นสินค้านี้มีในระบบแล้ว ({duplicate.planNo}) — ไม่สามารถบันทึกซ้ำได้
                   </span>
                 )}
                 {isDocReady && !checking && result?.kind === "error" && (
@@ -287,17 +297,24 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                       <SpinnerIcon className="size-5" />
                     ) : isDocReady && result?.kind === "new" ? (
                       <CheckIcon className="size-5 text-emerald-400" />
-                    ) : isDocReady && (result?.kind === "found" || result?.kind === "error") ? (
+                    ) : isDocReady && (result?.kind === "error" || isDuplicateCombo) ? (
                       <XIcon className="size-5 text-red-400" />
+                    ) : isDocReady && result?.kind === "found" ? (
+                      <InfoIcon className="size-5 text-sky-400" />
                     ) : null}
                   </div>
                 </div>
                 {isDocReady && !checking && result?.kind === "new" && (
-                  <span className="block text-xs font-medium text-emerald-400">✓ เลขนี้ยังไม่มีในระบบ (ไม่ซ้ำ)</span>
+                  <span className="block text-xs font-medium text-emerald-400">✓ เลขนี้ยังไม่มีในระบบ</span>
                 )}
-                {isDocReady && !checking && result?.kind === "found" && (
+                {isDocReady && !checking && result?.kind === "found" && !duplicate && (
+                  <span className="block text-xs font-medium text-sky-400">
+                    พบเอกสารนี้ในระบบแล้ว (เปิดไปแล้ว {result.plans.length} แผน · เลือกรุ่นอื่นเปิดเพิ่มได้)
+                  </span>
+                )}
+                {isDocReady && !checking && result?.kind === "found" && duplicate && (
                   <span className="block text-xs font-medium text-red-400">
-                    ✕ เลขนี้มีในระบบแล้ว (เปิดไปแล้ว {result.plans.length} แผน)
+                    ✕ เลขเอกสารและรุ่นสินค้านี้มีในระบบแล้ว ({duplicate.planNo}) — ไม่สามารถบันทึกซ้ำได้
                   </span>
                 )}
                 {isDocReady && !checking && result?.kind === "error" && (
@@ -362,15 +379,26 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                 value={modelId}
                 onChange={changeModel}
                 className={inputClass}
-                searchPlaceholder="พิมพ์รหัสรุ่น / คำอธิบาย / ยี่ห้อ…"
-                options={[{ value: "", label: "— เลือกรุ่นปั๊ม —" }, ...models.map((item) => ({ value: String(item.id), label: `${item.code}${item.description ? ` · ${item.description}` : ""}`, keywords: item.brandName }))]}
+                searchPlaceholder="พิมพ์รหัสรุ่น / รหัส FG / คำอธิบาย / ยี่ห้อ…"
+                options={[
+                  { value: "", label: "— เลือกรุ่นปั๊ม —" },
+                  ...models.map((item) => ({
+                    value: String(item.id),
+                    label: `${item.code}${item.description ? ` · ${item.description}` : ""}`,
+                    keywords: [item.brandName, item.fgCode ?? ""].filter(Boolean).join(" "),
+                  })),
+                ]}
               />
               {models.length === 0 && <span className="block text-xs text-ember-400">ยังไม่มี Model {docType === "INVOICE" ? "นำเข้า" : "ผลิตเอง"} ที่ใช้งานอยู่</span>}
               <ErrorText base={base} errors={errors} name="modelId" />
               {duplicate && (
-                <p role="alert" className="text-xs text-ember-400">
-                  แผนนี้เปิดแล้ว: <span className="font-mono font-semibold">{duplicate.planNo}</span> ({normalizeDocNo(docNo)} + {duplicate.modelCode}) — เลือก Model อื่น ·{" "}
-                  <Link href={`/plans/${duplicate.id}`} className="underline underline-offset-4 hover:text-ember-500">ไปที่แผนเดิม</Link>
+                <p role="alert" className="rounded-control border border-red-500/50 bg-red-950/30 px-2.5 py-1.5 text-xs text-red-300">
+                  ✕ เลขเอกสาร <span className="font-mono font-semibold">{normalizeDocNo(docNo)}</span> และรุ่น{" "}
+                  <span className="font-mono font-semibold">{duplicate.modelCode}</span> เปิดแผนไปแล้ว (
+                  <span className="font-mono font-semibold">{duplicate.planNo}</span>) — ไม่สามารถบันทึกซ้ำได้ ·{" "}
+                  <Link href={`/plans/${duplicate.id}`} className="font-medium text-ember-400 underline underline-offset-4 hover:text-ember-300">
+                    ไปที่แผนเดิม
+                  </Link>
                 </p>
               )}
             </div>
@@ -399,7 +427,8 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
             </div>
           </div>
 
-          <dl className="grid gap-x-4 gap-y-2 rounded-control border border-carbon-700 bg-carbon-900/60 p-3 text-sm sm:grid-cols-3">
+          <dl className="grid gap-x-4 gap-y-2 rounded-control border border-carbon-700 bg-carbon-900/60 p-3 text-sm sm:grid-cols-4">
+            <Info term="รหัสสินค้า FG" value={model?.fgCode ?? "—"} />
             <Info term="Brand" value={model?.brandName ?? "—"} />
             <Info term="ประเภทปั๊ม" value={model?.pumpType ?? "—"} />
             <Info term="Checklist QC / QA" value={model ? `${model.qcChecklist ?? "ยังไม่ผูก"} / ${model.qaChecklist ?? "ยังไม่ผูก"}` : "—"} />
@@ -412,8 +441,8 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
               <ErrorText base={base} errors={errors} name="lotQty" />
             </div>
             <div className="space-y-1">
-              <Label base={base} name="receiptDate">วันที่รับสินค้าเข้า</Label>
-              <input {...field("receiptDate")} type="date" defaultValue={echoed.receiptDate ?? ""} className={inputClass} />
+              <Label base={base} name="receiptDate">วันที่สินค้าเข้าโรงงาน</Label>
+              <input {...field("receiptDate")} type="date" value={receiptDate} onChange={(event) => setReceiptDate(event.target.value)} className={inputClass} />
               <ErrorText base={base} errors={errors} name="receiptDate" />
             </div>
           </div>
@@ -458,7 +487,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
                 {dateText(deadline)} · {left < 0 ? `เลยกำหนด ${-left} วัน` : `เหลือ ${left} วัน`}
               </p>
             ) : (
-              <p className="text-sm text-ti-500">รอวันที่ Invoice</p>
+              <p className="text-sm text-ti-500">รอวันที่สินค้าเข้าโรงงาน</p>
             )}
           </div>
         </div>
@@ -470,7 +499,7 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
           {pending ? "กำลังบันทึก…" : "บันทึกแผน"}
         </button>
         <p className="text-xs text-ti-500" aria-live="polite">
-          {duplicate ? "Model นี้มีแผนแล้วในเอกสารนี้" : missing.length > 0 ? `ยังขาด: ${missing.join(", ")}` : "✓ พร้อมบันทึก"}
+          {duplicate ? "✕ เอกสารและรุ่นนี้เปิดแผนแล้ว (บันทึกซ้ำไม่ได้)" : missing.length > 0 ? `ยังขาด: ${missing.join(", ")}` : "✓ พร้อมบันทึก"}
         </p>
       </aside>
     </form>
@@ -505,6 +534,14 @@ function CheckIcon(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" {...props}>
       <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clipRule="evenodd" />
+    </svg>
+  );
+}
+
+function InfoIcon(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" {...props}>
+      <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clipRule="evenodd" />
     </svg>
   );
 }

@@ -169,6 +169,29 @@ describe("openWorkOrder (FR-JOB-00/01, BR-02)", () => {
 });
 
 describe("assignees and cancel (W4)", () => {
+  it("allows 1 QC inspector when calledQty === 1 on both INVOICE and PO work orders, and requires 2+ when calledQty >= 2 (UAT Slide 3)", async () => {
+    const store = await lot500();
+    // WO #1 calls 50 (>= 2): 1 inspector is refused
+    expect(await openWorkOrder(store, callIn(50, { assignees: ["11"] }), actor)).toEqual({
+      kind: "invalid",
+      errors: { assignees: "first_two_required" },
+    });
+    await openWorkOrder(store, callIn(50), actor);
+
+    // WO #2 calls 1 unit: 1 inspector is accepted!
+    const singleWo = await openWorkOrder(store, callIn(1, { assignees: ["11"] }), actor);
+    expect(singleWo).toMatchObject({ kind: "opened", type: "QC", need: 1, assigneeIds: ["11"] });
+    if (singleWo.kind !== "opened") throw new Error("singleWo not opened");
+
+    // Editing assignees on the 1-unit work order also accepts 1 inspector!
+    expect(await setWorkOrderAssignees(store, { workOrderId: singleWo.id, assignees: ["13"] }, actor)).toEqual({
+      kind: "saved",
+      planId: 1,
+      woNo: singleWo.woNo,
+      before: ["11"],
+    });
+  });
+
   it("changes people while open, keeping 2–5", async () => {
     const store = await lot500();
     const opened = await openWorkOrder(store, callIn(100), actor);

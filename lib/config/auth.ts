@@ -38,17 +38,25 @@ export const authPolicy = {
   /** Where a signed-in user lands when no safe `next` is given. */
   homePath: "/home",
   changePasswordPath: "/change-password",
+  forgotPasswordPath: "/forgot-password",
   noAccessPath: "/no-access",
   loginPath: "/login",
   /** POST-only route handler (app/api/auth/logout/route.ts). */
   logoutPath: "/api/auth/logout",
   /** Tirawat Datacenter API configuration */
   datacenter: {
-    defaultBaseUrl: "http://192.168.0.248:8000",
+    defaultBaseUrl: "https://datacenter.tirawatgroup.com/employee",
     authPermissionProgPath: "/auth/auth_permission_prog",
     defaultProgramCode: "PRG003",
   },
 } as const;
 
 /** Never a post-login destination: `next` pointing here falls back to `homePath`. `/api` is endpoints, not pages. */
-export const authOnlyPaths = [authPolicy.loginPath, authPolicy.changePasswordPath, authPolicy.noAccessPath, "/auth", "/api"] as const;
+export const authOnlyPaths = [
+  authPolicy.loginPath,
+  authPolicy.changePasswordPath,
+  authPolicy.forgotPasswordPath,
+  authPolicy.noAccessPath,
+  "/auth",
+  "/api",
+] as const;

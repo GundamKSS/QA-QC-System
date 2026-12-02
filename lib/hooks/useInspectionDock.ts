@@ -51,5 +51,11 @@ export function useInspectionDock(keepVisible = false) {
     };
   }, []);
 
-  return { endRef, dockRef, hidden: keyboardOpen || (scrollHidden && !keepVisible) };
+  return {
+    endRef,
+    dockRef,
+    keyboardOpen,
+    // When the mobile keyboard is open, dock flows inline instead of disappearing behind inert (docs/22 §4, MOB-09).
+    hidden: !keyboardOpen && scrollHidden && !keepVisible,
+  };
 }

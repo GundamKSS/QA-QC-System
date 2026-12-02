@@ -1,42 +1,55 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { hasLowResourceSignal, resolveStageTierDecision } from "@/lib/display-mode/rules";
+import { useDisplayMode } from "@/lib/display-mode/store";
 
 export type StageTier = "3d" | "static";
 
-type NavigatorHints = Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
-
-let detected: StageTier | undefined;
+let webgl2Support: boolean | undefined;
 
 /**
- * Whether this device gets the WebGL stage (docs/07 §8). Pass 2 keeps it simple — Save-Data,
- * ≤ 2 GB RAM or no WebGL2 → static; the full High/Medium/Low tiers arrive in Pass 6.
- * `?stage=static` forces the fallback (for testing it on a capable machine).
+ * Probe WebGL2 support lazily — ONLY called on auth pages that actually need a 3D scene
+ * and ONLY when display mode & resource guards permit 3D (docs/22 §3, §5).
  */
-function detect(): StageTier {
-  const nav = navigator as NavigatorHints;
-  if (new URLSearchParams(window.location.search).get("stage") === "static") return "static";
-  if (nav.connection?.saveData) return "static";
-  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 2) return "static";
+function probeWebGL2(): boolean {
+  if (webgl2Support !== undefined) return webgl2Support;
   try {
     const gl = document.createElement("canvas").getContext("webgl2");
-    if (!gl) return "static";
+    if (!gl) {
+      webgl2Support = false;
+      return false;
+    }
     gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return "3d";
+    webgl2Support = true;
+    return true;
   } catch {
-    return "static";
+    webgl2Support = false;
+    return false;
   }
 }
 
-const noopSubscribe = () => () => {};
-
-/** null during SSR and hydration, then the tier (detected once per page load). */
+/**
+ * Whether this device gets the WebGL stage on auth screens (docs/07 §8, docs/22 §1/§3/§4).
+ * - `null` during SSR and hydration so the first structure always matches.
+ * - `lite` effective mode, `prefers-reduced-motion`, `saveData`, RAM ≤ 2 GB, `?stage=static`,
+ *   or missing WebGL2 -> `"static"` (skips loading the Three.js/R3F chunk entirely).
+ */
 export function useStageTier(): StageTier | null {
-  return useSyncExternalStore(
-    noopSubscribe,
-    () => (detected ??= detect()),
-    () => null,
-  );
+  const { hydrated, effectiveMode, signals } = useDisplayMode();
+  if (!hydrated) return null;
+
+  const forceStatic = new URLSearchParams(window.location.search).get("stage") === "static";
+  if (forceStatic || effectiveMode === "lite" || signals.reducedMotion || hasLowResourceSignal(signals)) {
+    return "static";
+  }
+
+  return resolveStageTierDecision({
+    effectiveMode,
+    signals,
+    hasWebGL2: probeWebGL2(),
+    forceStatic,
+  });
 }
 
 let idle = false;

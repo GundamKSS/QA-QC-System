@@ -1,5 +1,5 @@
 import { cancelBlock, canFlagWaitingGoods, MAX_CANCEL_REASON, normalizeDocNo, periodOf, qcDeadline, qcRequired, type CancelBlock, type PlanStatus } from "./rules";
-import type { DocPlan, DocType, OpenPlanResult, PlanStore, ReceiptDoc, ReceiptDocHeader } from "./store";
+import type { DocPlan, DocType, OpenPlanResult, PlanStore, ReceiptDoc, ReceiptDocHeader, UpdatePlanSnapshot } from "./store";
 import type { InspectionStore } from "@/lib/inspections/store";
 
 /** What the open-plan form sends (FR-PLAN-01). Header fields only matter for the first plan of a document. */
@@ -111,7 +111,7 @@ export async function openPlan(store: PlanStore, input: OpenPlanInput, context: 
       docDate: docType === "PO" ? docDate : null,
       expectedSkuCount: sku,
       department: docType === "PO" ? department : null,
-      qcDeadline: docType === "INVOICE" && invoiceDate && validDate(invoiceDate) ? qcDeadline(invoiceDate, settings.deadlineDays) : null,
+      qcDeadline: null,
       remarks: docRemarks,
     };
   }
@@ -122,6 +122,10 @@ export async function openPlan(store: PlanStore, input: OpenPlanInput, context: 
   if (Object.keys(errors).length > 0 || !key || !docNo || !model || !input.lotQty) return { kind: "invalid", errors };
 
   const required = qcRequired(input.lotQty, settings.qcPercent);
+  const planQcDeadline =
+    key.docType === "INVOICE" && receiptDate && validDate(receiptDate)
+      ? qcDeadline(receiptDate, settings.deadlineDays)
+      : null;
   // An own-factory PO number is the production order (เลขที่ผลิต); the plan keeps it for look-back while plan_no
   // stays the Common ID (user, 28 Oct 2026). Derived here, never taken from the browser.
   const productionWoNo = key.docType === "PO" ? key.docNoNormalized : null;
@@ -132,6 +136,7 @@ export async function openPlan(store: PlanStore, input: OpenPlanInput, context: 
     manufacturer,
     lotQty: input.lotQty,
     receiptDate,
+    qcDeadline: planQcDeadline,
     remarks,
     productionWoNo,
     qcPercent: settings.qcPercent,
@@ -222,6 +227,114 @@ export async function setPlanVendor(store: PlanStore, input: { planId: number; v
   const result = await store.setDocVendor(input.planId, { vendorId: input.vendorId, by: context.actorId });
   if (result.kind !== "saved") return result;
   return { kind: "saved", docId: result.docId, docNo: result.docNo, before: result.before, after: input.vendorId, planNos: result.planNos };
+}
+
+export type UpdatePlanInput = {
+  planId: number;
+  lotQty: number | null;
+  invoiceDate?: string | null;
+  docDate?: string | null;
+  receiptDate?: string | null;
+  remarks?: string | null;
+};
+
+export type EditPlanField = "lotQty" | "invoiceDate" | "docDate" | "receiptDate" | "remarks";
+
+export type UpdatePlanOutcome =
+  | {
+      kind: "saved";
+      planNo: string;
+      docId: number;
+      docNo: string;
+      before: UpdatePlanSnapshot;
+      after: UpdatePlanSnapshot;
+    }
+  | { kind: "not_found" }
+  | { kind: "plan_closed"; status: PlanStatus }
+  | { kind: "lot_below_progress"; minimum: number }
+  | { kind: "invalid"; errors: Partial<Record<EditPlanField, FieldError>> };
+
+/**
+ * Edit live plan header & lot details (UAT Slide 2):
+ * - lotQty (recalculates qcRequired from the plan's pinned qcPercent; cannot drop below already called/inspected units)
+ * - invoiceDate (on INVOICE receipt_docs) or docDate (on PO receipt_docs)
+ * - receiptDate ("วันที่สินค้าเข้าโรงงาน" — recalculates plan qcDeadline for INVOICE plans)
+ * - remarks
+ */
+export async function updatePlan(
+  store: PlanStore,
+  input: UpdatePlanInput,
+  context: { actorId: string; now?: Date },
+): Promise<UpdatePlanOutcome> {
+  const plan = await store.getPlan(input.planId);
+  if (!plan) return { kind: "not_found" };
+  if (plan.status === "CANCELLED" || plan.status === "COMPLETED") {
+    return { kind: "plan_closed", status: plan.status };
+  }
+
+  const errors: Partial<Record<EditPlanField, FieldError>> = {};
+  const fail = (field: EditPlanField, error: FieldError) => {
+    errors[field] ??= error;
+  };
+  const optionalDate = (field: EditPlanField, value: string | null | undefined) => {
+    const result = text(value);
+    if (result && !validDate(result)) fail(field, "invalid");
+    return result;
+  };
+
+  if (input.lotQty === null || input.lotQty === undefined) {
+    fail("lotQty", "required");
+  } else if (!Number.isInteger(input.lotQty) || input.lotQty < 1 || input.lotQty > MAX_LOT) {
+    fail("lotQty", "invalid");
+  }
+
+  const isInvoice = plan.doc.docType === "INVOICE";
+  const invoiceDate = isInvoice
+    ? optionalDate("invoiceDate", input.invoiceDate !== undefined ? input.invoiceDate : plan.doc.invoiceDate)
+    : plan.doc.invoiceDate;
+  if (isInvoice && !invoiceDate && !errors.invoiceDate) {
+    fail("invoiceDate", "required");
+  }
+  const docDate = !isInvoice
+    ? optionalDate("docDate", input.docDate !== undefined ? input.docDate : plan.doc.docDate)
+    : plan.doc.docDate;
+
+  const receiptDate = optionalDate(
+    "receiptDate",
+    input.receiptDate !== undefined ? input.receiptDate : plan.receiptDate,
+  );
+  const remarks = text(input.remarks !== undefined ? input.remarks : plan.remarks);
+  if (remarks && remarks.length > 1000) fail("remarks", "too_long");
+
+  if (Object.keys(errors).length > 0 || !input.lotQty) {
+    return { kind: "invalid", errors };
+  }
+
+  const minLot = Math.max(1, plan.lotCalledTotal, plan.qcDoneTotal);
+  if (input.lotQty < minLot) {
+    return { kind: "lot_below_progress", minimum: minLot };
+  }
+
+  const settings = await store.qcSettings(context.now ?? new Date());
+  const nextQcRequired = qcRequired(input.lotQty, plan.qcPercent);
+  const nextDeadline =
+    isInvoice && receiptDate && validDate(receiptDate)
+      ? qcDeadline(receiptDate, settings.deadlineDays)
+      : null;
+
+  const after: UpdatePlanSnapshot = {
+    lotQty: input.lotQty,
+    qcRequired: nextQcRequired,
+    receiptDate,
+    qcDeadline: nextDeadline,
+    remarks,
+    invoiceDate,
+    docDate,
+  };
+
+  const result = await store.updatePlan(plan.id, { ...after, by: context.actorId });
+  if (result.kind !== "saved") return result;
+  return { ...result, after };
 }
 
 export type IncompleteWorkOrderInfo = {

@@ -825,3 +825,108 @@
   .app-theme-sand .app-page-area > :where(div, section, article) { animation: none; }
   .app-theme-sand :where(a, button, summary, input, select, textarea, .app-panel, tbody tr, .app-location) { transition: none !important; }
 }
+
+/* Central Display Mode "lite" (docs/22-mobile-performance-plan.md §2, §4, §5):
+   Solid surfaces, crisp borders, no backdrop-filter blur, reduced shadows, static illustrations & transitions. */
+html[data-display-mode="lite"] .app-theme-sand {
+  --app-glass-background: var(--color-carbon-800);
+  --app-glass-filter: none;
+  background-image: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand :where(.app-panel, .master-table-panel, .master-card, .master-empty) {
+  background-color: var(--color-carbon-800);
+  border-color: var(--color-carbon-700);
+  box-shadow: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand :where(
+  .app-topbar,
+  .app-rail-glass,
+  .app-dynamic-island,
+  .app-dynamic-island[data-expanded="true"],
+  .inspection-glass-surface,
+  .inspection-step-island,
+  .inspection-step-island[data-expanded="false"],
+  .inspection-topic-dock,
+  .runner-action-dock,
+  .app-back-btn,
+  .topbar-back,
+  .master-back:not(.topbar-back)
+) {
+  background-color: var(--color-carbon-800);
+  background-image: none;
+  border-color: var(--color-carbon-600);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 1px 2px rgb(35 60 48 / .12);
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-mobile-tabs {
+  background-color: #233c30;
+  border-color: #45604a;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .home-welcome::before {
+  box-shadow: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-primary-action {
+  box-shadow: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .app-page-area > :where(div, section, article),
+html[data-display-mode="lite"] .app-theme-sand .topbar-back-visible,
+html[data-display-mode="lite"] .app-theme-sand .app-back-btn,
+html[data-display-mode="lite"] .app-theme-sand .master-back:not(.topbar-back),
+html[data-display-mode="lite"] .app-arrival,
+html[data-display-mode="lite"] .home-enter > *,
+html[data-display-mode="lite"] .auth-static-scan,
+html[data-reduced-motion="true"] .auth-static-scan {
+  animation: none !important;
+}
+
+html[data-display-mode="lite"] .auth-static-scan,
+html[data-reduced-motion="true"] .auth-static-scan {
+  display: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand :where(
+  a,
+  button,
+  summary,
+  input,
+  select,
+  textarea,
+  .app-panel,
+  tbody tr,
+  .app-location,
+  .app-rail-icon,
+  .app-rail-label,
+  .app-rail-card,
+  .inspection-scroll-dock,
+  .inspection-scroll-dock .inspection-topic-dock,
+  .inspection-scroll-dock .inspection-topic-dock > *,
+  .inspection-step-island,
+  .inspection-step-chevron,
+  .inspection-step-expansion,
+  .app-island-anchor,
+  .app-dynamic-island,
+  .app-island-chevron,
+  .app-island-expansion,
+  .runner-action-dock
+) {
+  transition: none !important;
+}
+
+html[data-display-mode="lite"] .app-theme-sand :where(.animate-slide-next, .animate-slide-prev, .animate-slide-up, .animate-pulse, .animate-ping, .animate-bounce, .animate-spin, .animate-bell-ring) {
+  animation: none !important;
+}
+
+html[data-display-mode="lite"] :where([role="dialog"], dialog) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}

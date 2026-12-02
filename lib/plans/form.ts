@@ -59,7 +59,7 @@ const LABELS: Record<OpenPlanField, string> = {
   vendorId: "Vendor / ผู้ผลิต",
   modelId: "Model",
   lotQty: "จำนวนตาม Invoice/PO",
-  receiptDate: "วันที่รับสินค้าเข้า",
+  receiptDate: "วันที่สินค้าเข้าโรงงาน",
   description: "Description",
   manufacturer: "ผู้ผลิต",
   remarks: "หมายเหตุ",

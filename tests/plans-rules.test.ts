@@ -30,6 +30,7 @@ import {
   progressOf,
   qcDeadline,
   qcRequired,
+  minAssigneesFor,
   splitAssigneeTargets,
   takesCallInDate,
   thaiToday,
@@ -431,5 +432,30 @@ describe("planStatusLabel (docs/03 §2.1, history timeline)", () => {
     expect(planStatusLabel("OPEN")).toBe("เปิดแผน (รอจ่ายงาน)");
     expect(planStatusLabel("ASSIGNED")).toBe("มอบหมายงานแล้ว");
     expect(planStatusLabel("OPEN")).not.toBe(planStatusLabel("ASSIGNED"));
+  });
+});
+
+describe("minAssigneesFor & single-inspector slot rule (UAT Slide 3)", () => {
+  it("requires 1 inspector only when calledQty === 1, and 2 otherwise", () => {
+    expect(minAssigneesFor(1)).toBe(1);
+    expect(minAssigneesFor(2)).toBe(2);
+    expect(minAssigneesFor(50)).toBe(2);
+    expect(minAssigneesFor(null)).toBe(2);
+    expect(minAssigneesFor(undefined)).toBe(2);
+  });
+
+  it("validates 1-inspector slots when minRequired = 1", () => {
+    expect(assigneeSlots(["7", "", ""], 1)).toEqual({
+      ok: true,
+      assignees: [{ slot: 1, userId: "7" }],
+    });
+    expect(assigneeSlots(["", "7"], 1)).toEqual({
+      ok: false,
+      error: "first_required",
+    });
+    expect(assigneeSlots(["7", "7"], 1)).toEqual({
+      ok: false,
+      error: "duplicate",
+    });
   });
 });

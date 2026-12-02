@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import { measureDisplayInteraction } from "@/lib/display-mode/store";
 import { StepPillsTrack } from "@/components/inspections/StepPillsTrack";
 
 type Props = ComponentProps<typeof StepPillsTrack> & { onIncompleteClick?: () => void };
@@ -53,6 +54,7 @@ export function InspectionStepIsland({ onIncompleteClick, ...props }: Props) {
           aria-controls={onIncompleteClick ? "inspection-step-panel" : panelId}
           aria-label={onIncompleteClick ? `ไปยังรายการที่ยังไม่ครบในหัวข้อที่ ${props.currentIndex + 1}` : `${expanded ? "ย่อ" : "ขยาย"}ขั้นตอนการตรวจ · ขั้นตอนที่ ${props.currentIndex + 1} จาก ${props.items.length} · ${currentItem?.title ?? ""}`}
           onClick={() => {
+            measureDisplayInteraction();
             if (onIncompleteClick) {
               onIncompleteClick();
             } else setExpanded((value) => !value);
@@ -71,7 +73,10 @@ export function InspectionStepIsland({ onIncompleteClick, ...props }: Props) {
             aria-expanded={expanded}
             aria-controls={panelId}
             aria-label={`${expanded ? "ย่อ" : "ขยาย"}ขั้นตอนการตรวจ`}
-            onClick={() => setExpanded((value) => !value)}
+            onClick={() => {
+              measureDisplayInteraction();
+              setExpanded((value) => !value);
+            }}
             className="inspection-step-toggle flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center border-l border-carbon-700/70 text-ti-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500"
           >
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="inspection-step-chevron"><path d="m6 9 6 6 6-6" /></svg>

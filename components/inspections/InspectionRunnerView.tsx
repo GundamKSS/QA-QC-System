@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { confirmedDraftIndex, emptyInspectionDraft, parseInspectionDraft, resumeDraftIndex, type InspectionDraft } from "@/lib/inspections/draft";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  measureDisplayInteraction,
+  useDisplayMode,
+  useDisplayTransitionLock,
+} from "@/lib/display-mode/store";
 import {
   cancelClaimApi,
   fetchInspectionTemplate,
@@ -24,9 +29,12 @@ import {
   stepAdvanceBlockReason,
 } from "@/lib/inspections/rules";
 import {
+  INITIAL_UNIT_PHOTO_DRAFT_STATE,
+  UNIT_PHOTO_DRAFT_SAVE_ERROR,
   clearUnitPhotoDraft,
   loadUnitPhotoDraft,
-  saveUnitPhotoDraft,
+  persistUnitPhotoDraft,
+  type UnitPhotoDraftState,
 } from "@/lib/inspections/unit-photo-draft";
 import type {
   InspectionTemplateData,
@@ -45,7 +53,7 @@ import {
   TopicDefectChecklist,
   type DefectCheckChoice,
 } from "@/components/inspections/TopicDefectChecklist";
-import { useHydrated, useReducedMotion } from "@/lib/hooks/useBrowserState";
+import { useHydrated } from "@/lib/hooks/useBrowserState";
 
 type Props = {
   id: string;
@@ -79,7 +87,8 @@ export function InspectionRunnerView({
 }: Props) {
   useNetworkSync();
   const router = useRouter();
-  const reducedMotion = useReducedMotion();
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const noMotion = effectiveMode === "lite" || reducedMotion;
 
   const hydrated = useHydrated();
   const inspection = initialInspection ?? (hydrated ? getOfflineInspection(id) : null);
@@ -104,6 +113,9 @@ export function InspectionRunnerView({
   const [draftProgress, setDraftProgress] = useState<Pick<InspectionDraft, "currentItemId" | "confirmedItemIds"> | null>(null);
   const [stage, setStage] = useState<"welcome" | "topic-intro" | "topic-check" | "unit-photos">("welcome");
   const [unitPhotos, setUnitPhotos] = useState<UnitWalkaroundPhoto[]>([]);
+  const [photoDraftState, setPhotoDraftState] = useState<UnitPhotoDraftState>(INITIAL_UNIT_PHOTO_DRAFT_STATE);
+  const photoSaveSeqRef = useRef(0);
+  const submittingRef = useRef(false);
   const [defectChecksByItem, setDefectChecksByItem] = useState<
     Record<number, Record<string, DefectCheckChoice>>
   >({});
@@ -130,6 +142,8 @@ export function InspectionRunnerView({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+
+  useDisplayTransitionLock(isSubmitting || cancelling, "inspection-submit");
 
   function dismissBlock() {
     setBlockExiting(true);
@@ -199,6 +213,11 @@ export function InspectionRunnerView({
     void loadUnitPhotoDraft(id).then((loaded) => {
       if (!cancelled && loaded.length > 0) {
         setUnitPhotos(loaded);
+        setPhotoDraftState({
+          status: "saved",
+          savedSlots: loaded.map((p) => p.slot),
+          errorMessage: null,
+        });
       }
     });
     return () => {
@@ -206,9 +225,29 @@ export function InspectionRunnerView({
     };
   }, [id]);
 
-  function handleUnitPhotosChange(next: UnitWalkaroundPhoto[]) {
+  async function persistPhotos(next: UnitWalkaroundPhoto[]): Promise<boolean> {
+    const seq = ++photoSaveSeqRef.current;
+    const prevSaved = photoDraftState.savedSlots;
+    setPhotoDraftState((prev) => ({
+      status: next.length > 0 ? "saving" : "idle",
+      savedSlots: prev.savedSlots.filter((slot) => next.some((p) => p.slot === slot)),
+      errorMessage: null,
+    }));
+
+    const result = await persistUnitPhotoDraft(id, next, prevSaved);
+    if (seq === photoSaveSeqRef.current) {
+      setPhotoDraftState(result.state);
+    }
+    return result.ok;
+  }
+
+  function handleUnitPhotosChange(next: UnitWalkaroundPhoto[]): Promise<boolean> {
     setUnitPhotos(next);
-    void saveUnitPhotoDraft(id, next);
+    return persistPhotos(next);
+  }
+
+  function handleRetryPhotoDraft(): Promise<boolean> {
+    return persistPhotos(unitPhotos);
   }
 
   function saveDraft(next: InspectionDraft) {
@@ -243,6 +282,7 @@ export function InspectionRunnerView({
     setDraftProgress(emptyInspectionDraft());
     setCurrentIndex(0);
     setUnitPhotos([]);
+    setPhotoDraftState(INITIAL_UNIT_PHOTO_DRAFT_STATE);
     void clearUnitPhotoDraft(id);
     try {
       localStorage.removeItem(draftKey);
@@ -251,10 +291,17 @@ export function InspectionRunnerView({
     }
   }
 
-  function handlePauseInspection() {
+  async function handlePauseInspection() {
     if (!saveDraft(draft)) {
       setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่อง");
       return;
+    }
+    if (unitPhotos.length > 0 && photoDraftState.status !== "saved") {
+      const savedPhotos = await persistPhotos(unitPhotos);
+      if (!savedPhotos) {
+        setCancelError(`${UNIT_PHOTO_DRAFT_SAVE_ERROR} กรุณาลองบันทึกอีกครั้งก่อนออกจากหน้านี้`);
+        return;
+      }
     }
     if (onPauseOffline) { onPauseOffline(); return; }
     router.push(inspection?.role === "QA" ? "/qa-queue" : "/jobs");
@@ -310,7 +357,7 @@ export function InspectionRunnerView({
           <button
             type="button"
             disabled={cancelling}
-            onClick={handlePauseInspection}
+            onClick={() => void handlePauseInspection()}
             className="h-10 rounded-xl bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-white shadow-sm"
           >
             บันทึกร่าง & กลับหน้ารวมงาน
@@ -388,6 +435,7 @@ export function InspectionRunnerView({
 
   function handleSelectStep(targetIndex: number) {
     if (targetIndex === activeIndex && stage === "topic-check") return;
+    measureDisplayInteraction();
     const check = canJumpToStep(items, answers, activeIndex, targetIndex, { maxUnlocked });
     if (!check.allowed) {
       triggerHaptic("warn");
@@ -402,7 +450,7 @@ export function InspectionRunnerView({
     const targetItem = items[targetIndex];
     const targetDone = targetItem ? isItemDone(targetItem, answers[targetItem.id]) : false;
     setStage(targetDone ? "topic-check" : "topic-intro");
-    window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+    window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
   }
 
   function advanceOrOpenSummary() {
@@ -416,7 +464,7 @@ export function InspectionRunnerView({
       if (offerUnitPhotos) {
         triggerHaptic("tap");
         setStage("unit-photos");
-        window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+        window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
       } else {
         triggerHaptic("complete");
         setIsSummaryOpen(true);
@@ -426,12 +474,13 @@ export function InspectionRunnerView({
       setSlideDir("next");
       setCurrentIndex(nextIdx);
       setStage("topic-intro");
-      window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+      window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
     }
   }
 
   function handleNext() {
     if (!currentItem) return;
+    measureDisplayInteraction();
 
     const reason = stepAdvanceBlockReason(currentItem, currentAnswer);
     if (reason) {
@@ -446,6 +495,7 @@ export function InspectionRunnerView({
 
   function handleSelectPass() {
     if (!currentItem) return;
+    measureDisplayInteraction();
     const nextAnswer: ItemAnswer = {
       status: "NORMAL",
       value: currentAnswer?.value ?? null,
@@ -461,6 +511,7 @@ export function InspectionRunnerView({
 
   function handleSelectFail() {
     if (!currentItem) return;
+    measureDisplayInteraction();
     triggerHaptic("warn");
     const nextAnswer: ItemAnswer = {
       ...currentAnswer,
@@ -471,6 +522,7 @@ export function InspectionRunnerView({
 
   function handleSelectNA() {
     if (!currentItem) return;
+    measureDisplayInteraction();
     const nextAnswer: ItemAnswer = {
       status: "NA",
       defects: [],
@@ -497,7 +549,8 @@ export function InspectionRunnerView({
   }
 
   async function handleSubmitInspection(decision: UnitAction | null) {
-    if (!inspection) return;
+    if (!inspection || submittingRef.current) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -522,6 +575,7 @@ export function InspectionRunnerView({
     } catch {
       setSubmitError("เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง");
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -650,9 +704,10 @@ export function InspectionRunnerView({
             <button
               type="button"
               onClick={() => {
+                measureDisplayInteraction();
                 triggerHaptic("tap");
                 setStage(currentItem && answers[currentItem.id] ? "topic-check" : "topic-intro");
-                window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+                window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
               }}
               className="h-12 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 text-carbon-950 text-sm sm:text-base font-bold shadow-md transition-all active:scale-[0.99] cursor-pointer"
             >
@@ -679,7 +734,7 @@ export function InspectionRunnerView({
         onIncompleteClick={stage === "topic-check" && currentTopicCheckedCount > 0 && !canFinishCurrentDefectTopic ? () => {
           const target = document.querySelector<HTMLElement>("[data-inspection-incomplete='true']")
             ?? document.querySelector<HTMLElement>("#inspection-step-panel");
-          target?.scrollIntoView({ block: "start", behavior: reducedMotion ? "auto" : "smooth" });
+          target?.scrollIntoView({ block: "start", behavior: noMotion ? "auto" : "smooth" });
         } : undefined}
       />
       {/* Main Unified Inspection Card */}
@@ -736,7 +791,7 @@ export function InspectionRunnerView({
             id="inspection-topic-intro"
             role="region"
             aria-label={`หัวข้อที่ ${currentItem.seq}: ${currentItem.title}`}
-            className={`space-y-4 pt-1 motion-reduce:animate-none ${slideDir === "next" ? "animate-slide-next" : "animate-slide-prev"}`}
+            className={`space-y-4 pt-1 motion-reduce:animate-none ${noMotion ? "" : slideDir === "next" ? "animate-slide-next" : "animate-slide-prev"}`}
           >
             <StepMinimalAnimation
               item={currentItem}
@@ -785,9 +840,10 @@ export function InspectionRunnerView({
             <button
               type="button"
               onClick={() => {
+                measureDisplayInteraction();
                 triggerHaptic("tap");
                 setStage("topic-check");
-                window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+                window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
               }}
               className="h-12 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 text-carbon-950 text-sm sm:text-base font-bold shadow-md transition-all active:scale-[0.99] cursor-pointer"
             >
@@ -802,7 +858,7 @@ export function InspectionRunnerView({
             id="inspection-step-panel"
             role="region"
             aria-label={`ขั้นตอนที่ ${activeIndex + 1}: ${currentItem.title}`}
-            className={`motion-reduce:animate-none ${slideDir === "next" ? "animate-slide-next" : "animate-slide-prev"}`}
+            className={`motion-reduce:animate-none ${noMotion ? "" : slideDir === "next" ? "animate-slide-next" : "animate-slide-prev"}`}
           >
             {currentDefects.length > 0 ? (
               <TopicDefectChecklist
@@ -848,6 +904,10 @@ export function InspectionRunnerView({
             serialPump={inspection.serialPump}
             inspectorName={resolvedInspectorName}
             isConcession={evaluation.result === "CONCESSION"}
+            savedSlots={photoDraftState.savedSlots}
+            draftStatus={photoDraftState.status}
+            draftError={photoDraftState.errorMessage}
+            onRetrySaveDraft={handleRetryPhotoDraft}
           />
         )}
       </div>
@@ -883,7 +943,7 @@ export function InspectionRunnerView({
                 onClick={() => {
                   triggerHaptic("tap");
                   setStage("topic-check");
-                  window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+                  window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
                 }}
                 className="h-12 rounded-control border border-carbon-600 bg-carbon-800 px-3.5 text-xs font-semibold text-ti-200 hover:border-ti-400 cursor-pointer shrink-0"
               >
@@ -976,7 +1036,7 @@ export function InspectionRunnerView({
             if (offerUnitPhotos) {
               triggerHaptic("tap");
               setStage("unit-photos");
-              window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+              window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
             } else {
               triggerHaptic("complete");
               setIsSummaryOpen(true);

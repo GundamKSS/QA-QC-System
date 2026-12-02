@@ -1,5 +1,6 @@
 "use client";
 
+import { measureDisplayInteraction, useDisplayMode } from "@/lib/display-mode/store";
 import { useInspectionDock } from "@/lib/hooks/useInspectionDock";
 import type { InspectionItem, ItemAnswer } from "@/lib/inspections/types";
 
@@ -21,11 +22,24 @@ type Props = {
 export function RunnerActionDock({
   item, answer, isDone, allDone, isLast, nextStepLabel, onPass, onFail, onNA, onConfirm, onSummary,
 }: Props) {
-  const { endRef, dockRef, hidden } = useInspectionDock();
+  const { endRef, dockRef, hidden, keyboardOpen } = useInspectionDock();
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isLite = effectiveMode === "lite";
+  const noMotion = isLite || reducedMotion;
   const isNormal = answer?.status === "NORMAL";
   const isFail = answer?.status === "FAIL";
   const isNA = answer?.status === "NA";
   const isPassFail = item.inputType === "PASS_FAIL";
+
+  const surfaceClass = isLite
+    ? "runner-action-dock rounded-3xl border border-carbon-600 bg-carbon-800 p-3 shadow-sm"
+    : "runner-action-dock rounded-3xl border border-carbon-700 bg-carbon-800/95 p-3 shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none";
+
+  const positionClass = keyboardOpen
+    ? "relative mt-3 w-full max-w-[536px] lg:max-w-none mx-auto z-10"
+    : `fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 sm:left-[104px] sm:right-6 sm:bottom-4 z-30 max-w-[536px] lg:max-w-none mx-auto ${
+        hidden ? "translate-y-[calc(100%+1rem)] opacity-0 pointer-events-none" : "translate-y-0 opacity-100"
+      }`;
 
   return (
     <>
@@ -36,7 +50,7 @@ export function RunnerActionDock({
         aria-label="บันทึกผลหัวข้อปัจจุบัน"
         aria-hidden={hidden}
         inert={hidden}
-        className={`fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 sm:left-[104px] sm:right-6 sm:bottom-4 z-30 max-w-[536px] lg:max-w-none mx-auto rounded-3xl border border-carbon-700 bg-carbon-800/95 p-3 shadow-xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none ${hidden ? "translate-y-[calc(100%+1rem)] opacity-0 pointer-events-none" : "translate-y-0 opacity-100"}`}
+        className={`${positionClass} ${surfaceClass}`}
       >
         {/* 1. Pass / NG / N/A Selection Grid (Always accessible on PASS_FAIL steps so reviewing earlier steps never wipes data blindly) */}
         {isPassFail && (
@@ -114,16 +128,22 @@ export function RunnerActionDock({
         {allDone ? (
           <button
             type="button"
-            onClick={onSummary}
-            className={`${isPassFail ? "mt-2.5" : ""} min-h-12 w-full rounded-2xl bg-pass px-3 py-2 text-sm font-bold text-white shadow-md transition-all hover:opacity-90 flex items-center justify-center gap-2 animate-slide-up cursor-pointer`}
+            onClick={() => {
+              measureDisplayInteraction();
+              onSummary();
+            }}
+            className={`${isPassFail ? "mt-2.5" : ""} min-h-12 w-full rounded-2xl bg-pass px-3 py-2 text-sm font-bold text-white ${noMotion ? "" : "shadow-md transition-all animate-slide-up"} hover:opacity-90 flex items-center justify-center gap-2 cursor-pointer`}
           >
             <span>{nextStepLabel ?? "ตรวจครบทุกหัวข้อแล้ว · ดูสรุปและบันทึกผล ✓"}</span>
           </button>
         ) : isDone ? (
           <button
             type="button"
-            onClick={onConfirm}
-            className={`${isPassFail ? "mt-2.5" : ""} h-12 w-full rounded-2xl app-primary-action bg-ember-500 hover:bg-ember-400 text-sm font-bold text-white shadow-md transition-all animate-slide-up flex items-center justify-center gap-2 cursor-pointer`}
+            onClick={() => {
+              measureDisplayInteraction();
+              onConfirm();
+            }}
+            className={`${isPassFail ? "mt-2.5" : ""} h-12 w-full rounded-2xl app-primary-action bg-ember-500 hover:bg-ember-400 text-sm font-bold text-white ${noMotion ? "" : "shadow-md transition-all animate-slide-up"} flex items-center justify-center gap-2 cursor-pointer`}
           >
             <span>{isLast ? (nextStepLabel ?? "ดูสรุปผลการตรวจ ✓") : "ถัดไป ▶"}</span>
           </button>

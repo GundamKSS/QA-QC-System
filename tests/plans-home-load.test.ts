@@ -27,7 +27,16 @@ const open = (store: ReturnType<typeof createMemoryPlanStore>, input: OpenPlanIn
  */
 async function plans() {
   const store = createMemoryPlanStore({ ...DEMO_MASTER, inspectors: [] });
-  const invoice = (docNo: string, vendorId: number, modelId: number, lotQty: number, invoiceDate: string): OpenPlanInput => ({ docType: "INVOICE", docNo, vendorId, modelId, lotQty, invoiceDate, expectedSkuCount: 1 });
+  const invoice = (docNo: string, vendorId: number, modelId: number, lotQty: number, receiptDate: string): OpenPlanInput => ({
+    docType: "INVOICE",
+    docNo,
+    vendorId,
+    modelId,
+    lotQty,
+    invoiceDate: receiptDate,
+    receiptDate,
+    expectedSkuCount: 1,
+  });
   const opened = [
     await open(store, invoice("INV-A", 1, 1, 500, "2026-06-01"), "2026-10-01"),
     await open(store, invoice("INV-B", 2, 2, 300, "2026-07-30"), "2026-10-10"),

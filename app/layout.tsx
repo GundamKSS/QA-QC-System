@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans_Thai_Looped, Sarabun } from "next/font/google";
 import Script from "next/script";
 import { palette } from "@/lib/config/experience";
+import { DisplayModeProvider } from "@/components/display-mode/DisplayModeProvider";
 import "./globals.css";
 
 const plexThai = IBM_Plex_Sans_Thai_Looped({
@@ -126,7 +127,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         )}
       </head>
       <body>
-        {children}
+        <DisplayModeProvider>{children}</DisplayModeProvider>
       </body>
     </html>
   );

@@ -8,6 +8,7 @@ import { AppBack } from "@/components/ui/AppBack";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useApiRead } from "@/lib/api/client";
 import { planStatusLabel, type PlanStatus } from "@/lib/plans/rules";
+import { formatSeverityLabel } from "@/lib/reports/metrics";
 import type {
   InspectionReportData,
   ReportDefectItem,
@@ -19,7 +20,24 @@ import type {
 type Props = {
   planId: number;
   canViewPlan?: boolean;
+  canEditSummary?: boolean;
 };
+
+type DefectSummaryDraft = {
+  fixMethod: string;
+  recommendation: string;
+  materialCost: string;
+  partsCost: string;
+  laborCost: string;
+};
+
+function formatCostCell(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "-";
+  return value.toLocaleString("th-TH", {
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 type EvidenceModalState = {
   title: string;
@@ -63,12 +81,17 @@ function unitPhotoToReportPhoto(photo: ReportUnitPhoto): ReportPhoto {
   };
 }
 
-export function InspectionReportView({ planId, canViewPlan = true }: Props) {
+export function InspectionReportView({ planId, canViewPlan = true, canEditSummary = false }: Props) {
   const { data, error, reload } = useApiRead<InspectionReportData>(`/api/plans/${planId}/report`);
   const [evidenceModal, setEvidenceModal] = useState<EvidenceModalState | null>(null);
   const [mediaFilter, setMediaFilter] = useState<"ALL" | "PHOTO" | "VIDEO">("ALL");
   const [unitSearch, setUnitSearch] = useState("");
   const [printPreview, setPrintPreview] = useState(false);
+  const [editingSummary, setEditingSummary] = useState(false);
+  const [summaryDrafts, setSummaryDrafts] = useState<Record<number, DefectSummaryDraft>>({});
+  const [savingSummary, setSavingSummary] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [summarySavedNotice, setSummarySavedNotice] = useState(false);
 
   if (!data) {
     return (
@@ -84,6 +107,75 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
   }
 
   const { plan, qcSummary, qaSummary, defectBreakdown, defectPhotos, inspectedUnits, approvals } = data;
+  const docNoLabel = plan.docType === "PO" ? "PO No." : "INVOICE No.";
+  const lotQtyLabel = plan.docType === "PO" ? "จำนวนตาม PO" : "จำนวนตาม INVOICE";
+
+  const startEditingSummary = () => {
+    const nextDrafts: Record<number, DefectSummaryDraft> = {};
+    for (const item of defectBreakdown) {
+      nextDrafts[item.defectId] = {
+        fixMethod: item.fixMethod ?? "",
+        recommendation: item.recommendation ?? "",
+        materialCost: item.materialCost != null ? String(item.materialCost) : "",
+        partsCost: item.partsCost != null ? String(item.partsCost) : "",
+        laborCost: item.laborCost != null ? String(item.laborCost) : "",
+      };
+    }
+    setSummaryDrafts(nextDrafts);
+    setSummaryError(null);
+    setSummarySavedNotice(false);
+    setEditingSummary(true);
+  };
+
+  const updateDraftField = (defectId: number, field: keyof DefectSummaryDraft, value: string) => {
+    setSummaryDrafts((prev) => ({
+      ...prev,
+      [defectId]: {
+        fixMethod: prev[defectId]?.fixMethod ?? "",
+        recommendation: prev[defectId]?.recommendation ?? "",
+        materialCost: prev[defectId]?.materialCost ?? "",
+        partsCost: prev[defectId]?.partsCost ?? "",
+        laborCost: prev[defectId]?.laborCost ?? "",
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleSaveSummaries = async () => {
+    setSavingSummary(true);
+    setSummaryError(null);
+    setSummarySavedNotice(false);
+    try {
+      const items = defectBreakdown.map((item) => {
+        const draft = summaryDrafts[item.defectId];
+        return {
+          defectId: item.defectId,
+          fixMethod: draft?.fixMethod ?? item.fixMethod ?? "",
+          recommendation: draft?.recommendation ?? item.recommendation ?? "",
+          materialCost: draft?.materialCost ?? (item.materialCost != null ? String(item.materialCost) : ""),
+          partsCost: draft?.partsCost ?? (item.partsCost != null ? String(item.partsCost) : ""),
+          laborCost: draft?.laborCost ?? (item.laborCost != null ? String(item.laborCost) : ""),
+        };
+      });
+      const response = await fetch(`/api/plans/${plan.id}/report`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const json = (await response.json().catch(() => null)) as { status?: string; message?: string } | null;
+      if (!response.ok || json?.status === "error") {
+        setSummaryError(json?.message ?? "บันทึกสรุปผลการแก้ไขไม่สำเร็จ");
+        return;
+      }
+      setEditingSummary(false);
+      setSummarySavedNotice(true);
+      reload();
+    } catch {
+      setSummaryError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setSavingSummary(false);
+    }
+  };
   const unitPhotos = data.unitPhotos ?? [];
   const unitPhotosAsReport = unitPhotos.map(unitPhotoToReportPhoto);
 
@@ -240,60 +332,36 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
             </div>
           </header>
 
-          {/* Plan & Lot Information Metadata Grid */}
+          {/* Plan & Lot Information Metadata Grid (UAT Slide 5) */}
           <section aria-labelledby="meta-info" className="mt-6">
             <h2 id="meta-info" className="sr-only">ข้อมูลล็อตและแผนตรวจ</h2>
-            <div className="grid grid-cols-2 gap-4 rounded-lg border border-carbon-700/80 bg-carbon-800/40 p-4 text-xs sm:grid-cols-4 print:border-gray-300 print:bg-gray-50 print:text-black">
+            <div className="grid grid-cols-2 gap-4 rounded-lg border border-carbon-700/80 bg-carbon-800/40 p-4 text-xs sm:grid-cols-3 print:border-gray-300 print:bg-gray-50 print:text-black">
               <div>
-                <span className="text-ti-400 print:text-gray-500">เอกสารอ้างอิง:</span>
-                <p className="font-mono font-semibold text-ti-100 print:text-black">
-                  {plan.docType} {plan.docNo}
-                </p>
+                <span className="text-ti-400 print:text-gray-500">เลขที่แผนตรวจ:</span>
+                <p className="font-mono font-semibold text-ti-100 print:text-black">{plan.planNo}</p>
               </div>
               <div>
-                <span className="text-ti-400 print:text-gray-500">ผู้จำหน่าย / โรงงาน:</span>
-                <p className="font-medium text-ti-100 print:text-black">{plan.vendorName ?? "ไม่ระบุ (ในประเทศ)"}</p>
+                <span className="text-ti-400 print:text-gray-500">{docNoLabel}:</span>
+                <p className="font-mono font-semibold text-ti-100 print:text-black">{plan.docNo}</p>
+              </div>
+              <div>
+                <span className="text-ti-400 print:text-gray-500">รหัสสินค้า FG:</span>
+                <p className="font-mono font-semibold text-ti-100 print:text-black">{plan.fgCode ?? "-"}</p>
               </div>
               <div>
                 <span className="text-ti-400 print:text-gray-500">รุ่นสินค้า (Model):</span>
                 <p className="font-mono font-semibold text-ti-100 print:text-black">{plan.modelCode}</p>
-                <p className="text-[11px] text-ti-400 print:text-gray-600">{plan.modelDescription}</p>
+                {plan.modelDescription && (
+                  <p className="text-[11px] text-ti-400 print:text-gray-600">{plan.modelDescription}</p>
+                )}
               </div>
               <div>
-                <span className="text-ti-400 print:text-gray-500">แบรนด์ / ประเภท:</span>
-                <p className="font-medium text-ti-100 print:text-black">
-                  {plan.brandName} ({plan.pumpType ?? "ทั่วไป"})
-                </p>
+                <span className="text-ti-400 print:text-gray-500">ผู้จำหน่าย / โรงงาน:</span>
+                <p className="font-medium text-ti-100 print:text-black">{plan.vendorName ?? "ภายในประเทศ (Domestic)"}</p>
               </div>
               <div>
-                <span className="text-ti-400 print:text-gray-500">จำนวนล็อตทั้งหมด:</span>
-                <p className="font-mono font-bold text-ti-100 print:text-black">{plan.lotQty} เครื่อง</p>
-              </div>
-              <div>
-                <span className="text-ti-400 print:text-gray-500">เกณฑ์ตรวจสอบ QC:</span>
-                <p className="font-mono font-medium text-ti-100 print:text-black">
-                  ตรวจ 100% ({plan.qcRequired} เครื่อง)
-                </p>
-              </div>
-              <div>
-                <span className="text-ti-400 print:text-gray-500">เกณฑ์สุ่มตรวจ QA (AQL):</span>
-                <p className="font-mono font-medium text-ti-100 print:text-black">
-                  Level {plan.aqlLevel} (สุ่ม {plan.aqlSampleSize} เครื่อง, Ac={plan.aqlAcceptNum}, Re={plan.aqlRejectNum})
-                </p>
-              </div>
-              <div>
-                <span className="text-ti-400 print:text-gray-500">ผลการตัดสิน AQL:</span>
-                <p
-                  className={`font-semibold ${
-                    qaSummary.decision === "ACCEPT"
-                      ? "text-pass print:text-green-700"
-                      : qaSummary.decision === "REJECT"
-                      ? "text-fail print:text-red-700"
-                      : "text-amber-400 print:text-amber-700"
-                  }`}
-                >
-                  {qaSummary.decision === "ACCEPT" ? "✓ ยอมรับล็อต (PASS)" : qaSummary.decision === "REJECT" ? "✕ ไม่อนุญาต (REJECT)" : "กำลังสุ่มตรวจ"}
-                </p>
+                <span className="text-ti-400 print:text-gray-500">{lotQtyLabel}:</span>
+                <p className="font-mono font-bold text-ti-100 print:text-black">{plan.lotQty.toLocaleString("th-TH")} เครื่อง</p>
               </div>
             </div>
           </section>
@@ -301,7 +369,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
           {/* Executive KPI Summary Counters */}
           <section aria-labelledby="exec-summary" className="mt-6">
             <h2 id="exec-summary" className="mb-3 text-sm font-semibold text-ti-200 print:text-black">
-              สรุปผลการตรวจสอบโดยรวม (Executive Summary)
+              สรุปผลการตรวจสอบคุณภาพ (Executive Summary)
             </h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 text-center">
               <div className="rounded-lg border border-carbon-700 bg-carbon-800/60 p-3 print:border-gray-300 print:bg-white">
@@ -340,70 +408,197 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
             </div>
           </section>
 
-          {/* Defect Analysis Table (Pareto / Breakdown) */}
+          {/* Defect Analysis Table (Excel Format — UAT Slide 5) */}
           <section aria-labelledby="defect-table" className="mt-8">
-            <div className="flex items-center justify-between pb-2">
-              <h2 id="defect-table" className="text-sm font-semibold text-ti-200 print:text-black">
-                ตารางวิเคราะห์ข้อบกพร่องที่ตรวจพบ (Defect Analysis & Disposition)
-              </h2>
-              <span className="text-xs text-ti-400 print:text-gray-600">
-                {defectBreakdown.length > 0 ? `พบทั้งหมด ${defectBreakdown.length} อาการ` : "ไม่พบข้อบกพร่อง"}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+              <div>
+                <h2 id="defect-table" className="text-sm font-semibold text-ti-200 print:text-black">
+                  ตารางวิเคราะห์ข้อบกพร่องที่ตรวจพบ (Defect Analysis & Rework Summary)
+                </h2>
+                <p className="text-[11px] text-ti-400">
+                  ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข · อ้างอิงกลุ่มตัวอย่างสุ่มตรวจ {Math.max(qcSummary.totalInspected, 1)} เครื่อง จากล็อต {plan.lotQty.toLocaleString("th-TH")} เครื่อง
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                {summarySavedNotice && !editingSummary && (
+                  <span className="text-xs font-medium text-pass">✓ บันทึกสรุปผลแล้ว</span>
+                )}
+                {canEditSummary && defectBreakdown.length > 0 && !editingSummary && (
+                  <button
+                    type="button"
+                    onClick={startEditingSummary}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-ember-500/50 bg-ember-500/10 px-3 py-1.5 text-xs font-semibold text-ember-300 transition-colors hover:bg-ember-500 hover:text-carbon-900 cursor-pointer"
+                  >
+                    <span>✎ กรอก/แก้ไขสรุปผล & ค่าแรง Rework</span>
+                  </button>
+                )}
+                {editingSummary && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={savingSummary}
+                      onClick={() => {
+                        setEditingSummary(false);
+                        setSummaryError(null);
+                      }}
+                      className="rounded-lg border border-carbon-600 bg-carbon-800 px-3 py-1.5 text-xs font-medium text-ti-200 hover:border-ti-400 disabled:opacity-50 cursor-pointer"
+                    >
+                      ยกเลิก
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingSummary}
+                      onClick={() => void handleSaveSummaries()}
+                      className="rounded-lg bg-ember-500 px-3.5 py-1.5 text-xs font-semibold text-carbon-900 hover:bg-ember-400 disabled:opacity-50 cursor-pointer"
+                    >
+                      {savingSummary ? "กำลังบันทึก…" : "บันทึกสรุปผล"}
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
+
+            {summaryError && (
+              <p role="alert" className="mb-2 rounded-lg border border-red-800/60 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+                {summaryError}
+              </p>
+            )}
 
             {defectBreakdown.length > 0 ? (
               <div className="overflow-x-auto rounded-lg border border-carbon-700 print:border-gray-400">
-                <table className="w-full text-left text-xs print:text-[11px]">
-                  <thead className="border-b border-carbon-700 bg-carbon-800/80 text-ti-300 print:border-gray-400 print:bg-gray-100 print:text-black">
+                <table className="w-full min-w-[1060px] border-collapse text-left text-xs print:text-[11px]">
+                  <thead className="border-b border-carbon-700 bg-carbon-800/90 text-ti-200">
                     <tr>
-                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">รหัส / อาการ Defect</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">หมวดหมู่</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">ความรุนแรง</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">สาเหตุ (Cause)</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 text-center font-medium">จำนวนเครื่อง</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 text-center font-medium">% ต่อล็อต</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 font-medium">วิธีจัดการ</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 text-center font-medium">ตรวจพบโดย</th>
-                      <th className="whitespace-nowrap px-3 py-2.5 font-medium print:hidden">หลักฐาน (รูป/วิดีโอ)</th>
+                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">No.</th>
+                      <th colSpan={2} className="border border-carbon-700 px-3 py-2 text-center font-semibold">
+                        ปัญหาที่พบ : QC สุ่มตรวจ
+                      </th>
+                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">จำนวน</th>
+                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">อัตราการเกิดปัญหา</th>
+                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">Severity Levels</th>
+                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">จำนวนที่คาดว่าจะเกิด</th>
+                      <th colSpan={5} className="border border-carbon-700 bg-amber-500/15 px-3 py-1.5 text-center font-semibold text-amber-200">
+                        <div>สรุปผล</div>
+                        <div className="text-[10px] font-normal text-amber-300/90">
+                          ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข
+                        </div>
+                      </th>
+                      <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold print:hidden">
+                        หลักฐาน
+                      </th>
+                    </tr>
+                    <tr className="bg-carbon-800/60 text-[11px] text-ti-300">
+                      <th className="border border-carbon-700 px-3 py-1.5 font-medium">รายละเอียดภาษาไทย</th>
+                      <th className="border border-carbon-700 px-3 py-1.5 font-medium">English Description</th>
+                      <th className="border border-carbon-700 bg-amber-500/10 px-2.5 py-1.5 text-center font-medium text-amber-200">วิธีแก้ไข</th>
+                      <th className="border border-carbon-700 bg-amber-500/10 px-2.5 py-1.5 text-center font-medium text-amber-200">คำแนะนำ</th>
+                      <th className="border border-carbon-700 bg-amber-500/10 px-2.5 py-1.5 text-center font-medium text-amber-200">ค่าวัสดุที่ใช้</th>
+                      <th className="border border-carbon-700 bg-amber-500/10 px-2.5 py-1.5 text-center font-medium text-amber-200">ค่าอะไหล่ Rework</th>
+                      <th className="border border-carbon-700 bg-amber-500/10 px-2.5 py-1.5 text-center font-medium text-amber-200">ค่าแรง Rework</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-carbon-800 print:divide-gray-300">
+                  <tbody className="divide-y divide-carbon-800">
                     {defectBreakdown.map((item, idx) => {
                       const matchedMedia = getMediaForDefect(item);
                       const firstMedia = matchedMedia[0];
+                      const draft = summaryDrafts[item.defectId];
                       return (
-                        <tr key={idx} className="hover:bg-carbon-800/40 print:hover:bg-transparent">
-                          <td className="px-3 py-2 font-medium text-ti-100 print:text-black">
-                            <span className="font-mono text-ember-400 print:text-gray-800">{item.defectCode}</span> · {item.defectName}
+                        <tr key={item.defectId ?? idx} className="hover:bg-carbon-800/40 align-top">
+                          <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono text-ti-300">{idx + 1}</td>
+                          <td className="border border-carbon-800 px-3 py-2 font-medium text-ti-100 min-w-[180px]">
+                            {item.defectName}
                           </td>
-                          <td className="px-3 py-2 text-ti-400 print:text-gray-600">{item.category ?? "-"}</td>
-                          <td className="px-3 py-2">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                                item.severity === "CRITICAL"
-                                  ? "bg-red-500/20 text-red-300 print:text-red-700"
-                                  : item.severity === "MAJOR"
-                                  ? "bg-amber-500/20 text-amber-300 print:text-amber-800"
-                                  : "bg-blue-500/20 text-blue-300 print:text-blue-800"
-                              }`}
-                            >
-                              {item.severity}
-                            </span>
+                          <td className="border border-carbon-800 px-3 py-2 text-ti-300 min-w-[180px]">
+                            {item.defectNameEn ?? "-"}
                           </td>
-                          <td className="px-3 py-2 text-ti-300 print:text-gray-700">{item.causeTag ?? "INTERNAL"}</td>
-                          <td className="px-3 py-2 text-center font-mono font-semibold text-ti-100 print:text-black">
+                          <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono font-semibold text-ti-100">
                             {item.affectedUnitsCount}
                           </td>
-                          <td className="px-3 py-2 text-center font-mono text-ti-300 print:text-gray-700">
-                            {item.percentOfLot}%
+                          <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono font-semibold text-amber-300">
+                            {item.occurrenceRatePercent}%
                           </td>
-                          <td className="px-3 py-2 text-ti-200 print:text-black">{item.dispositionApplied}</td>
-                          <td className="px-3 py-2 text-center">
-                            <span className="rounded bg-carbon-800 px-1.5 py-0.5 font-mono text-[10px] text-ti-300 print:border print:bg-white print:text-black">
-                              {item.discoveredByRole}
+                          <td className="border border-carbon-800 px-2.5 py-2 text-center">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                                item.severity === "CRITICAL"
+                                  ? "bg-red-500/20 text-red-300"
+                                  : item.severity === "MAJOR"
+                                  ? "bg-amber-500/20 text-amber-300"
+                                  : "bg-blue-500/20 text-blue-300"
+                              }`}
+                            >
+                              {formatSeverityLabel(item.severity)}
                             </span>
                           </td>
-                          <td className="px-3 py-2 print:hidden">
+                          <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono font-bold text-ti-100">
+                            {item.expectedLotCount.toLocaleString("th-TH")}
+                          </td>
+
+                          {/* Editable / Read-only Summary 5 columns */}
+                          {editingSummary ? (
+                            <>
+                              <td className="border border-carbon-800 p-1.5 min-w-[140px]">
+                                <input
+                                  type="text"
+                                  maxLength={500}
+                                  value={draft?.fixMethod ?? ""}
+                                  onChange={(e) => updateDraftField(item.defectId, "fixMethod", e.target.value)}
+                                  placeholder="เช่น เช็ดทำความสะอาด"
+                                  className="h-8 w-full rounded border border-carbon-600 bg-carbon-900 px-2 text-xs text-ti-50 focus:border-ember-500"
+                                />
+                              </td>
+                              <td className="border border-carbon-800 p-1.5 min-w-[140px]">
+                                <input
+                                  type="text"
+                                  maxLength={500}
+                                  value={draft?.recommendation ?? ""}
+                                  onChange={(e) => updateDraftField(item.defectId, "recommendation", e.target.value)}
+                                  placeholder="คำแนะนำเพิ่มเติม"
+                                  className="h-8 w-full rounded border border-carbon-600 bg-carbon-900 px-2 text-xs text-ti-50 focus:border-ember-500"
+                                />
+                              </td>
+                              <td className="border border-carbon-800 p-1.5 min-w-[96px]">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={draft?.materialCost ?? ""}
+                                  onChange={(e) => updateDraftField(item.defectId, "materialCost", e.target.value)}
+                                  placeholder="0"
+                                  className="h-8 w-full rounded border border-carbon-600 bg-carbon-900 px-2 text-right font-mono text-xs text-ti-50 focus:border-ember-500"
+                                />
+                              </td>
+                              <td className="border border-carbon-800 p-1.5 min-w-[96px]">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={draft?.partsCost ?? ""}
+                                  onChange={(e) => updateDraftField(item.defectId, "partsCost", e.target.value)}
+                                  placeholder="0"
+                                  className="h-8 w-full rounded border border-carbon-600 bg-carbon-900 px-2 text-right font-mono text-xs text-ti-50 focus:border-ember-500"
+                                />
+                              </td>
+                              <td className="border border-carbon-800 p-1.5 min-w-[96px]">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={draft?.laborCost ?? ""}
+                                  onChange={(e) => updateDraftField(item.defectId, "laborCost", e.target.value)}
+                                  placeholder="0"
+                                  className="h-8 w-full rounded border border-carbon-600 bg-carbon-900 px-2 text-right font-mono text-xs text-ti-50 focus:border-ember-500"
+                                />
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="border border-carbon-800 px-2.5 py-2 text-ti-200">{item.fixMethod ?? "-"}</td>
+                              <td className="border border-carbon-800 px-2.5 py-2 text-ti-200">{item.recommendation ?? "-"}</td>
+                              <td className="border border-carbon-800 px-2.5 py-2 text-right font-mono text-ti-200">{formatCostCell(item.materialCost)}</td>
+                              <td className="border border-carbon-800 px-2.5 py-2 text-right font-mono text-ti-200">{formatCostCell(item.partsCost)}</td>
+                              <td className="border border-carbon-800 px-2.5 py-2 text-right font-mono text-ti-200">{formatCostCell(item.laborCost)}</td>
+                            </>
+                          )}
+
+                          <td className="border border-carbon-800 px-2.5 py-2 print:hidden">
                             {firstMedia ? (
                               <button
                                 type="button"
@@ -436,10 +631,7 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                                 </div>
                                 <div className="min-w-0">
                                   <p className="whitespace-nowrap text-[11px] font-medium text-ember-400 group-hover:underline">
-                                    {matchedMedia.length > 1 ? `ดูเพิ่ม (${matchedMedia.length} ไฟล์)` : "ดูรายละเอียด"}
-                                  </p>
-                                  <p className="truncate max-w-[110px] text-[10px] text-ti-400">
-                                    {firstMedia.part ? `จุด: ${firstMedia.part}` : `S/N: ${firstMedia.serialPump}`}
+                                    {matchedMedia.length > 1 ? `ดู (${matchedMedia.length})` : "ดูรูป"}
                                   </p>
                                 </div>
                               </button>
@@ -1007,10 +1199,10 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                   </div>
                 </header>
 
-                {/* Section 1: Lot Identification & Inspection Standard */}
+                {/* Section 1: Lot Identification (UAT Slide 5) */}
                 <section className="mt-4">
                   <h3 className="mb-1.5 border-l-4 border-slate-900 pl-2 text-xs font-bold uppercase tracking-wide text-slate-900">
-                    ส่วนที่ 1: ข้อมูลประจำล็อตและเกณฑ์การตรวจสอบ (Lot Identification & Inspection Criteria)
+                    ส่วนที่ 1: ข้อมูลประจำล็อต (Lot Identification)
                   </h3>
                   <table className="w-full border-collapse border border-slate-400 text-[11px]">
                     <tbody>
@@ -1022,10 +1214,10 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                           {plan.planNo}
                         </td>
                         <th className="w-[18%] border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
-                          เอกสารอ้างอิงรับเข้า
+                          {docNoLabel}
                         </th>
                         <td className="w-[32%] border border-slate-400 px-2.5 py-1.5 font-mono font-semibold text-slate-900">
-                          {plan.docType} {plan.docNo}
+                          {plan.docNo}
                         </td>
                       </tr>
                       <tr>
@@ -1036,48 +1228,34 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                           {plan.modelCode} {plan.modelDescription ? `(${plan.modelDescription})` : ""}
                         </td>
                         <th className="border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
+                          รหัสสินค้า FG
+                        </th>
+                        <td className="border border-slate-400 px-2.5 py-1.5 font-mono font-bold text-slate-950">
+                          {plan.fgCode ?? "-"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th className="border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
                           ผู้จำหน่าย / โรงงาน
                         </th>
                         <td className="border border-slate-400 px-2.5 py-1.5 text-slate-900">
                           {plan.vendorName ?? "ภายในประเทศ (Domestic)"}
                         </td>
-                      </tr>
-                      <tr>
                         <th className="border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
-                          แบรนด์ / ประเภทปั๊ม
-                        </th>
-                        <td className="border border-slate-400 px-2.5 py-1.5 text-slate-900">
-                          {plan.brandName} · ประเภท {plan.pumpType ?? "มาตรฐาน"}
-                        </td>
-                        <th className="border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
-                          ขนาดล็อต (Lot Size)
+                          {lotQtyLabel}
                         </th>
                         <td className="border border-slate-400 px-2.5 py-1.5 font-mono font-bold text-slate-950">
-                          {plan.lotQty} เครื่อง
-                        </td>
-                      </tr>
-                      <tr>
-                        <th className="border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
-                          เกณฑ์การตรวจ QC
-                        </th>
-                        <td className="border border-slate-400 px-2.5 py-1.5 text-slate-900">
-                          ตรวจตามโควตา {plan.qcRequired} เครื่อง (ตรวจแล้ว {plan.qcDoneTotal} เครื่อง)
-                        </td>
-                        <th className="border border-slate-400 bg-slate-100 px-2.5 py-1.5 text-left font-semibold text-slate-700">
-                          เกณฑ์สุ่มตรวจ QA (AQL)
-                        </th>
-                        <td className="border border-slate-400 px-2.5 py-1.5 font-mono text-slate-900">
-                          ISO 2859-1 Level {plan.aqlLevel} (สุ่ม {plan.aqlSampleSize} เครื่อง · Ac={plan.aqlAcceptNum}, Re={plan.aqlRejectNum})
+                          {plan.lotQty.toLocaleString("th-TH")} เครื่อง
                         </td>
                       </tr>
                     </tbody>
                   </table>
                 </section>
 
-                {/* Section 2: Executive Summary & Lot Disposition */}
+                {/* Section 2: Executive Summary (UAT Slide 5 — removed ผลการตัดสินล็อต) */}
                 <section className="mt-4">
                   <h3 className="mb-1.5 border-l-4 border-slate-900 pl-2 text-xs font-bold uppercase tracking-wide text-slate-900">
-                    ส่วนที่ 2: สรุปผลการตรวจสอบคุณภาพและผลการตัดสินล็อต (Executive Inspection Summary)
+                    ส่วนที่ 2: สรุปผลการตรวจสอบคุณภาพ (Executive Inspection Summary)
                   </h3>
                   <table className="w-full border-collapse border border-slate-400 text-center text-[11px]">
                     <thead>
@@ -1088,7 +1266,6 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                         <th className="border border-slate-400 px-2 py-1.5 font-semibold">อนุโลม (Concession)</th>
                         <th className="border border-slate-400 px-2 py-1.5 font-semibold">คัดออก (Reject)</th>
                         <th className="border border-slate-400 px-2 py-1.5 font-semibold">สุ่มตรวจ QA AQL</th>
-                        <th className="border border-slate-400 px-2 py-1.5 font-semibold">ผลการตัดสินล็อต</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1111,81 +1288,101 @@ export function InspectionReportView({ planId, canViewPlan = true }: Props) {
                         <td className="border border-slate-400 px-2 py-2 font-mono font-semibold text-slate-900">
                           {qaSummary.totalSampled} / {plan.qaRequired} เครื่อง
                         </td>
-                        <td className="border border-slate-400 bg-slate-50 px-2 py-2 font-bold text-slate-950">
-                          {qaSummary.decision === "ACCEPT"
-                            ? "✓ ผ่านการรับรอง (ACCEPT)"
-                            : qaSummary.decision === "REJECT"
-                            ? "✕ ไม่ผ่านเกณฑ์ (REJECT)"
-                            : "อยู่ระหว่างดำเนินการ"}
-                        </td>
                       </tr>
                     </tbody>
                   </table>
                 </section>
 
-                {/* Section 3: Defect Analysis & Disposition Record */}
+                {/* Section 3: Defect Analysis & Rework Summary (UAT Slide 5 Excel Format) */}
                 <section className="mt-4">
-                  <div className="mb-1.5 flex items-center justify-between">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="border-l-4 border-slate-900 pl-2 text-xs font-bold uppercase tracking-wide text-slate-900">
-                      ส่วนที่ 3: ตารางวิเคราะห์ข้อบกพร่องที่ตรวจพบ (Defect Analysis & Disposition Record)
+                      ส่วนที่ 3: ตารางวิเคราะห์ข้อบกพร่องที่ตรวจพบ (Defect Analysis & Rework Summary)
                     </h3>
-                    <span className="text-[10px] font-medium text-slate-600">
-                      {defectBreakdown.length > 0
-                        ? `พบอาการบกพร่องรวม ${defectBreakdown.length} รายการ (ภาพถ่าย ${printPhotosOnly.length} ไฟล์, วิดีโอ ${printVideosOnly.length} ไฟล์)`
-                        : "ไม่พบรายการข้อบกพร่อง"}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-medium text-slate-600">
+                        ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข
+                      </span>
+                      {canEditSummary && defectBreakdown.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPrintPreview(false);
+                            startEditingSummary();
+                          }}
+                          className="rounded border border-amber-600 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900 hover:bg-amber-100 print:hidden cursor-pointer"
+                        >
+                          ✎ แก้ไขสรุปผล/ค่าแรง
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {defectBreakdown.length > 0 ? (
-                    <table className="w-full border-collapse border border-slate-400 text-[10.5px]">
+                    <table className="w-full border-collapse border border-slate-400 text-[9.5px]">
                       <thead>
                         <tr className="bg-slate-100 text-slate-800">
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">ลำดับ</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">รหัส / อาการบกพร่อง</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">หมวดหมู่</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">ความรุนแรง</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">สาเหตุ</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">จำนวนเครื่อง</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">% ล็อต</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">การจัดการ</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">ฝ่าย</th>
-                          <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">หลักฐานที่บันทึกในระบบ</th>
+                          <th rowSpan={2} className="border border-slate-400 px-1.5 py-1.5 text-center font-semibold">No.</th>
+                          <th colSpan={2} className="border border-slate-400 px-2 py-1.5 text-center font-semibold">
+                            ปัญหาที่พบ : QC สุ่มตรวจ
+                          </th>
+                          <th rowSpan={2} className="border border-slate-400 px-1.5 py-1.5 text-center font-semibold">จำนวน</th>
+                          <th rowSpan={2} className="border border-slate-400 px-1.5 py-1.5 text-center font-semibold">อัตราการเกิดปัญหา</th>
+                          <th rowSpan={2} className="border border-slate-400 px-1.5 py-1.5 text-center font-semibold">Severity Levels</th>
+                          <th rowSpan={2} className="border border-slate-400 px-1.5 py-1.5 text-center font-semibold">จำนวนที่คาดว่าจะเกิด</th>
+                          <th colSpan={5} className="border border-slate-400 bg-amber-100/70 px-2 py-1 text-center font-bold text-slate-900">
+                            สรุปผล
+                          </th>
+                        </tr>
+                        <tr className="bg-slate-50 text-slate-700">
+                          <th className="border border-slate-400 px-2 py-1 text-left font-semibold">ภาษาไทย</th>
+                          <th className="border border-slate-400 px-2 py-1 text-left font-semibold">English</th>
+                          <th className="border border-slate-400 bg-amber-50 px-1.5 py-1 text-center font-semibold">วิธีแก้ไข</th>
+                          <th className="border border-slate-400 bg-amber-50 px-1.5 py-1 text-center font-semibold">คำแนะนำ</th>
+                          <th className="border border-slate-400 bg-amber-50 px-1.5 py-1 text-center font-semibold">ค่าวัสดุที่ใช้</th>
+                          <th className="border border-slate-400 bg-amber-50 px-1.5 py-1 text-center font-semibold">ค่าอะไหล่ Rework</th>
+                          <th className="border border-slate-400 bg-amber-50 px-1.5 py-1 text-center font-semibold">ค่าแรง Rework</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {defectBreakdown.map((item, idx) => {
-                          const matched = getMediaForDefect(item);
-                          return (
-                            <tr key={idx}>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">{idx + 1}</td>
-                              <td className="border border-slate-400 px-2 py-1.5 font-medium text-slate-950">
-                                <span className="font-mono font-bold">{item.defectCode}</span> · {item.defectName}
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-slate-700">{item.category ?? "-"}</td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono font-semibold">
-                                {item.severity}
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">
-                                {item.causeTag ?? "INTERNAL"}
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono font-bold">
-                                {item.affectedUnitsCount}
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">
-                                {item.percentOfLot}%
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono font-semibold">
-                                {item.dispositionApplied}
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">
-                                {item.discoveredByRole}
-                              </td>
-                              <td className="border border-slate-400 px-2 py-1.5 text-slate-800">
-                                {formatMediaCountText(matched)}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                        {defectBreakdown.map((item, idx) => (
+                          <tr key={item.defectId ?? idx} className="break-inside-avoid">
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-center font-mono">{idx + 1}</td>
+                            <td className="border border-slate-400 px-2 py-1.5 font-medium text-slate-950">
+                              {item.defectName}
+                            </td>
+                            <td className="border border-slate-400 px-2 py-1.5 text-slate-700">
+                              {item.defectNameEn ?? "-"}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-center font-mono font-bold text-slate-950">
+                              {item.affectedUnitsCount}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-center font-mono font-semibold text-slate-900">
+                              {item.occurrenceRatePercent}%
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-center font-semibold text-slate-900">
+                              {formatSeverityLabel(item.severity)}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-center font-mono font-bold text-slate-950">
+                              {item.expectedLotCount.toLocaleString("th-TH")}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-slate-900">
+                              {item.fixMethod ?? "-"}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-slate-900">
+                              {item.recommendation ?? "-"}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-right font-mono text-slate-900">
+                              {formatCostCell(item.materialCost)}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-right font-mono text-slate-900">
+                              {formatCostCell(item.partsCost)}
+                            </td>
+                            <td className="border border-slate-400 px-1.5 py-1.5 text-right font-mono text-slate-900">
+                              {formatCostCell(item.laborCost)}
+                            </td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   ) : (

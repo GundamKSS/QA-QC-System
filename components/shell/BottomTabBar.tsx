@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ProgramRole, Role } from "@/lib/auth/types";
 import { bottomTabs, isActive } from "./nav";
 import { NavIcon } from "./NavIcon";
+import { measureDisplayInteraction, useDisplayMode } from "@/lib/display-mode/store";
 import { useKeyboardOpen } from "@/lib/hooks/useBrowserState";
 import { NotificationBadge } from "@/components/notifications/NotificationBadge";
 
@@ -12,13 +13,16 @@ import { NotificationBadge } from "@/components/notifications/NotificationBadge"
 export function BottomTabBar({ roles, programRole }: { roles: Role[]; programRole?: ProgramRole }) {
   const pathname = usePathname();
   const keyboardOpen = useKeyboardOpen();
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isLite = effectiveMode === "lite";
+  const noMotion = isLite || reducedMotion;
   // Hide bottom navigation during active checklist/rework runner sessions to prevent accidental exits and free thumb space.
   if (keyboardOpen || pathname.startsWith("/inspections/")) return null;
 
   return (
     <nav
       aria-label="เมนูหลัก"
-      className="app-navigation app-mobile-tabs sm:hidden fixed bottom-0 inset-x-0 z-40 bg-carbon-900 backdrop-blur-md border-t border-carbon-700/80 pb-[env(safe-area-inset-bottom)] select-none shadow-lg"
+      className={`app-navigation app-mobile-tabs sm:hidden fixed bottom-0 inset-x-0 z-40 bg-carbon-900 border-t border-carbon-700/80 pb-[env(safe-area-inset-bottom)] select-none ${isLite ? "" : "backdrop-blur-md shadow-lg"}`}
     >
       <ul className="flex h-12 items-stretch px-0.5">
         {bottomTabs(roles, programRole).map((tab) => {
@@ -29,11 +33,11 @@ export function BottomTabBar({ roles, programRole }: { roles: Role[]; programRol
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
                 onClick={(event) => {
+                  measureDisplayInteraction();
                   // docs/09 §3 ข้อ 5: tapping the open tab scrolls back to the top instead of reloading.
                   if (pathname === tab.href) {
                     event.preventDefault();
-                    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-                    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+                    window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
                   }
                 }}
                 className={`flex h-full w-full flex-col items-center justify-center gap-0.5 px-0.5 py-0.5 transition-colors ${

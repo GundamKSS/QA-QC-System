@@ -1,5 +1,6 @@
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
+import { computeDefectSampleMetrics, type ValidatedDefectSummaryInput } from "./metrics";
 import type {
   InspectionReportData,
   ReportApproval,
@@ -16,6 +17,20 @@ import type {
  */
 export async function loadInspectionReport(planId: number): Promise<InspectionReportData | null> {
   const pool = await getPool();
+
+  const schemaCheck = await pool.request().query<{
+    has_fg_code: number | null;
+    has_summary_table: number | null;
+    has_slot: number | null;
+  }>(`
+    SELECT
+      COL_LENGTH(N'dbo.models', N'fg_code') AS has_fg_code,
+      OBJECT_ID(N'dbo.plan_defect_summaries', N'U') AS has_summary_table,
+      COL_LENGTH(N'dbo.media', N'photo_slot') AS has_slot
+  `);
+  const hasFgCode = schemaCheck.recordset[0]?.has_fg_code != null;
+  const hasSummaryTable = schemaCheck.recordset[0]?.has_summary_table != null;
+  const hasPhotoSlot = schemaCheck.recordset[0]?.has_slot != null;
 
   // 1. Plan, Document, Model, and Vendor Metadata
   const planRes = await pool
@@ -34,6 +49,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
         v.name AS vendor_name,
         v.country AS vendor_code,
         m.code AS model_code,
+        ${hasFgCode ? "m.fg_code" : "CAST(NULL AS NVARCHAR(64)) AS fg_code"},
         m.description AS model_desc,
         b.name AS brand_name,
         b.brand_group,
@@ -105,41 +121,109 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     defectsList: row.defects_list ? String(row.defects_list) : null,
   }));
 
-  // 3. Defect Analysis Breakdown
+  // 3. Calculate QC & QA Metrics (needed before defect sample rate calculation)
+  const qcUnits = inspectedUnits.filter((u) => u.role === "QC" && u.roundNo === 1);
+  const totalInspected = qcUnits.length;
+  const passCount = qcUnits.filter((u) => u.result === "PASS").length;
+  const concessionCount = qcUnits.filter((u) => u.result === "CONCESSION" || u.failureDecision === "CONCESSION").length;
+  const reworkCount = qcUnits.filter((u) => u.failureDecision === "REWORK").length;
+  const rejectCount = qcUnits.filter((u) => u.failureDecision === "REJECT").length;
+  const firstTimePassRate = totalInspected > 0 ? Number(((passCount / totalInspected) * 100).toFixed(1)) : 100;
+
+  const qaUnits = inspectedUnits.filter((u) => u.role === "QA");
+  const qaSampledCount = qaUnits.length;
+  const qaPassCount = qaUnits.filter((u) => u.result === "PASS").length;
+  const qaRejectCount = qaUnits.filter((u) => u.result === "NOT_PASSED" || u.failureDecision === "REJECT").length;
+  const qaRequired = Number(pRow.qa_required ?? 5);
+
+  let qaDecision: "ACCEPT" | "REJECT" | "PENDING" = "PENDING";
+  if (qaSampledCount >= qaRequired) {
+    qaDecision = qaRejectCount > 0 ? "REJECT" : "ACCEPT";
+  } else if (pRow.status === "COMPLETED") {
+    qaDecision = qaRejectCount > 0 ? "REJECT" : "ACCEPT";
+  }
+
+  // 4. Defect Analysis Breakdown (1 row per defect, Excel QIR format + per-plan rework summary)
   const defectsRes = await pool
     .request()
     .input("planId", sql.BigInt, planId)
     .query(`
       SELECT
+        d.id AS defect_id,
         d.code AS defect_code,
         d.name_th AS defect_name,
+        d.name_en AS defect_name_en,
         d.category,
-        idr.severity,
-        idr.cause_tag,
-        idr.disposition_applied,
-        ui.role AS discovered_by_role,
-        COUNT(DISTINCT ui.id) AS affected_units_count
+        CASE MAX(CASE idr.severity WHEN 'CRITICAL' THEN 3 WHEN 'MAJOR' THEN 2 ELSE 1 END)
+          WHEN 3 THEN 'CRITICAL'
+          WHEN 2 THEN 'MAJOR'
+          ELSE 'MINOR'
+        END AS severity,
+        MAX(idr.cause_tag) AS cause_tag,
+        MAX(idr.disposition_applied) AS disposition_applied,
+        MIN(ui.role) AS discovered_by_role,
+        COUNT(DISTINCT COALESCE(ui.parent_inspection_id, ui.id)) AS affected_units_count,
+        ${
+          hasSummaryTable
+            ? `MAX(pds.fix_method) AS fix_method,
+               MAX(pds.recommendation) AS recommendation,
+               MAX(CAST(pds.material_cost AS FLOAT)) AS material_cost,
+               MAX(CAST(pds.parts_cost AS FLOAT)) AS parts_cost,
+               MAX(CAST(pds.labor_cost AS FLOAT)) AS labor_cost`
+            : `CAST(NULL AS NVARCHAR(500)) AS fix_method,
+               CAST(NULL AS NVARCHAR(500)) AS recommendation,
+               CAST(NULL AS FLOAT) AS material_cost,
+               CAST(NULL AS FLOAT) AS parts_cost,
+               CAST(NULL AS FLOAT) AS labor_cost`
+        }
       FROM dbo.item_defect_results idr
       JOIN dbo.item_results ir ON ir.id = idr.item_result_id
       JOIN dbo.unit_inspections ui ON ui.id = ir.unit_inspection_id
       JOIN dbo.defects d ON d.id = idr.defect_id
+      ${
+        hasSummaryTable
+          ? "LEFT JOIN dbo.plan_defect_summaries pds ON pds.plan_id = @planId AND pds.defect_id = d.id AND pds.is_active = 1"
+          : ""
+      }
       WHERE ui.plan_id = @planId
-      GROUP BY d.code, d.name_th, d.category, idr.severity, idr.cause_tag, idr.disposition_applied, ui.role
-      ORDER BY COUNT(DISTINCT ui.id) DESC, d.code ASC
+      GROUP BY d.id, d.code, d.name_th, d.name_en, d.category
+      ORDER BY COUNT(DISTINCT COALESCE(ui.parent_inspection_id, ui.id)) DESC, d.code ASC
     `);
 
   const lotQty = Number(pRow.lot_qty ?? 1);
-  const defectBreakdown: ReportDefectItem[] = defectsRes.recordset.map((row) => ({
-    defectCode: String(row.defect_code),
-    defectName: String(row.defect_name),
-    category: row.category ? String(row.category) : null,
-    severity: (["CRITICAL", "MAJOR", "MINOR"].includes(row.severity) ? row.severity : "MAJOR") as "CRITICAL" | "MAJOR" | "MINOR",
-    causeTag: row.cause_tag ? (row.cause_tag as "SUPPLIER" | "TRANSPORT" | "INTERNAL" | "UNKNOWN") : null,
-    affectedUnitsCount: Number(row.affected_units_count),
-    percentOfLot: Number(((Number(row.affected_units_count) / Math.max(lotQty, 1)) * 100).toFixed(1)),
-    dispositionApplied: String(row.disposition_applied ?? "REWORK"),
-    discoveredByRole: row.discovered_by_role === "QA" ? "QA" : "QC",
-  }));
+  const sampleBase =
+    totalInspected > 0
+      ? totalInspected
+      : Math.max(inspectedUnits.filter((u) => u.roundNo === 1).length, Number(pRow.qc_done_total ?? 0), 1);
+
+  const defectBreakdown: ReportDefectItem[] = defectsRes.recordset.map((row) => {
+    const affectedUnitsCount = Number(row.affected_units_count);
+    const sampleMetrics = computeDefectSampleMetrics({
+      affectedUnitsCount,
+      sampleCount: sampleBase,
+      lotQty,
+    });
+    return {
+      defectId: Number(row.defect_id),
+      defectCode: String(row.defect_code),
+      defectName: String(row.defect_name),
+      defectNameEn: row.defect_name_en ? String(row.defect_name_en) : null,
+      category: row.category ? String(row.category) : null,
+      severity: (["CRITICAL", "MAJOR", "MINOR"].includes(row.severity) ? row.severity : "MAJOR") as "CRITICAL" | "MAJOR" | "MINOR",
+      causeTag: row.cause_tag ? (row.cause_tag as "SUPPLIER" | "TRANSPORT" | "INTERNAL" | "UNKNOWN") : null,
+      affectedUnitsCount,
+      occurrenceRatePercent: sampleMetrics.occurrenceRatePercent,
+      expectedLotCount: sampleMetrics.expectedLotCount,
+      percentOfLot: Number(((affectedUnitsCount / Math.max(lotQty, 1)) * 100).toFixed(1)),
+      dispositionApplied: String(row.disposition_applied ?? "REWORK"),
+      discoveredByRole: row.discovered_by_role === "QA" ? "QA" : "QC",
+      fixMethod: row.fix_method ? String(row.fix_method) : null,
+      recommendation: row.recommendation ? String(row.recommendation) : null,
+      materialCost: row.material_cost != null ? Number(row.material_cost) : null,
+      partsCost: row.parts_cost != null ? Number(row.parts_cost) : null,
+      laborCost: row.labor_cost != null ? Number(row.labor_cost) : null,
+    };
+  });
 
   // 4. Defect Photos & Videos from dbo.media with full inspection context
   const photosRes = await pool
@@ -234,12 +318,9 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     inspectorName: String(row.inspector_name),
   }));
 
-  // 4.5 Unit Walkaround Photos (owner_type = 'UNIT_INSPECTION')
+  // 5.5 Unit Walkaround Photos (owner_type = 'UNIT_INSPECTION')
   const unitPhotos: ReportUnitPhoto[] = [];
-  const slotColCheck = await pool.request().query(`
-    SELECT COL_LENGTH(N'dbo.media', N'photo_slot') AS has_slot
-  `);
-  if (slotColCheck.recordset[0]?.has_slot != null) {
+  if (hasPhotoSlot) {
     const unitPhotosRes = await pool
       .request()
       .input("planId", sql.BigInt, planId)
@@ -303,30 +384,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
     }
   }
 
-  // 5. Calculate QC Metrics
-  const qcUnits = inspectedUnits.filter((u) => u.role === "QC" && u.roundNo === 1);
-  const totalInspected = qcUnits.length;
-  const passCount = qcUnits.filter((u) => u.result === "PASS").length;
-  const concessionCount = qcUnits.filter((u) => u.result === "CONCESSION" || u.failureDecision === "CONCESSION").length;
-  const reworkCount = qcUnits.filter((u) => u.failureDecision === "REWORK").length;
-  const rejectCount = qcUnits.filter((u) => u.failureDecision === "REJECT").length;
-  const firstTimePassRate = totalInspected > 0 ? Number(((passCount / totalInspected) * 100).toFixed(1)) : 100;
-
-  // 6. Calculate QA Metrics
-  const qaUnits = inspectedUnits.filter((u) => u.role === "QA");
-  const qaSampledCount = qaUnits.length;
-  const qaPassCount = qaUnits.filter((u) => u.result === "PASS").length;
-  const qaRejectCount = qaUnits.filter((u) => u.result === "NOT_PASSED" || u.failureDecision === "REJECT").length;
-  const qaRequired = Number(pRow.qa_required ?? 5);
-
-  let qaDecision: "ACCEPT" | "REJECT" | "PENDING" = "PENDING";
-  if (qaSampledCount >= qaRequired) {
-    qaDecision = qaRejectCount > 0 ? "REJECT" : "ACCEPT";
-  } else if (pRow.status === "COMPLETED") {
-    qaDecision = qaRejectCount > 0 ? "REJECT" : "ACCEPT";
-  }
-
-  // 7. Approvals & Signatures from plan_status_history and inspection creators
+  // 6. Approvals & Signatures from plan_status_history and inspection creators
   const historyRes = await pool
     .request()
     .input("planId", sql.BigInt, planId)
@@ -386,6 +444,7 @@ export async function loadInspectionReport(planId: number): Promise<InspectionRe
       vendorName: pRow.vendor_name ? String(pRow.vendor_name) : null,
       vendorCode: pRow.vendor_code ? String(pRow.vendor_code) : null,
       modelCode: String(pRow.model_code),
+      fgCode: pRow.fg_code ? String(pRow.fg_code) : null,
       modelDescription: pRow.model_desc ? String(pRow.model_desc) : null,
       brandName: String(pRow.brand_name),
       brandGroup: String(pRow.brand_group ?? "OTHER"),
@@ -571,4 +630,71 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
       qcInProgress: Number(countsRow.qc_in_progress_count ?? 0),
     },
   };
+}
+
+export async function savePlanDefectSummaries(
+  planId: number,
+  items: ValidatedDefectSummaryInput[],
+  actorId: string,
+): Promise<{ kind: "saved"; planNo: string } | { kind: "not_found" }> {
+  const pool = await getPool();
+  const planCheck = await pool
+    .request()
+    .input("planId", sql.BigInt, planId)
+    .query<{ plan_no: string }>("SELECT plan_no FROM dbo.plans WHERE id = @planId");
+  const planRow = planCheck.recordset[0];
+  if (!planRow) return { kind: "not_found" };
+
+  if (items.length === 0) {
+    return { kind: "saved", planNo: String(planRow.plan_no) };
+  }
+
+  const tx = new sql.Transaction(pool);
+  await tx.begin(sql.ISOLATION_LEVEL.READ_COMMITTED);
+  try {
+    for (const item of items) {
+      await new sql.Request(tx)
+        .input("planId", sql.BigInt, planId)
+        .input("defectId", sql.Int, item.defectId)
+        .input("fixMethod", sql.NVarChar(500), item.fixMethod)
+        .input("recommendation", sql.NVarChar(500), item.recommendation)
+        .input("materialCost", sql.VarChar(24), item.materialCost !== null ? item.materialCost.toFixed(2) : null)
+        .input("partsCost", sql.VarChar(24), item.partsCost !== null ? item.partsCost.toFixed(2) : null)
+        .input("laborCost", sql.VarChar(24), item.laborCost !== null ? item.laborCost.toFixed(2) : null)
+        .input("by", sql.BigInt, actorId)
+        .query(`
+          UPDATE dbo.plan_defect_summaries WITH (UPDLOCK, HOLDLOCK)
+             SET fix_method = @fixMethod,
+                 recommendation = @recommendation,
+                 material_cost = CASE WHEN @materialCost IS NULL THEN NULL ELSE CAST(@materialCost AS DECIMAL(12,2)) END,
+                 parts_cost = CASE WHEN @partsCost IS NULL THEN NULL ELSE CAST(@partsCost AS DECIMAL(12,2)) END,
+                 labor_cost = CASE WHEN @laborCost IS NULL THEN NULL ELSE CAST(@laborCost AS DECIMAL(12,2)) END,
+                 is_active = 1,
+                 updated_at = SYSUTCDATETIME(),
+                 updated_by = @by
+           WHERE plan_id = @planId AND defect_id = @defectId;
+
+          IF @@ROWCOUNT = 0
+          BEGIN
+              INSERT INTO dbo.plan_defect_summaries (
+                plan_id, defect_id, fix_method, recommendation,
+                material_cost, parts_cost, labor_cost,
+                is_active, created_by, updated_by
+              )
+              VALUES (
+                @planId, @defectId, @fixMethod, @recommendation,
+                CASE WHEN @materialCost IS NULL THEN NULL ELSE CAST(@materialCost AS DECIMAL(12,2)) END,
+                CASE WHEN @partsCost IS NULL THEN NULL ELSE CAST(@partsCost AS DECIMAL(12,2)) END,
+                CASE WHEN @laborCost IS NULL THEN NULL ELSE CAST(@laborCost AS DECIMAL(12,2)) END,
+                1, @by, @by
+              );
+          END
+        `);
+    }
+    await tx.commit();
+    return { kind: "saved", planNo: String(planRow.plan_no) };
+  } catch (error) {
+    await tx.rollback().catch(() => undefined);
+    throw error;
+  }
 }

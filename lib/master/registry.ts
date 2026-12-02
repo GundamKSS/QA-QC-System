@@ -117,6 +117,7 @@ export const MASTERS: readonly MasterDef[] = [
     orderBy: "t.code",
     fields: [
       { key: "code", label: "รหัสรุ่น", kind: "text", max: 64, required: true },
+      { key: "fg_code", label: "รหัสสินค้า FG", kind: "text", max: 64, wide: false, help: "เช่น FG1004-000678" },
       { key: "description", label: "คำอธิบาย", kind: "text", max: 400, wide: false },
       { key: "brand_id", label: "ยี่ห้อ", kind: "ref", required: true, ref: { table: "brands", labelColumn: "name" } },
       { key: "pump_type_id", label: "ประเภทปั๊ม", kind: "ref", ref: { table: "pump_types", labelColumn: "name" } },

@@ -2,15 +2,19 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { useDisplayMode } from "@/lib/display-mode/store";
 
 const TARGET = ".app-primary-action, .app-metal-action, a.app-panel";
 const MOTION = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 
-/** A small pointer pull on actionable surfaces, including newly streamed content. */
+/** A small pointer pull on actionable surfaces, including newly streamed content. Disabled in lite / reduced-motion mode. */
 export function AppHoverMotion() {
   const pathname = usePathname();
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const disabled = effectiveMode === "lite" || reducedMotion;
 
   useEffect(() => {
+    if (disabled) return;
     const root = document.querySelector<HTMLElement>(".app-theme-sand");
     if (!root) return;
     const media = window.matchMedia(MOTION);
@@ -83,7 +87,7 @@ export function AppHoverMotion() {
       controller.abort();
       reset();
     };
-  }, [pathname]);
+  }, [pathname, disabled]);
 
   return null;
 }

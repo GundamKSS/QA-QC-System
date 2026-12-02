@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { stage } from "@/lib/config/experience";
+import { useDisplayMode } from "@/lib/display-mode/store";
 import { useReducedMotion } from "@/lib/hooks/useBrowserState";
 import { useAfterLoadIdle, useStageTier } from "@/lib/hooks/useStageTier";
 import { useAuthStage } from "@/lib/auth-stage";
@@ -34,9 +35,11 @@ class StageBoundary extends Component<{ children: ReactNode }, { failed: boolean
  * stays on top and the decorative canvas does not intercept its controls.
  */
 export function AuthStage({ children }: { children: ReactNode }) {
+  const displayMode = useDisplayMode();
   const tier = useStageTier();
   const settled = useAfterLoadIdle();
   const reducedMotion = useReducedMotion();
+  const allowCoarseHigh = displayMode.preference === "full" || displayMode.effectiveMode === "full";
   const signal = useAuthStage();
   const credentialExpanded = signal.usernameFocused || signal.passwordFocused;
   const root = useRef<HTMLDivElement>(null);
@@ -96,7 +99,7 @@ export function AuthStage({ children }: { children: ReactNode }) {
             className="absolute inset-x-0 top-0 h-svh opacity-0 transition-opacity ease-out group-data-ready/stage:opacity-[var(--stage-opacity,1)] group-data-faded-in/stage:transition-none"
             style={{ transitionDuration: signal.phase === "success" ? "0ms" : `${stage.fadeInMs}ms` }}
           >
-            <Scene still={reducedMotion} phase={signal.phase} phaseRound={signal.round} typing={signal.typing} inputFocused={signal.inputFocused} usernameExpanded={signal.usernameFocused} passwordExpanded={signal.passwordFocused} eventSource={eventSource} onFade={setFade} onReady={() => setReady(true)} onLost={() => setReady(false)} selected={inspection} highlighted={highlighted} hotspots={hotspots} />
+            <Scene still={reducedMotion} allowCoarseHigh={allowCoarseHigh} phase={signal.phase} phaseRound={signal.round} typing={signal.typing} inputFocused={signal.inputFocused} usernameExpanded={signal.usernameFocused} passwordExpanded={signal.passwordFocused} eventSource={eventSource} onFade={setFade} onReady={() => setReady(true)} onLost={() => setReady(false)} selected={inspection} highlighted={highlighted} hotspots={hotspots} />
           </div>
         </StageBoundary>
       )}

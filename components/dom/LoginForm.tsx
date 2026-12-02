@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import Link from "next/link";
 import { useApiAction } from "@/lib/api/client";
+import { authPolicy } from "@/lib/config/auth";
 import { loginCopy as copy, motion } from "@/lib/config/experience";
 import { useCountdown, useHydrated, useOnline, useReducedMotion, useSearchParam } from "@/lib/hooks/useBrowserState";
 import { EMPLOYEE_CODE_MAX, normalizeEmployeeCode, PASSWORD_MAX } from "@/lib/auth/employee-code";
@@ -328,9 +330,17 @@ export function LoginForm() {
         </div>
 
         <div>
-          <label htmlFor={`${ids}-password`} className="mb-2 block text-sm text-ti-400">
-            {copy.passwordLabel}
-          </label>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <label htmlFor={`${ids}-password`} className="block text-sm text-ti-400">
+              {copy.passwordLabel}
+            </label>
+            <Link
+              href={authPolicy.forgotPasswordPath}
+              className="text-xs font-medium text-ember-400 transition-colors hover:text-ember-300 hover:underline focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500"
+            >
+              {copy.forgotLink}
+            </Link>
+          </div>
           <div className="relative">
             <input
               ref={passwordRef}

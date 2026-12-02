@@ -37,6 +37,8 @@ export type SceneProps = {
   onFade: (opacity: number) => void;
   /** Reduced motion: no idle turn, and frames render only when something changes. */
   still: boolean;
+  /** Let capable touch devices start at "high" when Full / promoted Auto is active (docs/22 §1). */
+  allowCoarseHigh?: boolean;
   /** The first frame has been drawn — the canvas can fade in over the static stage. */
   onReady: () => void;
   /** The GPU dropped the context; fall back to the static stage. */
@@ -91,12 +93,13 @@ const stageEvents: typeof events = (state) => ({
   },
 });
 
-function detectQuality(): QualityLevel {
+function detectQuality(allowCoarseHigh?: boolean): QualityLevel {
   const nav = navigator as Navigator & { deviceMemory?: number };
   return initialQuality({
     cores: nav.hardwareConcurrency,
     memoryGb: nav.deviceMemory,
     coarsePointer: window.matchMedia("(pointer: coarse)").matches,
+    allowCoarseHigh,
     forced: new URLSearchParams(window.location.search).get("quality"),
   });
 }
@@ -206,8 +209,8 @@ function FirstFrame({ onReady, onLost }: Pick<SceneProps, "onReady" | "onLost">)
 }
 
 /** The auth stage's WebGL scene. Loaded on demand by <AuthStage>; never server-rendered. */
-export default function Scene({ selected, highlighted, hotspots, still, phase, phaseRound, typing, inputFocused, usernameExpanded, passwordExpanded, eventSource, onFade, onReady, onLost }: SceneProps) {
-  const [quality, setQuality] = useState<QualityLevel>(detectQuality);
+export default function Scene({ selected, highlighted, hotspots, still, allowCoarseHigh, phase, phaseRound, typing, inputFocused, usernameExpanded, passwordExpanded, eventSource, onFade, onReady, onLost }: SceneProps) {
+  const [quality, setQuality] = useState<QualityLevel>(() => detectQuality(allowCoarseHigh));
   const dpr = dprFor(quality, window.devicePixelRatio);
   const [introSeconds] = useState(introDuration);
   const visible = useSyncExternalStore(subscribeVisible, () => !document.hidden, () => true);

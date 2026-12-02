@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InspectionStore } from "@/lib/inspections/store";
-import { cancelPlan, openPlan, setPlanVendor, setWaitingGoods, submitPlanToQa, type OpenPlanInput } from "@/lib/plans/service";
+import { cancelPlan, openPlan, setPlanVendor, setWaitingGoods, submitPlanToQa, updatePlan, type OpenPlanInput } from "@/lib/plans/service";
 import { createMemoryPlanStore, DEMO_MASTER } from "@/lib/plans/store";
 
 const NOW = new Date("2026-10-20T03:00:00Z"); // 10:00 on 20 Oct 2026 in Bangkok
@@ -13,6 +13,7 @@ const invoice = (over: Partial<OpenPlanInput> = {}): OpenPlanInput => ({
   modelId: 1,
   lotQty: 350,
   invoiceDate: "2026-10-01",
+  receiptDate: "2026-10-01",
   expectedSkuCount: 3,
   ...over,
 });
@@ -20,7 +21,7 @@ const invoice = (over: Partial<OpenPlanInput> = {}): OpenPlanInput => ({
 const setup = (seed: Parameters<typeof createMemoryPlanStore>[0] = DEMO_MASTER) => createMemoryPlanStore(seed);
 
 describe("openPlan", () => {
-  it("opens the first plan of an Invoice with QC 10%, the 90-day deadline and QP-YYMM-0001", async () => {
+  it("opens the first plan of an Invoice with QC 10%, the 90-day deadline from factory arrival date, and QP-YYMM-0001", async () => {
     const store = setup();
     const result = await openPlan(store, invoice(), actor);
     expect(result).toEqual({ kind: "opened", planId: 1, planNo: "QP-2610-0001", headerReused: false, qcRequired: 35, productionWoNo: null });
@@ -31,11 +32,19 @@ describe("openPlan", () => {
       lotQty: 350,
       qcPercent: 10,
       qcRequired: 35,
+      receiptDate: "2026-10-01",
+      qcDeadline: "2026-12-30",
       description: "ปั๊มลมโรตารี่ 1/4HP 25L",
       openedBy: "7",
-      doc: { docNo: "INV-A", vendorName: "Zhejiang Hongyou", origin: "IMPORTED", invoiceDate: "2026-10-01", qcDeadline: "2026-12-30", expectedSkuCount: 3, planCount: 1 },
+      doc: { docNo: "INV-A", vendorName: "Zhejiang Hongyou", origin: "IMPORTED", invoiceDate: "2026-10-01", qcDeadline: null, expectedSkuCount: 3, planCount: 1 },
     });
     expect(store.history).toEqual([{ planId: 1, from: null, to: "OPEN", by: "7", at: expect.any(Date), reason: null }]);
+  });
+
+  it("leaves qcDeadline null when factory arrival date (วันที่สินค้าเข้าโรงงาน) is not filled in yet", async () => {
+    const store = setup();
+    await openPlan(store, invoice({ receiptDate: "" }), actor);
+    expect(await store.getPlan(1)).toMatchObject({ receiptDate: null, qcDeadline: null });
   });
 
   it("refuses the same Invoice + Model and points at the existing plan (AC FR-PLAN-04)", async () => {
@@ -166,7 +175,7 @@ describe("lookupReceiptDoc", () => {
     expect(await lookupReceiptDoc(store, { docType: "INVOICE", docNo: "INV-A " })).toEqual({
       kind: "found",
       docNoNormalized: "INV-A",
-      header: { invoiceDate: "2026-10-01", docDate: null, expectedSkuCount: 3, department: null, qcDeadline: "2026-12-30", remarks: null },
+      header: { invoiceDate: "2026-10-01", docDate: null, expectedSkuCount: 3, department: null, qcDeadline: null, remarks: null },
       vendorId: 1,
       vendorName: "Zhejiang Hongyou",
       plans: [{ id: 1, planNo: "QP-2610-0001", modelId: 1, modelCode: "XM2525" }],
@@ -258,17 +267,57 @@ describe("setWaitingGoods (FR-PLAN-17)", () => {
 });
 
 describe("planSummary (home dashboard)", () => {
-  it("counts live plans, QC totals and the 90-day deadline buckets; cancelled plans are left out", async () => {
+  it("counts live plans, QC totals and the 90-day deadline buckets from factory arrival date; unreceived plans are never overdue", async () => {
     const store = setup();
-    // Invoice 2026-07-15 + 90 → 2026-10-13 (overdue on 20 Oct); 2026-07-25 → 2026-10-23 (soon); 2026-10-01 → 2026-12-30 (far).
-    await openPlan(store, invoice({ docNo: "INV-OLD", invoiceDate: "2026-07-15" }), actor);
-    await openPlan(store, invoice({ docNo: "INV-SOON", invoiceDate: "2026-07-25", lotQty: 80 }), actor);
+    // Receipt 2026-07-15 + 90 → 2026-10-13 (overdue on 20 Oct); 2026-07-25 → 2026-10-23 (soon); no receiptDate → null (never overdue even with old invoiceDate).
+    await openPlan(store, invoice({ docNo: "INV-OLD", invoiceDate: "2026-07-15", receiptDate: "2026-07-15" }), actor);
+    await openPlan(store, invoice({ docNo: "INV-SOON", invoiceDate: "2026-07-25", receiptDate: "2026-07-25", lotQty: 80 }), actor);
     await openPlan(store, invoice({ docNo: "INV-FAR" }), actor);
     await openPlan(store, { docType: "PO", docNo: "PO-1", vendorId: 3, modelId: 3, lotQty: 5, department: "408" }, actor);
+    await openPlan(store, invoice({ docNo: "INV-UNRECEIVED", invoiceDate: "2026-01-01", receiptDate: "", lotQty: 100 }), actor);
     await setWaitingGoods(store, { planId: 4, value: true }, actor);
     await cancelPlan(store, { planId: 3, reason: "เปิดผิด", isHead: false }, actor);
     expect(await store.planSummary("2026-10-20")).toEqual({
-      live: 3, notStarted: 3, completed: 0, waitingGoods: 1, qcDone: 0, qcRequired: 35 + 8 + 3, deadlineSoon: 1, overdue: 1,
+      live: 4, notStarted: 4, completed: 0, waitingGoods: 1, qcDone: 0, qcRequired: 35 + 8 + 3 + 10, deadlineSoon: 1, overdue: 1,
+    });
+  });
+});
+
+describe("updatePlan (UAT Slide 2 — edit plan details)", () => {
+  it("updates lotQty, recalculates qcRequired, updates invoiceDate & receiptDate → qcDeadline, and refuses dropping below calledQty", async () => {
+    const store = setup({
+      ...DEMO_MASTER,
+      inspectors: [
+        { id: "7", code: "QC07", name: "สมชาย", isActive: true },
+        { id: "8", code: "QC08", name: "ปรีชา", isActive: true },
+      ],
+    });
+    await openPlan(store, invoice({ receiptDate: "" }), actor);
+    expect((await store.getPlan(1))?.qcDeadline).toBeNull();
+
+    const edited = await updatePlan(
+      store,
+      {
+        planId: 1,
+        lotQty: 500,
+        invoiceDate: "2026-10-05",
+        receiptDate: "2026-10-10",
+        remarks: "ของเข้าโรงงานแล้ว",
+      },
+      actor,
+    );
+    expect(edited).toMatchObject({
+      kind: "saved",
+      planNo: "QP-2610-0001",
+      before: { lotQty: 350, qcRequired: 35, receiptDate: null, qcDeadline: null, invoiceDate: "2026-10-01", remarks: null },
+      after: { lotQty: 500, qcRequired: 50, receiptDate: "2026-10-10", qcDeadline: "2027-01-08", invoiceDate: "2026-10-05", remarks: "ของเข้าโรงงานแล้ว" },
+    });
+
+    // Open a work order calling in 100 units, then try to drop lotQty to 80
+    await store.openWorkOrder({ planId: 1, calledDate: "2026-10-20", calledQty: 100, remarks: null, assigneeIds: ["7", "8"], by: "7" });
+    expect(await updatePlan(store, { planId: 1, lotQty: 80 }, actor)).toEqual({
+      kind: "lot_below_progress",
+      minimum: 100,
     });
   });
 });

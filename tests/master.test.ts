@@ -90,6 +90,7 @@ describe("parseMasterForm", () => {
       ok: true,
       values: {
         code: "M-1",
+        fg_code: null,
         description: null,
         brand_id: 3,
         pump_type_id: null,
@@ -104,6 +105,10 @@ describe("parseMasterForm", () => {
         pressure_stop_bar: null,
         is_pressure_concession: false,
       },
+    });
+    expect(form(models, { code: "XM2525", fg_code: " FG1004-000678 ", brand_id: "1", origin: "IMPORTED" })).toMatchObject({
+      ok: true,
+      values: { code: "XM2525", fg_code: "FG1004-000678" },
     });
   });
 
@@ -173,10 +178,11 @@ describe("parseMasterForm", () => {
   });
 
   it("formats values for display", () => {
-    expect(displayValue(models.fields[5], "DOMESTIC")).toBe("ผลิตเอง");
-    expect(displayValue(models.fields[7], true)).toBe("ใช่");
-    expect(displayValue(models.fields[2], 3, "PUMA")).toBe("PUMA");
-    expect(displayValue(models.fields[1], null)).toBe("—");
+    const fieldOf = (key: string) => models.fields.find((field) => field.key === key)!;
+    expect(displayValue(fieldOf("origin"), "DOMESTIC")).toBe("ผลิตเอง");
+    expect(displayValue(fieldOf("is_scannable"), true)).toBe("ใช่");
+    expect(displayValue(fieldOf("brand_id"), 3, "PUMA")).toBe("PUMA");
+    expect(displayValue(fieldOf("description"), null)).toBe("—");
   });
 });
 

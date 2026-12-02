@@ -1,5 +1,6 @@
 "use client";
 
+import { useDisplayMode } from "@/lib/display-mode/store";
 import { inferItemAnimationType } from "@/lib/inspections/rules";
 import type { AnimationType, InspectionItem } from "@/lib/inspections/types";
 
@@ -10,10 +11,12 @@ type Props = {
 };
 
 /**
- * Lightweight Minimalist Vector Animation per Checklist Step (Mobile-First, 60fps CSS/SVG, <5KB).
- * Zero WebGL overhead — designed for low battery consumption and instant rendering on field devices.
+ * Lightweight Minimalist Vector Illustration per Checklist Step (Mobile-First, CSS/SVG, <5KB).
+ * In lite or reduced-motion mode, renders the crisp static diagram that still communicates the step (docs/22 §4).
  */
 export function StepMinimalAnimation({ item, status }: Props) {
+  const { effectiveMode, reducedMotion } = useDisplayMode();
+  const isStatic = effectiveMode === "lite" || reducedMotion;
   const animType: AnimationType = inferItemAnimationType(item);
 
   const isPass = status === "NORMAL";
@@ -40,7 +43,8 @@ export function StepMinimalAnimation({ item, status }: Props) {
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl px-4 py-2 transition-colors duration-300 ${bgTone}`}
+      data-static-illustration={isStatic ? "true" : undefined}
+      className={`relative overflow-hidden rounded-xl px-4 py-2 ${isStatic ? "" : "transition-colors duration-300"} ${bgTone}`}
     >
       {/* Minimalist Vector Stage with Corner Brackets */}
       <div className="relative flex h-28 sm:h-32 w-full items-center justify-center">
@@ -69,7 +73,7 @@ export function StepMinimalAnimation({ item, status }: Props) {
         </svg>
       </div>
 
-      <style jsx>{`
+      {!isStatic && <style jsx>{`
         @keyframes scanBeam {
           0%, 100% {
             transform: translateY(-24px);
@@ -153,7 +157,7 @@ export function StepMinimalAnimation({ item, status }: Props) {
           transform-origin: center;
           animation: pulseRing 2s ease-out infinite;
         }
-      `}</style>
+      `}</style>}
     </div>
   );
 }

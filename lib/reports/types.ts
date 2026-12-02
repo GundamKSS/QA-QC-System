@@ -8,15 +8,24 @@ export type ReportApproval = {
 };
 
 export type ReportDefectItem = {
+  defectId: number;
   defectCode: string;
   defectName: string;
+  defectNameEn: string | null;
   category: string | null;
   severity: "CRITICAL" | "MAJOR" | "MINOR";
   causeTag: "SUPPLIER" | "TRANSPORT" | "INTERNAL" | "UNKNOWN" | null;
   affectedUnitsCount: number;
+  occurrenceRatePercent: number;
+  expectedLotCount: number;
   percentOfLot: number;
   dispositionApplied: string;
   discoveredByRole: "QC" | "QA";
+  fixMethod: string | null;
+  recommendation: string | null;
+  materialCost: number | null;
+  partsCost: number | null;
+  laborCost: number | null;
 };
 
 export type ReportPhoto = {
@@ -92,6 +101,7 @@ export type InspectionReportData = {
     vendorName: string | null;
     vendorCode: string | null;
     modelCode: string;
+    fgCode: string | null;
     modelDescription: string | null;
     brandName: string;
     brandGroup: string;
