@@ -715,7 +715,8 @@ export type UpdatePlanAndModelAqlOutcome =
       qaWorkOrderNo: string;
     }
   | { kind: "not_found" }
-  | { kind: "invalid_level" };
+  | { kind: "invalid_level" }
+  | { kind: "invalid_status"; status: string };
 
 /**
  * Sets or updates the AQL level for a plan (and optionally saves it as `models.default_aql_level`),
@@ -737,13 +738,14 @@ export async function updatePlanAndModelAql(
     .query<{
       id: number;
       plan_no: string;
+      status: string;
       lot_qty: number;
       model_id: number;
       model_code: string;
       qa_wo_id: string | null;
       qa_wo_need: number | null;
     }>(`
-      SELECT p.id, p.plan_no, p.lot_qty, p.model_id, m.code AS model_code,
+      SELECT p.id, p.plan_no, p.status, p.lot_qty, p.model_id, m.code AS model_code,
              (SELECT TOP 1 CAST(w.id AS VARCHAR(36)) FROM dbo.work_orders w WHERE w.plan_id = p.id AND w.type = 'QA' AND w.status <> 'CANCELLED' ORDER BY w.seq DESC) AS qa_wo_id,
              (SELECT TOP 1 w.qty_need FROM dbo.work_orders w WHERE w.plan_id = p.id AND w.type = 'QA' AND w.status <> 'CANCELLED' ORDER BY w.seq DESC) AS qa_wo_need
         FROM dbo.plans p
@@ -756,6 +758,9 @@ export async function updatePlanAndModelAql(
   }
 
   const row = planRes.recordset[0];
+  if (row.status === "COMPLETED" || row.status === "CANCELLED") {
+    return { kind: "invalid_status", status: row.status };
+  }
   const lotQty = Number(row.lot_qty);
   const calc = calculateAqlSample(input.aqlLevel, lotQty, aqlRules);
   if (!calc) {
@@ -853,27 +858,40 @@ export async function acceptQaPlan(input: {
   }
 
   const reason = `ฝ่าย QA รับงานแล้ว (โดย ${input.actorName})`;
-  await pool
+  const updateRes = await pool
     .request()
     .input("planId", sql.BigInt, input.planId)
     .input("fromStatus", sql.VarChar(16), row.status)
     .input("by", sql.BigInt, actorNum)
     .input("reason", sql.NVarChar(400), reason)
-    .query(`
+    .query<{ updated: boolean; current_status: string | null }>(`
       UPDATE dbo.plans
          SET status = 'QA_IN_PROGRESS',
              qa_accepted_by = COALESCE(qa_accepted_by, @by),
              qa_accepted_at = COALESCE(qa_accepted_at, SYSUTCDATETIME()),
              updated_at = SYSUTCDATETIME(),
              updated_by = COALESCE(@by, updated_by)
-       WHERE id = @planId;
+       WHERE id = @planId AND status IN ('QA_PENDING', 'QA_IN_PROGRESS');
+
+      IF @@ROWCOUNT = 0
+      BEGIN
+          SELECT CAST(0 AS BIT) AS updated,
+                 (SELECT status FROM dbo.plans WHERE id = @planId) AS current_status;
+          RETURN;
+      END
 
       IF @fromStatus <> 'QA_IN_PROGRESS'
       BEGIN
           INSERT INTO dbo.plan_status_history (plan_id, from_status, to_status, by_user_id, reason)
           VALUES (@planId, @fromStatus, 'QA_IN_PROGRESS', @by, @reason);
       END
+
+      SELECT CAST(1 AS BIT) AS updated, 'QA_IN_PROGRESS' AS current_status;
     `);
+
+  if (!updateRes.recordset[0]?.updated) {
+    return { kind: "invalid_status", status: updateRes.recordset[0]?.current_status ?? row.status };
+  }
 
   return {
     kind: "accepted",
@@ -903,6 +921,7 @@ export type AssignQaInspectorsOutcome =
     }
   | { kind: "not_found" }
   | { kind: "missing_aql" }
+  | { kind: "invalid_status"; status: string }
   | { kind: "invalid_assignees"; message: string };
 
 /**
@@ -977,6 +996,9 @@ export async function assignQaInspectors(
 
   if (planRes.recordset.length === 0) return { kind: "not_found" };
   const row = planRes.recordset[0];
+  if (row.status !== "QA_PENDING" && row.status !== "QA_IN_PROGRESS") {
+    return { kind: "invalid_status", status: row.status };
+  }
   const lotQty = Number(row.lot_qty);
   const rawLevel = row.plan_aql_level ?? row.model_aql_level ?? null;
   const aqlLevel: AqlLevel | null = isValidAqlLevel(rawLevel) ? rawLevel : null;
@@ -1035,26 +1057,40 @@ export async function assignQaInspectors(
     }
 
     const reason = `ฝ่าย QA รับงานและจ่ายงานผู้ตรวจ ${clean.length} คน (โดย ${input.actorName})`;
-    await new sql.Request(tx)
+    const statusRes = await new sql.Request(tx)
       .input("planId", sql.BigInt, input.planId)
       .input("fromStatus", sql.VarChar(16), row.status)
       .input("by", sql.BigInt, actorNum)
       .input("reason", sql.NVarChar(400), reason)
-      .query(`
+      .query<{ updated: boolean; current_status: string | null }>(`
         UPDATE dbo.plans
            SET status = CASE WHEN status = 'QA_PENDING' THEN 'QA_IN_PROGRESS' ELSE status END,
                qa_accepted_by = COALESCE(qa_accepted_by, @by),
                qa_accepted_at = COALESCE(qa_accepted_at, SYSUTCDATETIME()),
                updated_at = SYSUTCDATETIME(),
                updated_by = COALESCE(@by, updated_by)
-         WHERE id = @planId;
+         WHERE id = @planId AND status IN ('QA_PENDING', 'QA_IN_PROGRESS');
+
+        IF @@ROWCOUNT = 0
+        BEGIN
+            SELECT CAST(0 AS BIT) AS updated,
+                   (SELECT status FROM dbo.plans WHERE id = @planId) AS current_status;
+            RETURN;
+        END
 
         IF @fromStatus = 'QA_PENDING'
         BEGIN
             INSERT INTO dbo.plan_status_history (plan_id, from_status, to_status, by_user_id, reason)
             VALUES (@planId, 'QA_PENDING', 'QA_IN_PROGRESS', @by, @reason);
         END
+
+        SELECT CAST(1 AS BIT) AS updated, 'QA_IN_PROGRESS' AS current_status;
       `);
+
+    if (!statusRes.recordset[0]?.updated) {
+      await tx.rollback().catch(() => undefined);
+      return { kind: "invalid_status", status: statusRes.recordset[0]?.current_status ?? row.status };
+    }
 
     await tx.commit();
   } catch (err) {
@@ -1157,30 +1193,43 @@ export async function confirmQaPlan(input: {
     ? `Head QA ยืนยันผลการสุ่มตรวจ (${qaDone}/${qaRequired} เครื่อง): ${input.remarks}`
     : `Head QA ยืนยันผลการสุ่มตรวจเรียบร้อย (${qaDone}/${qaRequired} เครื่อง)`;
 
-  await pool
+  const confirmRes = await pool
     .request()
     .input("planId", sql.BigInt, input.planId)
     .input("fromStatus", sql.VarChar(16), row.status)
     .input("by", sql.BigInt, actorNum)
     .input("reason", sql.NVarChar(400), reason)
-    .query(`
-      UPDATE dbo.work_orders
-         SET status = 'CLOSED',
-             updated_at = SYSUTCDATETIME(),
-             updated_by = COALESCE(@by, updated_by)
-       WHERE plan_id = @planId AND type = 'QA' AND status <> 'CANCELLED';
-
+    .query<{ updated: boolean; current_status: string | null }>(`
       UPDATE dbo.plans
          SET status = 'COMPLETED',
              qa_confirmed_by = @by,
              qa_confirmed_at = SYSUTCDATETIME(),
              updated_at = SYSUTCDATETIME(),
              updated_by = COALESCE(@by, updated_by)
-       WHERE id = @planId;
+       WHERE id = @planId AND status IN ('QA_IN_PROGRESS', 'QA_PENDING');
+
+      IF @@ROWCOUNT = 0
+      BEGIN
+          SELECT CAST(0 AS BIT) AS updated,
+                 (SELECT status FROM dbo.plans WHERE id = @planId) AS current_status;
+          RETURN;
+      END
+
+      UPDATE dbo.work_orders
+         SET status = 'CLOSED',
+             updated_at = SYSUTCDATETIME(),
+             updated_by = COALESCE(@by, updated_by)
+       WHERE plan_id = @planId AND type = 'QA' AND status <> 'CANCELLED';
 
       INSERT INTO dbo.plan_status_history (plan_id, from_status, to_status, by_user_id, reason)
       VALUES (@planId, @fromStatus, 'COMPLETED', @by, @reason);
+
+      SELECT CAST(1 AS BIT) AS updated, 'COMPLETED' AS current_status;
     `);
+
+  if (!confirmRes.recordset[0]?.updated) {
+    return { kind: "invalid_status", status: confirmRes.recordset[0]?.current_status ?? row.status };
+  }
 
   return {
     kind: "confirmed",

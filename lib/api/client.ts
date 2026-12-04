@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useCallback, useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { useActionState, useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { callApi, type ApiMethod } from "./call";
 import { apiReadVersion, invalidateApiReads, subscribeApiReads } from "./invalidate";
 import { readApi, readView, settleRead, type ReadSettled } from "./read";
@@ -70,15 +70,20 @@ export function useApiCall<State extends { status: string }>(url: string, failed
  * meanwhile (see `readView`) and a request that a newer one replaces is aborted. A 401 answer sends the
  * browser to the sign-in address it carries, like a form does.
  */
+/** Minimum gap between focus/visibility auto-refreshes so alt-tabbing doesn't spam identical GETs. */
+const FOCUS_REFRESH_COOLDOWN_MS = 1_500;
+
 export function useApiRead<T extends object>(url: string) {
   const router = useRouter();
   const [attempt, setAttempt] = useState(0);
   const [settled, setSettled] = useState<ReadSettled<T> | null>(null);
+  const lastFetchedAtRef = useRef(0);
   // The server snapshot is 0 so the first client render matches; a version bumped before mount is picked up by the effect's key.
   const version = useSyncExternalStore(subscribeApiReads, apiReadVersion, () => 0);
   const key = `${version}.${attempt}|${url}`;
 
   useEffect(() => {
+    lastFetchedAtRef.current = Date.now();
     const controller = new AbortController();
     void readApi<T>(url, { signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
@@ -87,6 +92,21 @@ export function useApiRead<T extends object>(url: string) {
     });
     return () => controller.abort();
   }, [url, key, router]);
+
+  useEffect(() => {
+    const refreshIfStale = () => {
+      if (document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (Date.now() - lastFetchedAtRef.current < FOCUS_REFRESH_COOLDOWN_MS) return;
+      setAttempt((count) => count + 1);
+    };
+    window.addEventListener("focus", refreshIfStale);
+    document.addEventListener("visibilitychange", refreshIfStale);
+    return () => {
+      window.removeEventListener("focus", refreshIfStale);
+      document.removeEventListener("visibilitychange", refreshIfStale);
+    };
+  }, []);
 
   const reload = useCallback(() => setAttempt((count) => count + 1), []);
   return { ...readView(settled, key), reload };

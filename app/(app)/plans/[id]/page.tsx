@@ -5,6 +5,7 @@ import { PlanDetailView } from "@/components/plans/PlanDetailView";
 import { requirePageAccess } from "@/lib/auth/dal";
 import { canAccessPage } from "@/lib/auth/page-access";
 import { parsePlanDetailQuery, type PlanDetailQuery } from "@/lib/plans/detail-query";
+import { qaWorkspaceHref } from "@/lib/plans/qa-links";
 
 export const metadata = { title: "รายละเอียดแผน" };
 
@@ -32,6 +33,7 @@ async function Plan({ params, searchParams }: { params: Promise<{ id: string }>;
       canEdit={canAccessPage(user.roles, "plan-open")}
       canManageWork={canAccessPage(user.roles, "work-order")}
       isHead={isQcHeadOrAdmin}
+      qaHref={qaWorkspaceHref(user.roles, user.programRole)}
     />
   );
 }

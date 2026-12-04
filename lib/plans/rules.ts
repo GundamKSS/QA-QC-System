@@ -25,6 +25,23 @@ export const DEFAULT_QC_PERCENT = 10;
 export const SMALL_LOT_MAX = 30;
 export const SMALL_LOT_QC = 3;
 export const DEFAULT_QC_DEADLINE_DAYS = 90;
+
+/**
+ * Parse `qc_percent` and `invoice_qc_deadline_days` returned by SQL Server.
+ * Guards against `Number(null) === 0` / empty string when a setting row does not exist yet.
+ */
+export function parseQcSettingsRow(
+  row?: { qc_percent?: string | null; deadline_days?: string | null } | null,
+): { qcPercent: number; deadlineDays: number } {
+  const rawPercent = row?.qc_percent?.trim() ?? "";
+  const rawDays = row?.deadline_days?.trim() ?? "";
+  const percent = rawPercent ? Number(rawPercent) : Number.NaN;
+  const days = rawDays ? Number(rawDays) : Number.NaN;
+  return {
+    qcPercent: Number.isFinite(percent) && percent > 0 && percent <= 100 ? percent : DEFAULT_QC_PERCENT,
+    deadlineDays: Number.isInteger(days) && days > 0 ? days : DEFAULT_QC_DEADLINE_DAYS,
+  };
+}
 export const MIN_ASSIGNEES = 2;
 export const MAX_ASSIGNEES = 50;
 const MAX_RUN_NO = 9999;

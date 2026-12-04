@@ -1,7 +1,7 @@
 import "server-only";
 import { sql, getPool } from "./pool";
 import {
-  callInError, canOpenWorkOrder, DEADLINE_SOON_DAYS, DEFAULT_QC_DEADLINE_DAYS, DEFAULT_QC_PERCENT, formatWorkOrderNo, minCallIn, PLAN_STATUSES, planWorkOrder, workOrderBlock,
+  callInError, canOpenWorkOrder, DEADLINE_SOON_DAYS, formatWorkOrderNo, minCallIn, parseQcSettingsRow, PLAN_STATUSES, planWorkOrder, workOrderBlock,
   type PlanStatus, type WorkOrderStatus, type WorkOrderType,
 } from "@/lib/plans/rules";
 import type {
@@ -393,13 +393,7 @@ export function createSqlPlanStore(): PlanStore {
         SELECT (SELECT TOP (1) CAST(qc_percent AS VARCHAR(8)) FROM dbo.qc_sampling_rates
                  WHERE is_active = 1 AND effective_from <= SYSUTCDATETIME() ORDER BY effective_from DESC, id DESC) AS qc_percent,
                (SELECT setting_value FROM dbo.settings WHERE setting_key = 'invoice_qc_deadline_days' AND is_active = 1) AS deadline_days`);
-      const row = result.recordset[0];
-      const percent = Number(row?.qc_percent);
-      const days = Number(row?.deadline_days);
-      return {
-        qcPercent: percent > 0 && percent <= 100 ? percent : DEFAULT_QC_PERCENT,
-        deadlineDays: Number.isInteger(days) && days >= 0 ? days : DEFAULT_QC_DEADLINE_DAYS,
-      };
+      return parseQcSettingsRow(result.recordset[0]);
     },
 
     async findVendor(id) {

@@ -27,6 +27,8 @@ type Props = {
   canManageWork: boolean;
   /** QC Head / QA Head: may cancel a plan that already has inspection results. */
   isHead: boolean;
+  /** Where this user's "ไปหน้า QA" links go (`lib/plans/qa-links`), or null to hide them (QC-only Head). */
+  qaHref: string | null;
 };
 
 /**
@@ -36,7 +38,7 @@ type Props = {
  * on the page saves, so the header, the summary and the list move together. Switching tabs is a link: the address
  * changes, nothing is fetched again for the plan itself.
  */
-export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, isHead }: Props) {
+export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, isHead, qaHref }: Props) {
   const { data, loading, error, reload } = usePlanDetail(planId);
   if (!data) return <Back>{error ? <LoadError message={error} onRetry={reload} /> : <div role="status" aria-label="กำลังโหลดแผน" className="app-panel h-72 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />}</Back>;
 
@@ -228,16 +230,18 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
                 </span>
               </div>
             </div>
-            <Link
-              href={`/qa-queue?plan=${plan.id}`}
-              className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 rounded-control px-3.5 py-1.5 text-xs font-semibold text-white transition shadow-sm ${
-                plan.status === "QA_PENDING"
-                  ? "bg-amber-600 hover:bg-amber-500"
-                  : "bg-sky-700 hover:bg-sky-600"
-              }`}
-            >
-              <span>ไปหน้าคิวงาน QA →</span>
-            </Link>
+            {qaHref && (
+              <Link
+                href={qaHref}
+                className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 rounded-control px-3.5 py-1.5 text-xs font-semibold text-white transition shadow-sm ${
+                  plan.status === "QA_PENDING"
+                    ? "bg-amber-600 hover:bg-amber-500"
+                    : "bg-sky-700 hover:bg-sky-600"
+                }`}
+              >
+                <span>{plan.status === "QA_PENDING" && qaHref !== "/qa-queue" ? "ไปกดรับงาน QA →" : "ไปหน้างาน QA →"}</span>
+              </Link>
+            )}
           </div>
         )}
 
@@ -255,7 +259,7 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
         </nav>
 
         {tab === "info" && <InfoTab plan={plan} siblings={siblings} today={today} canEdit={canEdit} vendors={vendors} inspectionSummary={inspectionSummary} />}
-        {tab === "work" && <WorkOrdersTab plan={plan} canManage={canManageWork} opened={opened} />}
+        {tab === "work" && <WorkOrdersTab plan={plan} canManage={canManageWork} opened={opened} qaHref={qaHref} />}
         {tab === "inspections" && <InspectionsTab planId={plan.id} />}
         {tab === "history" && <HistoryTab history={history} planId={plan.id} />}
       </div>

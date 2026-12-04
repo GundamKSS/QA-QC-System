@@ -150,6 +150,9 @@ export async function POST(request: Request) {
       });
 
       if (outcome.kind === "not_found") return apiError(404, "ไม่พบแผนตรวจที่ระบุ");
+      if (outcome.kind === "invalid_status") {
+        return apiError(409, `สถานะแผนไม่สามารถจ่ายงาน QA ได้ (${outcome.status})`);
+      }
       if (outcome.kind === "missing_aql") {
         return apiError(422, "กรุณาตั้งค่าระดับ AQL ให้โมเดลนี้ก่อนจ่ายงาน");
       }
@@ -301,6 +304,9 @@ export async function POST(request: Request) {
 
     if (outcome.kind === "not_found") {
       return apiError(404, "ไม่พบแผนตรวจที่ระบุ");
+    }
+    if (outcome.kind === "invalid_status") {
+      return apiError(409, `สถานะแผนไม่สามารถปรับระดับ AQL ได้ (${outcome.status})`);
     }
     if (outcome.kind === "invalid_level") {
       return apiError(422, "ไม่สามารถคำนวณจำนวนสุ่มตรวจจากระดับ AQL นี้ได้");

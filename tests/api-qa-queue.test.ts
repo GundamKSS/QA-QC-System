@@ -253,4 +253,43 @@ describe("/api/qa-queue", () => {
     expect(body.status).toBe("done");
     expect(body.serialPump).toBe("SN-001");
   });
+
+  it("POST action=assign returns 409 when plan is not in QA_PENDING or QA_IN_PROGRESS", async () => {
+    mocks.assignQaInspectors.mockResolvedValue({
+      kind: "invalid_status",
+      status: "COMPLETED",
+    });
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/qa-queue", {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({
+          action: "assign",
+          planId: 101,
+          assigneesJson: JSON.stringify([{ userId: "22", targetQty: 8 }]),
+        }),
+      }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  it("POST set_aql returns 409 when plan is COMPLETED or CANCELLED", async () => {
+    mocks.updatePlanAndModelAql.mockResolvedValue({
+      kind: "invalid_status",
+      status: "COMPLETED",
+    });
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/qa-queue", {
+        method: "POST",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({
+          planId: 101,
+          aqlLevel: "NORMAL",
+        }),
+      }),
+    );
+    expect(res.status).toBe(409);
+  });
 });

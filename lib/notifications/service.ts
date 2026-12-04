@@ -5,6 +5,7 @@ import { resolveActorId } from "@/lib/db/actor";
 import { dbConfigured } from "@/lib/db/config";
 import { getPool } from "@/lib/db/pool";
 import { getPlanStore } from "@/lib/plans/runtime";
+import { QA_HEAD_WORKSPACE_HREF } from "@/lib/plans/qa-links";
 import type { PlanStore } from "@/lib/plans/store";
 import { loadNotificationReads, type NotificationReadStore } from "./read-store";
 import type { NotificationSnapshot, WorkNotification } from "./types";
@@ -85,7 +86,8 @@ async function loadHandoverNotifications(user: SessionUser): Promise<WorkNotific
           status: "IN_PROGRESS",
           title: "มีแผนตรวจใหม่จาก QC รอรับงาน",
           body: `${r.plan_no} · ${r.model_code} · กดรับงานและจ่ายงานให้ผู้ตรวจ QA`,
-          href: `/qa-queue?plan=${r.plan_id}`,
+          // Head QA accepts/assigns from the QA tab of /plans — /qa-queue is the inspectors' job list.
+          href: QA_HEAD_WORKSPACE_HREF,
           createdAt: at,
           woNo: `${r.plan_no}-QA`,
           modelCode: r.model_code,

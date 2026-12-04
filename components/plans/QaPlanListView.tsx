@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
@@ -47,12 +47,14 @@ export function QaPlanListView() {
   const [assigningItem, setAssigningItem] = useState<QaQueueItem | null>(null);
   const [confirmingItem, setConfirmingItem] = useState<QaQueueItem | null>(null);
   const [acceptingItem, setAcceptingItem] = useState<QaQueueItem | null>(null);
+  const lastFetchedAtRef = useRef(0);
 
-  const fetchPlans = async () => {
+  const fetchPlans = useCallback(async (options?: { silent?: boolean }) => {
+    lastFetchedAtRef.current = Date.now();
     try {
-      setLoading(true);
+      if (!options?.silent) setLoading(true);
       setError(null);
-      const res = await fetch("/api/qa-queue");
+      const res = await fetch("/api/qa-queue", { cache: "no-store" });
       if (!res.ok) {
         throw new Error(`โหลดข้อมูลแผนตรวจ QA ไม่สำเร็จ (รหัส ${res.status})`);
       }
@@ -61,17 +63,18 @@ export function QaPlanListView() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้");
     } finally {
-      setLoading(false);
+      if (!options?.silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     let ignore = false;
+    lastFetchedAtRef.current = Date.now();
     (async () => {
       try {
         setLoading(true);
         setError(null);
-        const res = await fetch("/api/qa-queue");
+        const res = await fetch("/api/qa-queue", { cache: "no-store" });
         if (!res.ok) throw new Error(`โหลดข้อมูลแผนตรวจ QA ไม่สำเร็จ (รหัส ${res.status})`);
         const json = await res.json();
         if (!ignore) setData(json.data ?? json);
@@ -85,6 +88,21 @@ export function QaPlanListView() {
       ignore = true;
     };
   }, []);
+
+  useEffect(() => {
+    const refreshIfStale = () => {
+      if (document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (Date.now() - lastFetchedAtRef.current < 1_500) return;
+      void fetchPlans({ silent: true });
+    };
+    window.addEventListener("focus", refreshIfStale);
+    document.addEventListener("visibilitychange", refreshIfStale);
+    return () => {
+      window.removeEventListener("focus", refreshIfStale);
+      document.removeEventListener("visibilitychange", refreshIfStale);
+    };
+  }, [fetchPlans]);
 
   const queue = useMemo(() => data?.queue ?? [], [data?.queue]);
 
@@ -433,13 +451,19 @@ function QaPlanManagementCard({
             {" · "}QC ตรวจผ่าน {item.qcDoneTotal}/{item.qcRequired || item.lotCalledTotal}
           </span>
           {item.hasAql && item.aqlLevelLabel && (
-            <button
-              type="button"
-              onClick={onConfigureAql}
-              className="rounded border border-carbon-600 bg-carbon-800 px-2 py-0.5 font-mono text-[11px] text-ti-300 hover:border-ember-500 hover:text-ti-50 cursor-pointer"
-            >
-              AQL {item.aqlLevelLabel} ({item.aqlCodeLetter}) · ต้องสุ่มตรวจ {item.qaRequired} เครื่อง
-            </button>
+            isCompleted ? (
+              <span className="rounded border border-carbon-700 bg-carbon-800/80 px-2 py-0.5 font-mono text-[11px] text-ti-400">
+                AQL {item.aqlLevelLabel} ({item.aqlCodeLetter}) · สุ่มตรวจ {item.qaRequired} เครื่อง
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onConfigureAql}
+                className="rounded border border-carbon-600 bg-carbon-800 px-2 py-0.5 font-mono text-[11px] text-ti-300 hover:border-ember-500 hover:text-ti-50 cursor-pointer"
+              >
+                AQL {item.aqlLevelLabel} ({item.aqlCodeLetter}) · ต้องสุ่มตรวจ {item.qaRequired} เครื่อง
+              </button>
+            )
           )}
         </div>
 
@@ -510,7 +534,7 @@ function QaPlanManagementCard({
         </div>
 
         <div className="flex items-center gap-2">
-          {!item.hasAql ? (
+          {isCompleted ? null : !item.hasAql ? (
             <button
               type="button"
               onClick={onConfigureAql}
@@ -535,7 +559,7 @@ function QaPlanManagementCard({
             >
               ยืนยันผลการตรวจ QA ({item.qaDoneTotal}/{item.qaRequired})
             </button>
-          ) : item.assignees.length === 0 ? (
+          ) : isInProgress && item.assignees.length === 0 ? (
             <button
               type="button"
               onClick={onAssign}

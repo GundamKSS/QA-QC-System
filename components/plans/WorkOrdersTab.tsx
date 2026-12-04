@@ -50,6 +50,8 @@ type Props = {
   canManage: boolean;
   /** `?opened=<woNo>`: the work order that was just opened, to highlight. */
   opened: string;
+  /** Where the QA work-order row links to (`lib/plans/qa-links`); null hides the link (QC-only Head). */
+  qaHref?: string | null;
 };
 
 /**
@@ -57,7 +59,7 @@ type Props = {
  * rows are read from `GET /api/plans/[id]/work-order-list` and load again after a re-assign or a cancel. Rows are
  * keyed by work-order id so an open dialog and what was typed in it survive that reload.
  */
-export function WorkOrdersTab({ plan, canManage, opened }: Props) {
+export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props) {
   const { data, loading, error, reload } = useWorkOrderList(plan.id);
   if (!data) return error ? <LoadError message={error} onRetry={reload} /> : <div role="status" aria-label="กำลังโหลดใบงาน" className="app-panel h-40 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />;
 
@@ -160,7 +162,7 @@ export function WorkOrdersTab({ plan, canManage, opened }: Props) {
                         <WorkOrderStatusBadge workOrder={wo} />
                         {wo.cancelReason && <span className="mt-1 block text-xs text-ti-500">เหตุผล: {wo.cancelReason}</span>}
                       </td>
-                      {canManage && <td className="px-3 py-2"><RowActions planId={plan.id} workOrder={wo} inspectors={inspectors} /></td>}
+                      {canManage && <td className="px-3 py-2"><RowActions planId={plan.id} workOrder={wo} inspectors={inspectors} qaHref={qaHref} /></td>}
                     </tr>
                   );
                 })}
@@ -196,7 +198,7 @@ export function WorkOrdersTab({ plan, canManage, opened }: Props) {
                   </p>
                   <People workOrder={wo} />
                   {wo.cancelReason && <p className="text-xs text-ti-500">เหตุผลที่ยกเลิก: {wo.cancelReason}</p>}
-                  {canManage && <RowActions planId={plan.id} workOrder={wo} inspectors={inspectors} />}
+                  {canManage && <RowActions planId={plan.id} workOrder={wo} inspectors={inspectors} qaHref={qaHref} />}
                 </li>
               );
             })}
@@ -246,12 +248,13 @@ function People({ workOrder }: { workOrder: WorkOrderRow }) {
   );
 }
 
-function RowActions({ planId, workOrder, inspectors }: { planId: number; workOrder: WorkOrderRow; inspectors: Inspector[] }) {
+function RowActions({ planId, workOrder, inspectors, qaHref }: { planId: number; workOrder: WorkOrderRow; inspectors: Inspector[]; qaHref: string | null }) {
   if (workOrder.type === "QA") {
+    if (!qaHref) return null;
     return (
       <div className="flex justify-end">
         <Link
-          href="/qa-queue"
+          href={qaHref}
           className="inline-flex h-8 items-center rounded-control border border-sky-500/40 bg-sky-500/10 px-2.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/20"
         >
           ไปหน้าคิว QA →

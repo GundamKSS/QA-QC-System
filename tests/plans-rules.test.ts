@@ -22,6 +22,7 @@ import {
   newSerials,
   normalizeSerial,
   normalizeDocNo,
+  parseQcSettingsRow,
   PLAN_STATUSES,
   PLAN_STATUS_NAMES,
   planStatusLabel,
@@ -457,5 +458,21 @@ describe("minAssigneesFor & single-inspector slot rule (UAT Slide 3)", () => {
       ok: false,
       error: "duplicate",
     });
+  });
+});
+
+describe("parseQcSettingsRow", () => {
+  it("falls back to 10% and 90 days when DB setting rows are null, missing, or blank", () => {
+    expect(parseQcSettingsRow(undefined)).toEqual({ qcPercent: 10, deadlineDays: 90 });
+    expect(parseQcSettingsRow(null)).toEqual({ qcPercent: 10, deadlineDays: 90 });
+    expect(parseQcSettingsRow({ qc_percent: null, deadline_days: null })).toEqual({ qcPercent: 10, deadlineDays: 90 });
+    expect(parseQcSettingsRow({ qc_percent: "", deadline_days: "   " })).toEqual({ qcPercent: 10, deadlineDays: 90 });
+  });
+
+  it("uses valid positive values from DB settings and rejects zero/negative/non-integer days", () => {
+    expect(parseQcSettingsRow({ qc_percent: "15", deadline_days: "60" })).toEqual({ qcPercent: 15, deadlineDays: 60 });
+    expect(parseQcSettingsRow({ qc_percent: "0", deadline_days: "0" })).toEqual({ qcPercent: 10, deadlineDays: 90 });
+    expect(parseQcSettingsRow({ qc_percent: "120", deadline_days: "-10" })).toEqual({ qcPercent: 10, deadlineDays: 90 });
+    expect(parseQcSettingsRow({ qc_percent: "abc", deadline_days: "12.5" })).toEqual({ qcPercent: 10, deadlineDays: 90 });
   });
 });
