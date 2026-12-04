@@ -1,29 +1,44 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans_Thai_Looped, Sarabun } from "next/font/google";
+import localFont from "next/font/local";
 import Script from "next/script";
 import { palette } from "@/lib/config/experience";
 import { DisplayModeProvider } from "@/components/display-mode/DisplayModeProvider";
 import "./globals.css";
 
-const plexThai = IBM_Plex_Sans_Thai_Looped({
-  subsets: ["thai", "latin"],
-  weight: ["300", "400", "500", "600"],
+const plexThai = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-sans-thai-looped-300.woff2", weight: "300", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-thai-looped-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-thai-looped-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/ibm-plex-sans-thai-looped-600.woff2", weight: "600", style: "normal" },
+  ],
   variable: "--font-plex-thai",
   display: "swap",
 });
 
-const sarabun = Sarabun({
-  subsets: ["thai", "latin"],
-  weight: ["300", "400", "500", "600", "700"],
+const sarabun = localFont({
+  src: [
+    { path: "./fonts/sarabun-300.woff2", weight: "300", style: "normal" },
+    { path: "./fonts/sarabun-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/sarabun-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/sarabun-600.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/sarabun-700.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-sarabun",
   display: "swap",
+  // Used only in report documents and print views; skip eager preload on other pages.
+  preload: false,
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const plexMono = localFont({
+  src: [
+    { path: "./fonts/ibm-plex-mono-400.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/ibm-plex-mono-500.woff2", weight: "500", style: "normal" },
+  ],
   variable: "--font-plex-mono",
   display: "swap",
+  // Avoid fitting monospace fallback metrics to proportional Arial.
+  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {
