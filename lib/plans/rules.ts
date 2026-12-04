@@ -452,6 +452,44 @@ export function splitAssigneeTargets(totalQty: number, count: number): number[] 
   return Array.from({ length: count }, (_, i) => base + (i < remainder ? 1 : 0));
 }
 
+/** Rotate per-person quotas right by 1 slot (e.g. [2, 1] -> [1, 2]) so remainder units shift in 1 tap. */
+export function rotateAssigneeTargets(targets: readonly number[]): number[] {
+  if (targets.length <= 1) return [...targets];
+  return [targets[targets.length - 1], ...targets.slice(0, -1)];
+}
+
+/**
+ * Step one inspector's quota by +1 or -1.
+ * When exactly 2 inspectors are balanced at `totalQty`, shifting 1 unit automatically rebalances the pair in 1 tap.
+ */
+export function stepAssigneeTarget(
+  targets: readonly number[],
+  index: number,
+  delta: 1 | -1,
+  totalQty: number,
+): number[] {
+  if (index < 0 || index >= targets.length || totalQty <= 0) return [...targets];
+  const next = [...targets];
+  const current = next[index] ?? 1;
+  if (targets.length === 2 && (next[0] ?? 0) + (next[1] ?? 0) === totalQty) {
+    const other = index === 0 ? 1 : 0;
+    const otherVal = next[other] ?? 1;
+    if (delta === 1 && otherVal > 1) {
+      next[index] = current + 1;
+      next[other] = otherVal - 1;
+      return next;
+    }
+    if (delta === -1 && current > 1) {
+      next[index] = current - 1;
+      next[other] = otherVal + 1;
+      return next;
+    }
+    return next;
+  }
+  next[index] = Math.min(Math.max(1, totalQty), Math.max(1, current + delta));
+  return next;
+}
+
 /**
  * Validates per-person target quantities.
  * - If all targets are null: valid (no per-person allocation specified, shared pool mode).

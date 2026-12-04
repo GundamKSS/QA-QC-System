@@ -24,6 +24,8 @@ import {
   normalizeDocNo,
   parseQcSettingsRow,
   PLAN_STATUSES,
+  rotateAssigneeTargets,
+  stepAssigneeTarget,
   PLAN_STATUS_NAMES,
   planStatusLabel,
   periodOf,
@@ -474,5 +476,26 @@ describe("parseQcSettingsRow", () => {
     expect(parseQcSettingsRow({ qc_percent: "0", deadline_days: "0" })).toEqual({ qcPercent: 10, deadlineDays: 90 });
     expect(parseQcSettingsRow({ qc_percent: "120", deadline_days: "-10" })).toEqual({ qcPercent: 10, deadlineDays: 90 });
     expect(parseQcSettingsRow({ qc_percent: "abc", deadline_days: "12.5" })).toEqual({ qcPercent: 10, deadlineDays: 90 });
+  });
+});
+
+describe("rotateAssigneeTargets & stepAssigneeTarget", () => {
+  it("rotates remainder units across slots in 1 tap", () => {
+    expect(rotateAssigneeTargets([2, 1])).toEqual([1, 2]);
+    expect(rotateAssigneeTargets([1, 2])).toEqual([2, 1]);
+    expect(rotateAssigneeTargets([2, 2, 1])).toEqual([1, 2, 2]);
+    expect(rotateAssigneeTargets([3])).toEqual([3]);
+    expect(rotateAssigneeTargets([])).toEqual([]);
+  });
+
+  it("auto-rebalances a 2-person pair in 1 tap and clamps safely for 3+ people", () => {
+    expect(stepAssigneeTarget([2, 1], 1, 1, 3)).toEqual([1, 2]);
+    expect(stepAssigneeTarget([2, 1], 0, -1, 3)).toEqual([1, 2]);
+    // Cannot drop below 1
+    expect(stepAssigneeTarget([2, 1], 0, 1, 3)).toEqual([2, 1]);
+    expect(stepAssigneeTarget([2, 1], 1, -1, 3)).toEqual([2, 1]);
+    // 3+ people step independently within [1, totalQty]
+    expect(stepAssigneeTarget([2, 2, 1], 2, 1, 5)).toEqual([2, 2, 2]);
+    expect(stepAssigneeTarget([2, 2, 1], 2, -1, 5)).toEqual([2, 2, 1]);
   });
 });
