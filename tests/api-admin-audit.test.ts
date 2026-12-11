@@ -63,6 +63,7 @@ describe("GET /api/admin/audit", () => {
         new Request("http://localhost:3000/api/admin/audit?q=TRW1001&group=login&from=2026-11-01&to=2026-11-19&page=2"),
       );
       expect(res.status).toBe(200);
+      expect(loadAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ group: "login" }), role === "ADMIN");
     }
     expect(loadAuditLogs).toHaveBeenLastCalledWith({
       q: "TRW1001",
@@ -70,7 +71,13 @@ describe("GET /api/admin/audit", () => {
       from: "2026-11-01",
       to: "2026-11-19",
       page: 2,
-    });
+    }, false);
+  });
+
+  it("exposes the report email history filter to admins", async () => {
+    const res = await GET(new Request("http://localhost:3000/api/admin/audit?group=report.send_email"));
+    expect(res.status).toBe(200);
+    expect(loadAuditLogs).toHaveBeenCalledWith(expect.objectContaining({ group: "report.send_email" }), true);
   });
 
   it("maps SQL Server errors to 503 without exposing raw database messages", async () => {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
-  audit: vi.fn(),
+  insertAuditRow: vi.fn(),
   isMailerConfigured: vi.fn(),
   sendGraphMail: vi.fn(),
   loadInspectionReport: vi.fn(),
@@ -11,9 +11,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock("@/lib/auth/audit", () => ({
-  audit: mocks.audit,
   auditContext: () => ({ ip: "10.0.0.9", userAgent: "vitest" }),
 }));
+vi.mock("@/lib/db/config", () => ({ dbConfigured: () => true }));
+vi.mock("@/lib/db/audit-log", () => ({ insertAuditRow: mocks.insertAuditRow }));
 vi.mock("@/lib/auth/mailer", () => ({
   isMailerConfigured: mocks.isMailerConfigured,
   sendGraphMail: mocks.sendGraphMail,
@@ -26,6 +27,7 @@ vi.mock("@/lib/reports/email-estimate", () => ({
 }));
 
 import { POST as sendReportEmail } from "@/app/api/reports/email/route";
+import { readReportEmailResult, REPORT_EMAIL_STREAM, type ReportEmailStage } from "@/lib/reports/email-progress";
 import { GET as getEmailEstimate } from "@/app/api/reports/email/estimate/route";
 import {
   buildCombinedReportsPdf,
@@ -172,10 +174,10 @@ function makeReport(id: number, planNo: string, modelCode: string): InspectionRe
   };
 }
 
-function postJson(body: unknown) {
+function postJson(body: unknown, accept = "application/json") {
   return new Request("http://localhost:3000/api/reports/email", {
     method: "POST",
-    headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    headers: { accept, "content-type": "application/json", "sec-fetch-site": "same-origin" },
     body: JSON.stringify(body),
   });
 }
@@ -185,6 +187,7 @@ beforeEach(() => {
   mocks.getCurrentUser.mockResolvedValue(qcHead);
   mocks.isMailerConfigured.mockReturnValue(true);
   mocks.sendGraphMail.mockResolvedValue(undefined);
+  mocks.insertAuditRow.mockResolvedValue(undefined);
   mocks.loadInspectionReport.mockImplementation(async (id: number) =>
     id === 1
       ? makeReport(1, "QP-2612-0001", "XM-2525")
@@ -327,6 +330,36 @@ describe("Report email validation, real-time 25MB calculator & A4 FM-QA-S15 PDF 
 });
 
 describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
+  it("streams PDF and Excel progress before sending and confirms only after Microsoft 365 returns", async () => {
+    let releaseMail!: () => void;
+    const pendingMail = new Promise<void>((resolve) => { releaseMail = resolve; });
+    mocks.sendGraphMail.mockReturnValueOnce(pendingMail);
+    const res = await sendReportEmail(postJson({
+      planIds: [1], to: ["purchasing@trw.com"], attachPdf: true, attachExcel: true, includePhotos: false,
+    }, REPORT_EMAIL_STREAM));
+    expect(res.headers.get("content-type")).toBe(REPORT_EMAIL_STREAM);
+    const seen: ReportEmailStage[] = [];
+    const read = readReportEmailResult(res, (stage) => { seen.push(stage); });
+    try {
+      await vi.waitFor(() => expect(seen).toEqual(["prepare", "pdf", "excel", "send"]));
+      expect(mocks.insertAuditRow).not.toHaveBeenCalled();
+    } finally {
+      releaseMail();
+    }
+    await expect(read).resolves.toMatchObject({ status: "done", sentCount: 1 });
+    expect(seen.at(-1)).toBe("record");
+  });
+
+  it("streams the error result without success or a recording stage if the mail provider rejects it", async () => {
+    mocks.sendGraphMail.mockRejectedValueOnce(new Error("M365 sendMail failed"));
+    const res = await sendReportEmail(postJson({
+      planIds: [1], to: ["purchasing@trw.com"], attachPdf: false, attachExcel: false,
+    }, REPORT_EMAIL_STREAM));
+    const seen: ReportEmailStage[] = [];
+    await expect(readReportEmailResult(res, (stage) => { seen.push(stage); })).resolves.toMatchObject({ status: "error" });
+    expect(seen).toEqual(["prepare", "send"]);
+  });
+
   it("returns per-plan real-time size estimates and enforces auth", async () => {
     mocks.getCurrentUser.mockResolvedValueOnce(null);
     const r401 = await getEmailEstimate(new Request("http://localhost:3000/api/reports/email/estimate?planIds=1"));
@@ -349,6 +382,7 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
     mocks.isMailerConfigured.mockReturnValue(false);
     const r503 = await sendReportEmail(postJson({ planIds: [1], to: ["a@trw.com"] }));
     expect(r503.status).toBe(503);
+    expect(mocks.insertAuditRow).not.toHaveBeenCalled();
   });
 
   it("supports both Combined (1 unified file per format) and Separate (Summary + N individual files) modes", async () => {
@@ -357,6 +391,9 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
       postJson({
         planIds: [1, 2],
         to: ["purchasing@trw.com"],
+        cc: ["qa@trw.com"],
+        subject: "สรุปผลตรวจ",
+        note: "เฉพาะในอีเมล",
         attachExcel: true,
         attachPdf: true,
         bundleMode: "combined",
@@ -367,6 +404,17 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
     expect(jsonCombined.attachmentNames).toHaveLength(2);
     expect(jsonCombined.attachmentNames[0]).toMatch(/^QA_QC_System_Reports_Combined_.*\.xlsx$/);
     expect(jsonCombined.attachmentNames[1]).toMatch(/^QA_QC_System_Reports_Combined_.*\.pdf$/);
+    expect(jsonCombined.historyRecorded).toBe(true);
+    const row = mocks.insertAuditRow.mock.calls[0][0];
+    expect(row).toMatchObject({ action: "report.send_email", actorCode: qcHead.employeeCode });
+    expect(JSON.parse(row.detailJson)).toEqual({
+      subject: "สรุปผลตรวจ",
+      senderName: qcHead.fullName,
+      planNos: ["QP-2612-0001", "QP-2612-0002"],
+      to: ["purchasing@trw.com"],
+      cc: ["qa@trw.com"],
+      attachmentNames: jsonCombined.attachmentNames,
+    });
 
     // 2. Separate mode for 2 reports with Excel + PDF -> (1 summary + 2 plans) * 2 = 6 files
     const resSeparate = await sendReportEmail(
@@ -388,6 +436,29 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
       "QIR_QP-2612-0001_XM-2525.pdf",
       "QIR_QP-2612-0002_PP-23P.pdf",
     ]);
+  });
+
+  it("records a rejected Microsoft 365 attempt as failed", async () => {
+    mocks.sendGraphMail.mockRejectedValueOnce(new Error("M365 sendMail failed (ErrorAccessDenied)"));
+    const res = await sendReportEmail(postJson({ planIds: [1], to: ["purchasing@trw.com"] }));
+    expect(res.status).toBe(502);
+    expect(mocks.insertAuditRow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      action: "report.send_email.failure",
+      detailJson: expect.stringContaining("purchasing@trw.com"),
+    }));
+  });
+
+  it("reports when the email was sent but the history write failed", async () => {
+    mocks.insertAuditRow.mockRejectedValueOnce(new Error("Database unavailable"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await sendReportEmail(postJson({ planIds: [1], to: ["purchasing@trw.com"] }));
+      expect(res.status).toBe(200);
+      await expect(res.json()).resolves.toMatchObject({ status: "done", historyRecorded: false });
+      expect(mocks.sendGraphMail).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("supports single-report Excel + PDF and link-only mode", async () => {

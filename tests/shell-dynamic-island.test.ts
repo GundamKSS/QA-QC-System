@@ -9,6 +9,7 @@ import {
   getBackTarget,
   isIslandSuppressedRoute,
   masterPageTitle,
+  previousWorkspaceEntry,
   shouldShowAppIsland,
 } from "@/components/shell/routeMeta";
 
@@ -34,13 +35,37 @@ describe("Dynamic Island route metadata & scroll hysteresis", () => {
       label: "เทมเพลตเช็คลิสต์",
     });
     expect(getBackTarget("/plans/42")).toEqual({ href: "/plans", label: "รายการแผน" });
-    expect(getBackTarget("/plans/42/report")).toEqual({ href: "/plans/42", label: "รายละเอียดแผน" });
+    expect(getBackTarget("/plans/42/report")).toEqual({ href: "/reports", label: "รายการรายงาน" });
     expect(getBackTarget("/plans/42/work-orders/new")).toEqual({
       href: "/plans/42?tab=work",
       label: "แผนงาน",
     });
     expect(getBackTarget("/jobs")).toEqual({ href: "/home", label: "หน้าหลัก" });
   });
+
+  it.each([
+    ["/reports?status=COMPLETED", "/plans/4/report"],
+    ["/plans/4?tab=work", "/plans/4/report"],
+    ["/home", "/qa-queue"],
+    ["/jobs", "/inspections/x/rework"],
+    ["/plans/4?tab=work", "/plans/4/work-orders/new"],
+    ["/master", "/master/models"],
+    ["/more", "/admin/audit"],
+  ])("returns to %s from %s even after changes on the current page", (from, to) => {
+    const origin = "http://localhost:3000";
+    const entries = [from, to, `${to}?page=2`].map((url, index) => ({ url: origin + url, index, key: String(index) }));
+    expect(previousWorkspaceEntry(entries, 2, new URL(entries[2].url))).toBe(entries[0]);
+    expect(previousWorkspaceEntry(entries, 0, new URL(entries[0].url))).toBeUndefined();
+  });
+
+  it.each(["http://localhost:3000/login", "http://localhost:3000/api/auth/logout", "https://other.example/reports"])(
+    "does not cross a non-workspace history entry (%s)",
+    (blocked) => {
+      const url = new URL("http://localhost:3000/plans/4/report");
+      const entries = ["http://localhost:3000/reports", blocked, url.href].map((href, index) => ({ url: href, index, key: String(index) }));
+      expect(previousWorkspaceEntry(entries, 2, url)).toBeUndefined();
+    },
+  );
 
   it("suppresses the global island only on dedicated HUD routes", () => {
     expect(isIslandSuppressedRoute("/inspections/ins-123")).toBe(true);

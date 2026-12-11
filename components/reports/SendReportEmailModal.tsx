@@ -1,5 +1,6 @@
 "use client";
 
+import { MailIcon } from "@/components/ui/MailIcon";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
@@ -12,6 +13,7 @@ import {
   type ReportEmailBundleMode,
   type ReportEmailPlanSizeEstimate,
 } from "@/lib/reports/email";
+import { readReportEmailResult, REPORT_EMAIL_STREAM, type ReportEmailStage } from "@/lib/reports/email-progress";
 import type { ReportEmailRecipientSuggestion } from "@/app/api/reports/recipients/route";
 
 export type EmailReportTarget = {
@@ -26,146 +28,69 @@ type SelectedRecipient = {
   label?: string;
 };
 
-function MailSendIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M22 2 11 13" />
-      <path d="m22 2-7 20-4-9-9-4 20-7Z" />
-    </svg>
-  );
-}
+const dispatchMessages: Record<ReportEmailStage, string> = {
+  prepare: "กำลังรวบรวมข้อมูลรายงาน…",
+  photos: "กำลังเตรียมและย่อขนาดรูปหลักฐาน…",
+  pdf: "กำลังสร้างไฟล์ PDF (A4)…",
+  excel: "กำลังสร้างไฟล์ Excel (.xlsx)…",
+  send: "กำลังส่งอีเมลผ่าน Microsoft 365…",
+  record: "กำลังบันทึกประวัติการส่ง…",
+};
 
-function MailDispatchStage({
-  phase,
-  stepIndex,
-  targetCount,
-  recipientCount,
-  attachSummary,
-  hasAttachments,
-  hasPhotos,
-}: {
+function MailDispatchStage({ phase, stage, highlightStage, targetCount, recipientCount, attachPdf, attachExcel }: {
   phase: "sending" | "sent";
-  stepIndex: number;
+  stage: ReportEmailStage;
+  highlightStage: ReportEmailStage;
   targetCount: number;
   recipientCount: number;
-  attachSummary: string;
-  hasAttachments: boolean;
-  hasPhotos: boolean;
+  attachPdf: boolean;
+  attachExcel: boolean;
 }) {
-  const steps = hasAttachments
-    ? hasPhotos
-      ? [
-          "กำลังจัดเตรียมรายงานและย่อขนาดรูปภาพหลักฐาน…",
-          "กำลังสร้างไฟล์เอกสารทางการ FM-QA-S15…",
-          `กำลังส่งอีเมลผ่าน Microsoft 365 ไปยังผู้รับ ${recipientCount} คน…`,
-        ]
-      : [
-          "กำลังสร้างไฟล์เอกสารทางการ FM-QA-S15…",
-          `กำลังส่งอีเมลผ่าน Microsoft 365 ไปยังผู้รับ ${recipientCount} คน…`,
-        ]
-    : [`กำลังส่งลิงก์รายงานผ่าน Microsoft 365 ไปยังผู้รับ ${recipientCount} คน…`];
-
-  const activeStepText = steps[Math.min(stepIndex, steps.length - 1)];
+  const steps = [
+    ...(attachPdf ? [{ stage: "pdf", label: "PDF", icon: "PDF" }] : []),
+    ...(attachExcel ? [{ stage: "excel", label: "Excel", icon: "XLS" }] : []),
+    { stage: "send", label: "อีเมล", icon: null },
+  ];
+  const complete = phase === "sent";
+  const activeIndex = steps.findIndex((step) => step.stage === (stage === "record" ? "send" : stage));
+  const highlightIndex = steps.findIndex((step) => step.stage === highlightStage);
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="flex flex-col items-center justify-center px-4 py-10 text-center"
-    >
-      {/* QCheck themed visual stage */}
-      <div className="relative flex size-28 items-center justify-center">
-        {phase === "sending" ? (
-          <>
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 animate-ping rounded-full bg-ember-500/15"
-              style={{ animationDuration: "2.2s" }}
-            />
-            <div className="relative flex size-24 items-center justify-center rounded-full border border-ember-500/35 bg-ember-500/10 shadow-inner">
-              <svg viewBox="0 0 80 80" className="size-20" aria-hidden="true">
-                {/* Dashed flight arc in terracotta */}
-                <path
-                  d="M 14 54 Q 34 46 56 24"
-                  fill="none"
-                  stroke="#C2592A"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  className="mail-trail-dash"
-                />
-                {/* Envelope base in QCheck Forest Green */}
-                <g transform="translate(10, 42)">
-                  <rect x="0" y="0" width="24" height="17" rx="3" fill="#1F3D2E" opacity="0.16" stroke="#1F3D2E" strokeWidth="1.6" />
-                  <path d="M 1.5 2 L 12 10 L 22.5 2" fill="none" stroke="#1F3D2E" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </g>
-                {/* Flying terracotta paper plane */}
-                <g className="mail-plane-fly">
-                  <path
-                    d="M 64 16 L 38 28 L 48 33 L 52 44 L 56 35 L 64 16 Z"
-                    fill="#C2592A"
-                    stroke="#8F3B17"
-                    strokeWidth="1.4"
-                    strokeLinejoin="round"
-                  />
-                  <path d="M 64 16 L 48 33" stroke="#FAF6F0" strokeWidth="1.4" strokeLinecap="round" />
-                </g>
-              </svg>
-            </div>
-          </>
-        ) : (
-          <div className="mail-stamp-pop flex size-24 items-center justify-center rounded-full border-2 border-pass/50 bg-pass/15 text-pass shadow-md">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="size-11" aria-hidden="true">
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
-          </div>
-        )}
-      </div>
-
-      {/* Title & live status message */}
-      <h3 className="mt-5 text-base font-bold text-ti-50">
-        {phase === "sending" ? "กำลังส่งรายงานทางอีเมล…" : "ส่งอีเมลรายงานเรียบร้อยแล้ว!"}
-      </h3>
-      <p className="mt-1.5 max-w-md text-xs text-ti-300">
-        {phase === "sending"
-          ? activeStepText
-          : `จัดส่งรายงาน ${targetCount} รายการไปยังผู้รับ ${recipientCount} คนเรียบร้อย`}
-      </p>
-
-      {/* Dispatch summary pills */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
-        <span className="rounded-full border border-carbon-700 bg-carbon-800 px-2.5 py-0.5 font-mono text-ti-200">
-          {targetCount} รายการ
-        </span>
-        <span className="rounded-full border border-ember-500/35 bg-ember-500/10 px-2.5 py-0.5 font-medium text-ember-300">
-          {attachSummary}
-        </span>
-        <span className="rounded-full border border-carbon-700 bg-carbon-800 px-2.5 py-0.5 text-ti-200">
-          ผู้รับ {recipientCount} คน
-        </span>
-      </div>
-
-      {/* Smooth themed progress track */}
-      <div className="mt-5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-carbon-800">
-        {phase === "sending" ? (
-          <div className="mail-progress-slide h-full w-1/3 rounded-full bg-ember-500" />
-        ) : (
-          <div className="h-full w-full rounded-full bg-pass transition-all duration-300" />
-        )}
-      </div>
-      {phase === "sending" && (
-        <p className="mt-2.5 text-[11px] text-ti-400">
-          กรุณารอสักครู่ ระบบกำลังจัดส่งเอกสารทางการผ่าน Microsoft 365…
+    <div className="flex flex-col items-center px-4 py-10 text-center sm:py-12">
+      <div role="status" aria-live="polite" aria-atomic="true">
+        <h3 className="text-base font-bold text-ti-50">
+          {complete ? "ส่งอีเมลรายงานเรียบร้อยแล้ว" : dispatchMessages[stage]}
+        </h3>
+        <p className="mt-2 text-xs text-ti-400">
+          รายงาน {targetCount} รายการ · ผู้รับ {recipientCount} คน
         </p>
-      )}
+      </div>
+
+      <ol aria-label="ขั้นตอนการส่งรายงาน" className="mt-7 flex w-full max-w-xs justify-center">
+        {steps.map((step, index) => {
+          const done = complete || index < activeIndex;
+          const current = !complete && index === activeIndex;
+          const highlighted = !complete && index === highlightIndex;
+
+          return (
+            <li key={step.stage} aria-current={current ? "step" : undefined} className="relative flex flex-1 flex-col items-center gap-2">
+              {index > 0 && (
+                <span aria-hidden="true" className="absolute top-6 right-[calc(50%+1.75rem)] left-[calc(-50%+1.75rem)] h-px bg-carbon-600/50">
+                  <span className={`block h-full origin-left bg-[#0072c6]/65 motion-safe:transition-transform motion-safe:duration-300 ${complete || index <= highlightIndex ? "scale-x-100" : "scale-x-0"}`} />
+                </span>
+              )}
+              <span aria-hidden="true" className={`relative flex size-12 items-center justify-center rounded-full border text-[10px] font-bold transition-colors motion-reduce:transition-none ${highlighted ? "border-[#0072c6] bg-[#0072c6] text-white" : done ? "border-pass/40 bg-pass/10 text-pass" : "border-carbon-700 bg-carbon-900 text-ti-400"}`}>
+                {current && highlighted && (
+                  <span className="absolute -inset-[5px] rounded-full border-2 border-[#0072c6]/20 border-t-[#0072c6] motion-safe:animate-[spin_1.8s_linear_infinite]" />
+                )}
+                {done ? <span className="text-lg">✓</span> : step.icon ? <span className="rounded border border-current px-1 py-0.5">{step.icon}</span> : <MailIcon />}
+              </span>
+              <span className={`text-xs font-medium ${current ? "text-ti-100" : "text-ti-400"}`}>{step.label}</span>
+              <span className="sr-only">{done ? "เสร็จแล้ว" : current ? "กำลังดำเนินการ" : "รอดำเนินการ"}</span>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
@@ -394,19 +319,10 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
   const [estimatesById, setEstimatesById] = useState<Record<number, ReportEmailPlanSizeEstimate>>({});
   const [loadingSize, setLoadingSize] = useState(false);
   const [sendPhase, setSendPhase] = useState<"idle" | "sending" | "sent">("idle");
-  const [sendStepIndex, setSendStepIndex] = useState(0);
+  const [sendStage, setSendStage] = useState<ReportEmailStage>("prepare");
+  const [highlightStage, setHighlightStage] = useState<ReportEmailStage>("prepare");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const sending = sendPhase !== "idle";
-
-  useEffect(() => {
-    if (sendPhase !== "sending") return;
-    const t1 = window.setTimeout(() => setSendStepIndex(1), 1400);
-    const t2 = window.setTimeout(() => setSendStepIndex(2), 3200);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, [sendPhase]);
 
   const planIdsKey = targets.map((t) => t.id).join(",");
 
@@ -489,12 +405,14 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
       return;
     }
 
-    setSendStepIndex(0);
+    setSendStage("prepare");
+    setHighlightStage("prepare");
     setSendPhase("sending");
+    let highlightQueue = Promise.resolve();
     try {
       const res = await fetch("/api/reports/email", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept: REPORT_EMAIL_STREAM },
         body: JSON.stringify({
           planIds: targets.map((t) => t.id),
           to: toList.map((r) => r.email),
@@ -507,12 +425,16 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
           includePhotos,
         }),
       });
-      const json = (await res.json().catch(() => null)) as {
-        status?: string;
-        message?: string;
-        sentCount?: number;
-        recipientCount?: number;
-      } | null;
+      const json = await readReportEmailResult(res, (stage) => {
+        setSendStage(stage);
+        if (stage !== "pdf" && stage !== "excel" && stage !== "send") return;
+        // Keep a fast attachment step visible without delaying the server or its live status text.
+        highlightQueue = highlightQueue.then(async () => {
+          setHighlightStage(stage);
+          if (stage !== "send") await new Promise<void>((resolve) => window.setTimeout(resolve, 400));
+        });
+      });
+      await highlightQueue;
 
       if (!res.ok || json?.status !== "done") {
         setSendPhase("idle");
@@ -536,13 +458,16 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
         tone: "success",
         durationMs: 5000,
         message: `ส่งรายงาน ${json.sentCount ?? targets.length} รายการทางอีเมลเรียบร้อย`,
-        detail: `ผู้รับ ${json.recipientCount ?? toList.length} คน${attachDesc}`,
+        detail: json.historyRecorded === false
+          ? "ส่งอีเมลแล้ว แต่ระบบบันทึกประวัติการส่งไม่สำเร็จ"
+          : `ผู้รับ ${json.recipientCount ?? toList.length} คน${attachDesc}`,
       });
       onSent?.();
       onClose();
     } catch {
+      await highlightQueue;
       setSendPhase("idle");
-      setErrorMsg("เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+      setErrorMsg("ตรวจสอบผลการส่งไม่ได้ กรุณาตรวจประวัติการส่งก่อนลองอีกครั้ง");
     }
   }
 
@@ -582,20 +507,12 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
         {sendPhase !== "idle" ? (
           <MailDispatchStage
             phase={sendPhase}
-            stepIndex={sendStepIndex}
+            stage={sendStage}
+            highlightStage={highlightStage}
             targetCount={targets.length}
             recipientCount={toList.length + ccList.length}
-            attachSummary={
-              attachExcel && attachPdf
-                ? "Excel + PDF (A4)"
-                : attachExcel
-                  ? "Excel (.xlsx)"
-                  : attachPdf
-                    ? "PDF (A4)"
-                    : "เฉพาะลิงก์ในระบบ"
-            }
-            hasAttachments={attachExcel || attachPdf}
-            hasPhotos={includePhotos && totalPhotosCount > 0}
+            attachPdf={attachPdf}
+            attachExcel={attachExcel}
           />
         ) : (
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-3 space-y-2.5">
@@ -853,9 +770,9 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
             <button
               type="submit"
               disabled={!canSend}
-              className="group inline-flex h-9 cursor-pointer items-center gap-2 rounded-control bg-ember-500 px-5 text-xs font-semibold text-black transition hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+              className="app-mail-action inline-flex h-9 cursor-pointer items-center gap-2 rounded-control px-5 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
             >
-              <MailSendIcon className="size-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <MailIcon />
               <span>ส่งอีเมล ({targets.length} รายการ)</span>
             </button>
           </div>

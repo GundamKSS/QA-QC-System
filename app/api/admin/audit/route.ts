@@ -2,7 +2,7 @@ import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
 import { readQuery } from "@/lib/api/query";
 import { apiData } from "@/lib/api/response";
-import { parseAuditQuery } from "@/lib/audit/query";
+import { canViewReportEmailAudit, parseAuditQuery } from "@/lib/audit/query";
 import { loadAuditLogs } from "@/lib/audit/service";
 
 /**
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
   const query = parseAuditQuery(readQuery(request));
   try {
-    const payload = await loadAuditLogs(query);
+    const payload = await loadAuditLogs(query, canViewReportEmailAudit(guard.user));
     return apiData(payload);
   } catch (error) {
     return dbFailure(error, "audit logs");

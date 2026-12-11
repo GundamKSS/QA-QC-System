@@ -1,4 +1,7 @@
+import type { SessionUser } from "@/lib/auth/types";
+
 export const AUDIT_PAGE_SIZE = 50;
+export const REPORT_EMAIL_AUDIT_GROUP = "report.send_email";
 
 export const AUDIT_ACTION_GROUPS = [
   { value: "", label: "ทุกหมวดเหตุการณ์" },
@@ -8,6 +11,7 @@ export const AUDIT_ACTION_GROUPS = [
   { value: "work_order", label: "ใบงานเรียกเข้า (Work Orders)" },
   { value: "unit_inspection", label: "การตรวจรายเครื่อง / Rework" },
   { value: "qa", label: "คิวสุ่มตรวจ QA & AQL" },
+  { value: REPORT_EMAIL_AUDIT_GROUP, label: "ประวัติส่งอีเมลรายงาน" },
   { value: "master", label: "ข้อมูลหลัก (Master Data)" },
   { value: "user", label: "ผู้ใช้และสิทธิ์ (Users / PIN)" },
   { value: "device", label: "อุปกรณ์ส่วนกลาง (Devices)" },
@@ -58,7 +62,8 @@ const ACTION_LABELS: Record<string, string> = {
   "report.approve": "QA Head อนุมัติและล็อกรายงาน",
   "report.reopen": "QA Head เปิดรายงานที่ล็อกแล้วใหม่",
   "report.return_unit": "ตีกลับเครื่องให้ผู้ตรวจแก้ไขข้อมูล",
-  "report.send_email": "ส่งรายงานผลการตรวจทางอีเมล",
+  "report.send_email": "ส่งอีเมลรายงานสำเร็จ",
+  "report.send_email.failure": "ส่งอีเมลรายงานไม่สำเร็จ",
   "master.create": "เพิ่มข้อมูลหลัก",
   "master.update": "แก้ไขข้อมูลหลัก",
   "master.disable": "ปิดใช้งานข้อมูลหลัก",
@@ -80,6 +85,10 @@ const ACTION_LABELS: Record<string, string> = {
 
 export function auditActionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action;
+}
+
+export function canViewReportEmailAudit(user: Pick<SessionUser, "roles" | "programRole">): boolean {
+  return user.roles.includes("ADMIN") || user.programRole === "ADMIN" || user.programRole === "DEV";
 }
 
 export type AuditQuery = {

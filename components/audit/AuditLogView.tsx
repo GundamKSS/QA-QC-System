@@ -10,6 +10,7 @@ import {
   AUDIT_ACTION_GROUPS,
   auditActionLabel,
   auditQueryString,
+  REPORT_EMAIL_AUDIT_GROUP,
   type AuditActionGroup,
   type AuditLogItem,
   type AuditQuery,
@@ -44,7 +45,7 @@ function actionBadgeTone(action: string): string {
   if (action.includes("failure") || action.includes("lock") || action.includes("cancel") || action.includes("deactivate") || action.includes("disable") || action.includes("forbidden")) {
     return "border-rose-500/40 bg-rose-950/40 text-rose-200";
   }
-  if (action.includes("success") || action.includes("open") || action.includes("create") || action.includes("activate") || action.includes("confirm") || action.includes("submit")) {
+  if (action === REPORT_EMAIL_AUDIT_GROUP || action.includes("success") || action.includes("open") || action.includes("create") || action.includes("activate") || action.includes("confirm") || action.includes("submit")) {
     return "border-emerald-500/40 bg-emerald-950/40 text-emerald-200";
   }
   if (action.includes("idle") || action.includes("return") || action.includes("rework") || action.includes("reset")) {
@@ -53,9 +54,47 @@ function actionBadgeTone(action: string): string {
   return "border-carbon-600 bg-carbon-900/70 text-ti-200";
 }
 
+function reportEmailDetails(item: AuditLogItem): Record<string, unknown> | null {
+  if (item.action !== REPORT_EMAIL_AUDIT_GROUP && item.action !== `${REPORT_EMAIL_AUDIT_GROUP}.failure`) return null;
+  try {
+    const detail: unknown = JSON.parse(item.detailJson ?? "null");
+    return detail && typeof detail === "object" && !Array.isArray(detail) ? detail as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+function emailDetailList(value: unknown): string {
+  return Array.isArray(value) ? value.filter((entry) => typeof entry === "string").join(", ") : "";
+}
+
+function ReportEmailDetails({ detail }: { detail: Record<string, unknown> }) {
+  const countText = (count: unknown) => typeof count === "number" ? `${count} คน (ประวัติเดิมไม่มีที่อยู่อีเมล)` : "—";
+  const rows = [
+    ["หัวข้ออีเมล", typeof detail.subject === "string" ? detail.subject : "—"],
+    ["เลขรายงาน", emailDetailList(detail.planNos) || "—"],
+    ["ถึง (To)", emailDetailList(detail.to) || countText(detail.toCount)],
+    ["สำเนาถึง (CC)", emailDetailList(detail.cc) || countText(detail.ccCount)],
+    ["ไฟล์แนบ", emailDetailList(detail.attachmentNames) || (Array.isArray(detail.attachmentNames) ? "ส่งเฉพาะลิงก์" : "—")],
+  ];
+
+  return (
+    <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)]">
+      {rows.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="font-medium text-ti-400">{label}</dt>
+          <dd className="min-w-0 break-words text-ti-100">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function AuditRowCard({ item }: { item: AuditLogItem }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetails = Boolean(item.beforeJson || item.afterJson || item.detailJson || item.userAgent || item.deviceId);
+  const emailDetails = reportEmailDetails(item);
+  const actorName = item.actorName || (typeof emailDetails?.senderName === "string" ? emailDetails.senderName : null);
 
   return (
     <li className="app-panel overflow-hidden rounded-panel border border-carbon-700 bg-carbon-800">
@@ -76,7 +115,7 @@ function AuditRowCard({ item }: { item: AuditLogItem }) {
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className="font-medium text-ti-100">
-              {item.actorName ? `${item.actorName} (${item.actorCode ?? "-"})` : (item.actorCode ?? "ไม่ระบุผู้ทำ")}
+              {actorName ? `${actorName} (${item.actorCode ?? "-"})` : (item.actorCode ?? "ไม่ระบุผู้ทำ")}
             </span>
             {item.ip && <span className="font-mono text-xs text-ti-400">IP: {item.ip}</span>}
           </div>
@@ -118,7 +157,7 @@ function AuditRowCard({ item }: { item: AuditLogItem }) {
             </div>
           )}
 
-          {item.detailJson && (
+          {emailDetails ? <ReportEmailDetails detail={emailDetails} /> : item.detailJson && (
             <div>
               <p className="mb-1 font-medium text-ti-400">ข้อมูลเพิ่มเติม (Detail)</p>
               <pre className="max-h-48 overflow-auto rounded-lg border border-carbon-700 bg-carbon-950/80 p-3 font-mono text-[11px] text-ti-200">
@@ -138,10 +177,11 @@ function AuditRowCard({ item }: { item: AuditLogItem }) {
   );
 }
 
-export function AuditLogView({ query }: { query: AuditQuery }) {
+export function AuditLogView({ query, showReportEmail }: { query: AuditQuery; showReportEmail: boolean }) {
   const router = useRouter();
   const { collapse } = useDynamicIslandActions();
   const { data, loading, error, reload } = useAuditLogs(query);
+  const actionGroups = AUDIT_ACTION_GROUPS.filter((group) => showReportEmail || group.value !== REPORT_EMAIL_AUDIT_GROUP);
 
   const [q, setQ] = useState(query.q);
   const [prevPropQ, setPrevPropQ] = useState(query.q);
@@ -195,7 +235,7 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
   const auditFilterCount =
     (query.q ? 1 : 0) + (query.group ? 1 : 0) + (query.from ? 1 : 0) + (query.to ? 1 : 0);
   const activeGroupLabel = query.group
-    ? AUDIT_ACTION_GROUPS.find((g) => g.value === query.group)?.label
+    ? actionGroups.find((g) => g.value === query.group)?.label
     : undefined;
 
   return (
@@ -221,7 +261,7 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
         expandedContent={
           <div className="space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-1.5">
-              {AUDIT_ACTION_GROUPS.map((g) => (
+              {actionGroups.map((g) => (
                 <button
                   key={g.value || "all"}
                   type="button"
@@ -323,7 +363,7 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
               }}
               className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-sm text-ti-50 focus:border-ember-500 focus:outline-none"
             >
-              {AUDIT_ACTION_GROUPS.map((opt) => (
+              {actionGroups.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>

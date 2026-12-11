@@ -1,7 +1,9 @@
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
 import { apiError, apiJson } from "@/lib/api/response";
-import { audit, auditContext } from "@/lib/auth/audit";
+import type { SessionUser } from "@/lib/auth/types";
+import { REPORT_EMAIL_STREAM, type ReportEmailEvent, type ReportEmailStage } from "@/lib/reports/email-progress";
+import { auditContext } from "@/lib/auth/audit";
 import { isMailerConfigured, sendGraphMail, type GraphMailAttachment } from "@/lib/auth/mailer";
 import {
   buildReportEmailHtml,
@@ -9,7 +11,9 @@ import {
   formatAttachmentSize,
   MAX_EMAIL_ATTACHMENT_BYTES,
   validateSendReportEmailPayload,
+  type ValidatedSendReportEmailPayload,
 } from "@/lib/reports/email";
+import { recordReportEmail } from "@/lib/reports/email-audit";
 import {
   buildCombinedReportsExcel,
   buildInspectionReportExcel,
@@ -21,6 +25,7 @@ import {
   buildInspectionReportPdf,
   buildReportsIndexPdf,
   optimizeReportsPhotosForAttachments,
+  ReportPdfUnavailableError,
 } from "@/lib/reports/pdf";
 import type { InspectionReportData, ReportsListItem } from "@/lib/reports/types";
 
@@ -92,14 +97,57 @@ export async function POST(request: Request) {
   }
 
   const { payload } = parsed;
+  if (request.headers.get("accept") !== REPORT_EMAIL_STREAM) {
+    return sendReportEmail(request, guard.user, at, payload, () => {});
+  }
 
+  const encoder = new TextEncoder();
+  let disconnected = false;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      function write(event: ReportEmailEvent) {
+        if (!disconnected) controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+      }
+      try {
+        const response = await sendReportEmail(request, guard.user, at, payload, (stage) => write({ type: "progress", stage }));
+        write({ type: "result", result: await response.json() });
+      } catch (error) {
+        console.error("[reports] email progress failed", error);
+        write({ type: "result", result: { status: "error", message: "ตรวจสอบผลการส่งไม่ได้ กรุณาตรวจประวัติการส่งก่อนลองอีกครั้ง" } });
+      } finally {
+        if (!disconnected) controller.close();
+      }
+    },
+    cancel() {
+      disconnected = true;
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": REPORT_EMAIL_STREAM,
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+      Vary: "Cookie, Accept",
+    },
+  });
+}
+
+async function sendReportEmail(
+  request: Request,
+  user: SessionUser,
+  at: number,
+  payload: ValidatedSendReportEmailPayload,
+  progress: (stage: ReportEmailStage) => void,
+) {
   try {
+    progress("prepare");
     const loaded = await Promise.all(payload.planIds.map((id) => loadInspectionReport(id)));
     const rawReports = loaded.filter((item): item is InspectionReportData => item !== null);
     if (rawReports.length === 0) {
       return apiError(404, "ไม่พบรายงานที่เลือกในระบบ", { at });
     }
 
+    if (payload.includePhotos && (payload.attachExcel || payload.attachPdf)) progress("photos");
     const reports =
       payload.includePhotos && (payload.attachExcel || payload.attachPdf)
         ? await optimizeReportsPhotosForAttachments(rawReports)
@@ -110,7 +158,42 @@ export async function POST(request: Request) {
     const listItems = reports.map(toListItem);
     const rawAttachments: Array<{ name: string; contentType: string; buf: Buffer }> = [];
 
+    const pdfAttachments: typeof rawAttachments = [];
+    if (payload.attachPdf) {
+      progress("pdf");
+      const pdfOpts = { includePhotos: payload.includePhotos, originUrl };
+      if (reports.length === 1) {
+        const rep = reports[0];
+        pdfAttachments.push({
+          name: safeFilename(`QIR_${rep.plan.planNo}_${rep.plan.modelCode}`, "pdf"),
+          contentType: PDF_MIME,
+          buf: await buildInspectionReportPdf(rep, pdfOpts),
+        });
+      } else if (payload.bundleMode === "combined") {
+        pdfAttachments.push({
+          name: safeFilename(`QA_QC_System_Reports_Combined_${today}`, "pdf"),
+          contentType: PDF_MIME,
+          buf: await buildCombinedReportsPdf(reports, listItems, pdfOpts),
+        });
+      } else {
+        pdfAttachments.push({
+          name: safeFilename(`00_QA_QC_System_Reports_Summary_${today}`, "pdf"),
+          contentType: PDF_MIME,
+          buf: await buildReportsIndexPdf(listItems),
+        });
+        for (const rep of reports) {
+          pdfAttachments.push({
+            name: safeFilename(`QIR_${rep.plan.planNo}_${rep.plan.modelCode}`, "pdf"),
+            contentType: PDF_MIME,
+            buf: await buildInspectionReportPdf(rep, pdfOpts),
+          });
+        }
+      }
+    }
+
     if (payload.attachExcel) {
+      progress("excel");
+      await new Promise<void>((resolve) => setImmediate(resolve));
       const excelOpts = { includePhotos: payload.includePhotos };
       if (reports.length === 1) {
         const rep = reports[0];
@@ -141,37 +224,7 @@ export async function POST(request: Request) {
       }
     }
 
-    if (payload.attachPdf) {
-      const pdfOpts = { includePhotos: payload.includePhotos, originUrl };
-      if (reports.length === 1) {
-        const rep = reports[0];
-        rawAttachments.push({
-          name: safeFilename(`QIR_${rep.plan.planNo}_${rep.plan.modelCode}`, "pdf"),
-          contentType: PDF_MIME,
-          buf: await buildInspectionReportPdf(rep, pdfOpts),
-        });
-      } else if (payload.bundleMode === "combined") {
-        rawAttachments.push({
-          name: safeFilename(`QA_QC_System_Reports_Combined_${today}`, "pdf"),
-          contentType: PDF_MIME,
-          buf: await buildCombinedReportsPdf(reports, listItems, pdfOpts),
-        });
-      } else {
-        rawAttachments.push({
-          name: safeFilename(`00_QA_QC_System_Reports_Summary_${today}`, "pdf"),
-          contentType: PDF_MIME,
-          buf: await buildReportsIndexPdf(listItems),
-        });
-        for (const rep of reports) {
-          rawAttachments.push({
-            name: safeFilename(`QIR_${rep.plan.planNo}_${rep.plan.modelCode}`, "pdf"),
-            contentType: PDF_MIME,
-            buf: await buildInspectionReportPdf(rep, pdfOpts),
-          });
-        }
-      }
-    }
-
+    rawAttachments.push(...pdfAttachments);
     const totalAttachmentBytes = rawAttachments.reduce((sum, item) => sum + item.buf.length, 0);
     if (totalAttachmentBytes > MAX_EMAIL_ATTACHMENT_BYTES) {
       return apiError(
@@ -190,46 +243,33 @@ export async function POST(request: Request) {
     const subject = payload.subject ?? defaultReportEmailSubject(reports);
     const html = buildReportEmailHtml({
       reports,
-      senderName: guard.user.fullName || guard.user.employeeCode,
-      senderCode: guard.user.employeeCode,
+      senderName: user.fullName || user.employeeCode,
+      senderCode: user.employeeCode,
       note: payload.note,
       originUrl,
       attachmentNames: attachments.map((a) => a.name),
     });
 
-    await sendGraphMail({
-      to: payload.to,
-      cc: payload.cc,
-      subject,
-      html,
-      attachments,
-      saveToSentItems: true,
-    });
-
     const planNos = reports.map((r) => r.plan.planNo);
-    audit(
-      {
-        action: "report.send_email",
-        employeeCode: guard.user.employeeCode,
-        userId: guard.user.id,
-        entity:
-          reports.length === 1
-            ? { type: "plans", id: String(reports[0].plan.id) }
-            : { type: "reports", id: planNos.join(",") },
-        detail: {
-          planNos,
-          toCount: payload.to.length,
-          ccCount: payload.cc.length,
-          attachExcel: payload.attachExcel,
-          attachPdf: payload.attachPdf,
-          bundleMode: payload.bundleMode,
-          includePhotos: payload.includePhotos,
-          attachmentCount: attachments.length,
-          totalAttachmentBytes,
-        },
-      },
-      auditContext(request.headers),
-    );
+    const attachmentNames = attachments.map((a) => a.name);
+    const context = auditContext(request.headers);
+    const history = { subject, planNos, to: payload.to, cc: payload.cc, attachmentNames };
+    progress("send");
+    try {
+      await sendGraphMail({
+        to: payload.to,
+        cc: payload.cc,
+        subject,
+        html,
+        attachments,
+        saveToSentItems: true,
+      });
+    } catch (error) {
+      await recordReportEmail(user, context, false, history);
+      throw error;
+    }
+    progress("record");
+    const historyRecorded = await recordReportEmail(user, context, true, history);
 
     return apiJson({
       status: "done",
@@ -237,10 +277,15 @@ export async function POST(request: Request) {
       sentCount: reports.length,
       recipientCount: payload.to.length + payload.cc.length,
       planNos,
-      attachmentNames: attachments.map((a) => a.name),
+      attachmentNames,
       totalAttachmentBytes,
+      historyRecorded,
     });
   } catch (error) {
+    if (error instanceof ReportPdfUnavailableError) {
+      console.error("[reports] PDF unavailable", error.message);
+      return apiError(503, "สร้าง PDF ฉบับเต็มไม่ได้ กรุณาติดต่อฝ่าย IT หรือใช้ปุ่มพิมพ์ / บันทึก PDF จากหน้ารายงาน", { at });
+    }
     if (error instanceof Error && error.message.startsWith("M365")) {
       return apiError(502, `ส่งอีเมลผ่าน Microsoft 365 ไม่สำเร็จ: ${error.message}`, { at });
     }

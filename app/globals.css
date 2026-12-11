@@ -152,12 +152,11 @@
 /* next/font exposes the families as CSS variables on <html>. */
 @theme inline {
   --font-sans: var(--font-plex-thai), ui-sans-serif, system-ui, sans-serif;
-  --font-sarabun: var(--font-sarabun), "TH Sarabun New", "TH SarabunPSK", Sarabun, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
 @utility font-sarabun {
-  font-family: var(--font-sarabun), "TH Sarabun New", "TH SarabunPSK", Sarabun, sans-serif;
+  font-family: var(--font-sarabun), Sarabun, "TH Sarabun New", sans-serif;
 }
 
 @layer base {
@@ -246,42 +245,8 @@
     to { opacity: 1; transform: none; }
   }
 
-  /* QCheck themed email dispatch animations */
-  .mail-plane-fly {
-    animation: mail-plane-fly 2.2s cubic-bezier(0.42, 0, 0.25, 1) infinite;
-  }
-  .mail-trail-dash {
-    stroke-dasharray: 6 6;
-    animation: mail-trail-dash 1.2s linear infinite;
-  }
-  .mail-progress-slide {
-    animation: mail-progress-slide 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  }
-  .mail-stamp-pop {
-    animation: mail-stamp-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  @keyframes mail-plane-fly {
-    0% { transform: translate(-10px, 6px) rotate(-6deg) scale(0.95); opacity: 0.85; }
-    50% { transform: translate(8px, -7px) rotate(4deg) scale(1.05); opacity: 1; }
-    100% { transform: translate(-10px, 6px) rotate(-6deg) scale(0.95); opacity: 0.85; }
-  }
-  @keyframes mail-trail-dash {
-    from { stroke-dashoffset: 24; }
-    to { stroke-dashoffset: 0; }
-  }
-  @keyframes mail-progress-slide {
-    0% { transform: translateX(-100%); }
-    100% { transform: translateX(300%); }
-  }
-  @keyframes mail-stamp-pop {
-    from { opacity: 0; transform: scale(0.72); }
-    to { opacity: 1; transform: scale(1); }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .auth-screen::after, .app-arrival, .home-enter > *,
-    .mail-plane-fly, .mail-trail-dash, .mail-progress-slide, .mail-stamp-pop { animation: none !important; }
+    .auth-screen::after, .app-arrival, .home-enter > * { animation: none !important; }
   }
 
   /* Brushed-titanium hairline along the top edge of a panel. */
@@ -305,7 +270,7 @@
   /* Official Document Typography — Pure Thai Sarabun for all document elements (screen & print) */
   .report-official-document,
   .report-official-document * {
-    font-family: var(--font-sarabun), "TH Sarabun New", "TH SarabunPSK", Sarabun, sans-serif !important;
+    font-family: var(--font-sarabun), Sarabun, "TH Sarabun New", sans-serif !important;
   }
 }
 
@@ -324,14 +289,13 @@
     padding: 0 !important;
     margin: 0 !important;
     box-shadow: none !important;
-    font-family: var(--font-sarabun), "TH Sarabun New", "TH SarabunPSK", Sarabun, sans-serif !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
   .report-official-document,
   .report-official-document * {
-    font-family: var(--font-sarabun), "TH Sarabun New", "TH SarabunPSK", Sarabun, sans-serif !important;
+    font-family: var(--font-sarabun), Sarabun, "TH Sarabun New", sans-serif !important;
   }
 
   .app-back-btn,

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AuditLogView } from "@/components/audit/AuditLogView";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
-import { parseAuditQuery } from "@/lib/audit/query";
+import { canViewReportEmailAudit, parseAuditQuery, REPORT_EMAIL_AUDIT_GROUP } from "@/lib/audit/query";
 import { requirePageAccess } from "@/lib/auth/dal";
 
 export const metadata: Metadata = {
@@ -20,7 +20,9 @@ export default function AuditLogPage({ searchParams }: { searchParams: AuditSear
 }
 
 async function AuditContent({ searchParams }: { searchParams: AuditSearch }) {
-  await requirePageAccess("audit", "/admin/audit");
+  const user = await requirePageAccess("audit", "/admin/audit");
+  const showReportEmail = canViewReportEmailAudit(user);
   const query = parseAuditQuery(await searchParams);
-  return <AuditLogView key={JSON.stringify(query)} query={query} />;
+  if (!showReportEmail && query.group === REPORT_EMAIL_AUDIT_GROUP) query.group = "";
+  return <AuditLogView key={JSON.stringify(query)} query={query} showReportEmail={showReportEmail} />;
 }

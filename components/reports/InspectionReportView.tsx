@@ -1,5 +1,6 @@
 "use client";
 
+import { MailIcon } from "@/components/ui/MailIcon";
 import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import Link from "next/link";
@@ -169,7 +170,7 @@ function InspectionReportContent({
     let timeout: number | undefined;
     try {
       await Promise.race([
-        Promise.allSettled(images.map((image) => image.decode())),
+        Promise.allSettled([document.fonts.ready, ...images.map((image) => image.decode())]),
         new Promise<void>((resolve) => { timeout = window.setTimeout(resolve, 3000); }),
       ]);
       if (printContent.current) window.print();
@@ -386,7 +387,6 @@ function InspectionReportContent({
   return (
     <div className="report-official-document font-sarabun min-w-0 w-full space-y-6 p-4 pb-12 sm:p-6 print:space-y-4 print:p-0">
       <PageIsland
-        back={canViewPlan ? undefined : { href: "/reports", label: "รายการรายงาน" }}
         title={`รายงาน ${plan.planNo}`}
         statusBadge={islandStatusBadge}
         hideExpandButton
@@ -484,9 +484,10 @@ function InspectionReportContent({
           <button
             type="button"
             onClick={() => setEmailModalOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-cyan-300 transition-all hover:bg-cyan-500 hover:text-black active:scale-95"
+            className="app-mail-action inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:text-sm"
           >
-            <span>✉ ส่งอีเมลรายงาน</span>
+            <MailIcon />
+            <span>ส่งอีเมลรายงาน</span>
           </button>
 
           <a

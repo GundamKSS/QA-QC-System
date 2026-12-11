@@ -1,7 +1,8 @@
 "use client";
 
+import { MailIcon } from "@/components/ui/MailIcon";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ProgramRole, Role } from "@/lib/auth/types";
 import { useReducedMotion } from "@/lib/hooks/useBrowserState";
@@ -18,6 +19,7 @@ import {
   isIslandSuppressedRoute,
   masterPageTitle,
   pageTitle,
+  previousWorkspaceEntry,
   shouldShowAppIsland,
 } from "@/components/shell/routeMeta";
 import "@/components/shell/dynamic-island-motion.css";
@@ -25,6 +27,12 @@ import "@/components/shell/dynamic-island-motion.css";
 type Props = {
   roles: Role[];
   programRole?: ProgramRole;
+};
+
+type WorkspaceNavigation = {
+  currentEntry: { index: number } | null;
+  entries(): { url: string | null; key: string; index: number }[];
+  traverseTo(key: string): { committed: Promise<unknown>; finished: Promise<unknown> };
 };
 
 export const ISLAND_HOVER_ENTER_MS = 180;
@@ -93,24 +101,7 @@ function StatusBadgePill({ badge }: { badge: IslandStatusBadge }) {
 
 function PrimaryActionIcon({ icon }: { icon?: "plus" | "arrow" | "print" | "mail" | "none" }) {
   if (icon === "arrow" || icon === "none") return null;
-  if (icon === "mail") {
-    return (
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <rect x="2" y="4" width="20" height="16" rx="2" />
-        <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-      </svg>
-    );
-  }
+  if (icon === "mail") return <MailIcon />;
   if (icon === "print") {
     return (
       <svg
@@ -196,6 +187,7 @@ function NoticeIcon({ tone }: { tone: IslandNoticeTone }) {
  */
 export function DynamicIsland({ roles, programRole }: Props) {
   const pathname = usePathname();
+  const router = useRouter();
   const { config, expanded, notice, setExpanded, collapse, notify, dismissNotice } =
     useDynamicIslandState();
   const reducedMotion = useReducedMotion();
@@ -382,6 +374,9 @@ export function DynamicIsland({ roles, programRole }: Props) {
   const activeFilters = config?.activeFilterCount ?? 0;
   const filterSummary = config?.filterSummary?.trim() || "";
   const secondaryAction = config?.secondaryAction;
+  const secondaryActionTone = secondaryAction?.icon === "mail"
+    ? "app-mail-action"
+    : "border border-cyan-600/40 bg-cyan-500/15 text-cyan-700 hover:bg-cyan-600 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600";
   const primaryAction = config?.primaryAction;
   const showExpandButton = hasExpandable && !config?.hideExpandButton;
   const hasNotice = Boolean(notice);
@@ -578,8 +573,22 @@ export function DynamicIsland({ roles, programRole }: Props) {
               {backTarget && (
                 <Link
                   href={backTarget.href}
-                  aria-label={`กลับไป${backTarget.label}`}
-                  title={`กลับไป${backTarget.label}`}
+                  aria-label="ย้อนกลับ"
+                  title="ย้อนกลับ"
+                  onNavigate={(event) => {
+                    const navigation = (window as Window & { navigation?: WorkspaceNavigation }).navigation;
+                    if (!navigation?.currentEntry) return;
+                    const currentUrl = new URL(window.location.href);
+                    const previous = previousWorkspaceEntry(navigation.entries(), navigation.currentEntry.index, currentUrl);
+                    if (!previous) return;
+
+                    event.preventDefault();
+                    const traversal = navigation.traverseTo(previous.key);
+                    void Promise.all([traversal.committed, traversal.finished]).catch((error: unknown) => {
+                      if (error instanceof DOMException && error.name === "AbortError") return;
+                      if (window.location.href === currentUrl.href) router.push(backTarget.href);
+                    });
+                  }}
                   className="app-island-btn app-island-back flex h-9 w-10 shrink-0 items-center justify-center rounded-full text-ti-100 hover:bg-carbon-700/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500"
                 >
                   <svg
@@ -746,7 +755,7 @@ export function DynamicIsland({ roles, programRole }: Props) {
                     aria-haspopup={secondaryAction.ariaHaspopup}
                     aria-label={secondaryAction.label}
                     title={secondaryAction.label}
-                    className={`app-island-btn h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-cyan-600/40 bg-cyan-500/15 px-3 text-xs font-semibold text-cyan-700 transition-colors hover:bg-cyan-600 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 ${
+                    className={`app-island-btn h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors ${secondaryActionTone} ${
                       showSideWing ? "hidden sm:flex" : "flex"
                     }`}
                   >
@@ -763,7 +772,7 @@ export function DynamicIsland({ roles, programRole }: Props) {
                     aria-haspopup={secondaryAction.ariaHaspopup}
                     aria-label={secondaryAction.label}
                     title={secondaryAction.label}
-                    className={`app-island-btn h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-cyan-600/40 bg-cyan-500/15 px-3 text-xs font-semibold text-cyan-700 transition-colors hover:bg-cyan-600 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600 ${
+                    className={`app-island-btn h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors ${secondaryActionTone} ${
                       showSideWing ? "hidden sm:flex" : "flex"
                     }`}
                   >

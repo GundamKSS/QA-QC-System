@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -30,45 +31,34 @@ export type PdfBuildOptions = {
   originUrl?: string;
 };
 
-// ─── Font Embedding (Local TH Sarabun & IBM Plex Mono) ───────────────────────
+export class ReportPdfUnavailableError extends Error {}
+
+// ─── Font Embedding (Sarabun) ────────────────────────────────────────────────
 
 let cachedFontFaceCss: string | null = null;
 
 function loadEmbeddedFontFaceCss(): string {
   if (cachedFontFaceCss !== null) return cachedFontFaceCss;
 
-  const fs = getRuntimeFs();
-  const fontsDir = [process.cwd(), "app", "fonts"].join(path.sep);
-  const specs: Array<{ family: string; file: string; weight: number }> = [
-    { family: "SarabunLocal", file: "sarabun-400.woff2", weight: 400 },
-    { family: "SarabunLocal", file: "sarabun-500.woff2", weight: 500 },
-    { family: "SarabunLocal", file: "sarabun-600.woff2", weight: 600 },
-    { family: "SarabunLocal", file: "sarabun-700.woff2", weight: 700 },
-    { family: "PlexMonoLocal", file: "ibm-plex-mono-400.woff2", weight: 400 },
-    { family: "PlexMonoLocal", file: "ibm-plex-mono-500.woff2", weight: 600 },
-  ];
-
-  const rules: string[] = [];
-  for (const spec of specs) {
-    try {
-      const fullPath = [fontsDir, spec.file].join(path.sep);
-      if (!fs.existsSync(fullPath)) continue;
-      const b64 = fs.readFileSync(fullPath).toString("base64");
-      rules.push(`
+  try {
+    const fonts = [
+      [400, readFileSync(path.join(process.cwd(), "app/fonts/sarabun-400.woff2"))],
+      [500, readFileSync(path.join(process.cwd(), "app/fonts/sarabun-500.woff2"))],
+      [600, readFileSync(path.join(process.cwd(), "app/fonts/sarabun-600.woff2"))],
+      [700, readFileSync(path.join(process.cwd(), "app/fonts/sarabun-700.woff2"))],
+    ] as const;
+    cachedFontFaceCss = fonts.map(([weight, font]) => `
         @font-face {
-          font-family: '${spec.family}';
-          src: url('data:font/woff2;base64,${b64}') format('woff2');
-          font-weight: ${spec.weight};
+          font-family: 'Sarabun';
+          src: url('data:font/woff2;base64,${font.toString("base64")}') format('woff2');
+          font-weight: ${weight};
           font-style: normal;
         }
-      `);
-    } catch {
-      // Fall back to system Thai fonts if font file cannot be read
-    }
+      `).join("\n");
+    return cachedFontFaceCss;
+  } catch (cause) {
+    throw new ReportPdfUnavailableError("Cannot load Sarabun fonts for the report PDF", { cause });
   }
-
-  cachedFontFaceCss = rules.join("\n");
-  return cachedFontFaceCss;
 }
 
 // ─── HTML Helpers (Matching Official A4 Print Document FM-QA-S15 Rev.02) ─────
@@ -188,12 +178,12 @@ function officialA4Stylesheet(): string {
       padding: 0;
       background: #ffffff;
       color: #0f172a;
-      font-family: 'SarabunLocal', 'Sarabun', 'TH Sarabun New', -apple-system, sans-serif;
-      font-size: 11px;
+      font-family: 'Sarabun', 'TH Sarabun New', sans-serif;
+      font-size: 12px;
       line-height: 1.45;
     }
     .mono {
-      font-family: 'PlexMonoLocal', ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
     }
     .doc-page {
       width: 100%;
@@ -1121,10 +1111,6 @@ ${bodyContent}
 // ─── Headless Chromium Renderer + Pure-JS Fallback ───────────────────────────
 
 function findChromiumExecutable(): string | null {
-  if (process.env.QCHECK_PDF_ENGINE === "fallback") return null;
-  // In Vitest unit tests, default to fast pure-JS fallback unless explicitly testing Chrome
-  if (process.env.VITEST && process.env.QCHECK_PDF_ENGINE !== "chrome") return null;
-
   const candidates = [
     process.env.CHROME_BIN,
     process.env.PUPPETEER_EXECUTABLE_PATH,
@@ -1227,16 +1213,16 @@ function buildMinimalFallbackPdf(lines: string[]): Buffer {
 }
 
 async function renderFullHtmlToPdfBuffer(title: string, bodyHtml: string, fallbackLines: string[]): Promise<Buffer> {
+  // The fixture is ASCII-only and must never be delivered as an official report.
+  if (process.env.VITEST && process.env.QCHECK_PDF_ENGINE !== "chrome") return buildMinimalFallbackPdf(fallbackLines);
   const html = wrapFullHtmlDocument(title, bodyHtml);
   const chromeBin = findChromiumExecutable();
-  if (chromeBin) {
-    try {
-      return await renderHtmlToPdfViaChromium(html, chromeBin);
-    } catch {
-      // Fall through to pure-JS PDF fallback if headless Chromium fails
-    }
+  if (!chromeBin) throw new ReportPdfUnavailableError("Chromium is not installed for report PDF generation");
+  try {
+    return await renderHtmlToPdfViaChromium(html, chromeBin);
+  } catch (cause) {
+    throw new ReportPdfUnavailableError("Cannot render the official report PDF", { cause });
   }
-  return buildMinimalFallbackPdf(fallbackLines);
 }
 
 // ─── Public PDF Builders ─────────────────────────────────────────────────────

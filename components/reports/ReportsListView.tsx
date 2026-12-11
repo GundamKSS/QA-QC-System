@@ -1,5 +1,6 @@
 "use client";
 
+import { MailIcon } from "@/components/ui/MailIcon";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AppBack } from "@/components/ui/AppBack";
@@ -455,16 +456,13 @@ export function ReportsListView() {
                 setEmailModalOpen(true);
               }
             }}
-            className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-control px-3.5 text-xs font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm ${
-              selectedTargets.length > 0
-                ? "bg-ember-500 text-black hover:bg-ember-400"
-                : "border border-cyan-500/50 bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500 hover:text-black"
-            }`}
+            className="app-mail-action inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-control px-3.5 text-xs font-semibold shadow-sm transition-colors disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
           >
+            <MailIcon />
             <span>
               {selectedTargets.length > 0
-                ? `✉ ส่งอีเมล (${selectedTargets.length} รายการ)`
-                : "✉ เลือกส่งอีเมลหลายรายการ"}
+                ? `ส่งอีเมล (${selectedTargets.length} รายการ)`
+                : "เลือกส่งอีเมลหลายรายการ"}
             </span>
           </button>
           <a

@@ -1,3 +1,18 @@
+.app-mail-action {
+  border: 1px solid transparent;
+  background-color: #0072c6;
+  color: #fff;
+}
+
+.app-mail-action:hover:not(:disabled) {
+  background-color: #005a9e;
+}
+
+.app-mail-action:focus-visible {
+  outline: 2px solid #0072c6;
+  outline-offset: 2px;
+}
+
 /* Oryzo-inspired material palette: warm paper, forest green and terracotta.
    Scoped tokens let every existing workspace page share the same treatment. */
 @layer base {

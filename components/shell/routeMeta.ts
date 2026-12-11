@@ -7,6 +7,24 @@ export type BackTarget = {
   label: string;
 };
 
+const WORKSPACE_PATH = /^\/(?:home|reports|plans|jobs|history|master|qa-queue|alerts|inspections|more|scan|admin|settings)(?:\/|$)/;
+
+/** Skip query/hash changes on the current screen, but stop at an auth or non-workspace page. */
+export function previousWorkspaceEntry<T extends { key: string; index: number; url: string | null }>(
+  entries: readonly T[],
+  currentIndex: number,
+  currentUrl: URL,
+): T | undefined {
+  const currentPath = currentUrl.pathname.replace(/\/$/, "");
+  for (let i = currentIndex - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry?.url || entry.index !== i) return;
+    const url = new URL(entry.url);
+    if (url.origin !== currentUrl.origin || !WORKSPACE_PATH.test(url.pathname)) return;
+    if (url.pathname.replace(/\/$/, "") !== currentPath) return entry;
+  }
+}
+
 /** Title of the current place, taken from the same nav data as the tabs and sidebar. */
 export function pageTitle(pathname: string, roles: Role[], programRole?: ProgramRole): string {
   const items = [
@@ -31,7 +49,7 @@ export function masterPageTitle(pathname: string): string | undefined {
   return undefined;
 }
 
-/** Back destination & label shared by TopAppBar and the global Dynamic Island. */
+/** Fallback for the global Dynamic Island when there is no previous workspace screen. */
 export function getBackTarget(pathname: string): BackTarget | null {
   if (pathname === "/home" || pathname === "/" || pathname === "/login" || pathname === "/change-password") {
     return null;
@@ -57,8 +75,7 @@ export function getBackTarget(pathname: string): BackTarget | null {
     return { href: `/plans/${id}?tab=work`, label: "แผนงาน" };
   }
   if (/^\/plans\/\d+\/report$/i.test(pathname)) {
-    const id = pathname.split("/")[2];
-    return { href: `/plans/${id}`, label: "รายละเอียดแผน" };
+    return { href: "/reports", label: "รายการรายงาน" };
   }
   if (/^\/plans\/\d+$/i.test(pathname) || pathname === "/plans/new") {
     return { href: "/plans", label: "รายการแผน" };

@@ -4,6 +4,7 @@ import { dbConfigured } from "@/lib/db/config";
 import { getPool } from "@/lib/db/pool";
 import {
   AUDIT_PAGE_SIZE,
+  REPORT_EMAIL_AUDIT_GROUP,
   bangkokDayEndExclusiveUtc,
   bangkokDayStartUtc,
   type AuditLogItem,
@@ -32,7 +33,7 @@ type AuditDbRow = {
  * Loads paginated append-only audit trail rows from `dbo.audit_logs` (FR-AUD-01/03).
  * Uses parameterized SQL predicates and Bangkok-timezone date boundaries.
  */
-export async function loadAuditLogs(query: AuditQuery): Promise<AuditLogPayload> {
+export async function loadAuditLogs(query: AuditQuery, includeReportEmail: boolean): Promise<AuditLogPayload> {
   if (!dbConfigured()) {
     return {
       items: [],
@@ -47,6 +48,8 @@ export async function loadAuditLogs(query: AuditQuery): Promise<AuditLogPayload>
   const pool = await getPool();
   const where: string[] = ["1 = 1"];
   const req = pool.request();
+  const reportEmailPredicate = "(a.[action] = 'report.send_email' OR a.[action] LIKE 'report.send[_]email.%')";
+  if (!includeReportEmail) where.push(`NOT ${reportEmailPredicate}`);
 
   if (query.q) {
     where.push(`(
@@ -56,13 +59,16 @@ export async function loadAuditLogs(query: AuditQuery): Promise<AuditLogPayload>
       OR a.entity_type LIKE @q ESCAPE '\\'
       OR a.entity_id LIKE @q ESCAPE '\\'
       OR a.ip LIKE @q ESCAPE '\\'
+      ${includeReportEmail ? `OR (${reportEmailPredicate} AND a.detail_json LIKE @q ESCAPE '\\')` : ""}
     )`);
     const escaped = query.q.replace(/[%_\\]/g, "\\$&");
     req.input("q", sql.NVarChar(120), `%${escaped}%`);
   }
 
   if (query.group) {
-    if (query.group === "logout") {
+    if (query.group === REPORT_EMAIL_AUDIT_GROUP) {
+      where.push(reportEmailPredicate);
+    } else if (query.group === "logout") {
       where.push(`(a.[action] = 'logout' OR a.[action] LIKE 'logout.%')`);
     } else {
       where.push(`a.[action] LIKE @groupPrefix`);

@@ -284,94 +284,83 @@ export function buildReportEmailHtml(params: {
     timeStyle: "short",
   }).format(new Date());
 
-  const rowsHtml = params.reports
-    .map((rep) => {
-      const p = rep.plan;
-      const reportUrl = `${params.originUrl.replace(/\/$/, "")}/plans/${p.id}/report`;
-      const defectCount = rep.defectBreakdown.length;
-      const statusText = planStatusLabel(p.status as PlanStatus);
-      return `
+  const reportCards = params.reports.map(({ plan, qcSummary, qaSummary, defectBreakdown }) => {
+    const reportUrl = escapeHtml(`${params.originUrl.replace(/\/$/, "")}/plans/${plan.id}/report`);
+    const statusColor = plan.status === "COMPLETED" ? "#1e6b47" : "#78350f";
+
+    return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff9ed" style="border:1px solid #d5d5c5;border-radius:8px;">
         <tr>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; font-family: ui-monospace, monospace; font-weight: 700;">
-            <a href="${escapeHtml(reportUrl)}" style="color: #c2410c; text-decoration: none;">${escapeHtml(p.planNo)}</a>
-          </td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb;">
-            <div style="font-weight: 600; color: #111827;">${escapeHtml(p.modelCode)}</div>
-            <div style="font-size: 12px; color: #6b7280;">${escapeHtml(p.docType)} ${escapeHtml(p.docNo)} · ${escapeHtml(p.vendorName ?? "ในประเทศ")}</div>
-          </td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: center; font-family: ui-monospace, monospace;">${p.lotQty}</td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: center; font-family: ui-monospace, monospace;">
-            QC ${rep.qcSummary.totalInspected}/${p.qcRequired}<br/>
-            <span style="color: #0e7490;">QA ${rep.qaSummary.totalSampled}/${p.qaRequired}</span>
-          </td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: center; font-weight: 600; color: ${defectCount > 0 ? "#b45309" : "#15803d"};">
-            ${defectCount} อาการ
-          </td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: center;">
-            <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: ${p.status === "COMPLETED" ? "#dcfce7" : "#fef3c7"}; color: ${p.status === "COMPLETED" ? "#166534" : "#92400e"};">
-              ${escapeHtml(statusText)}
-            </span>
-          </td>
-          <td style="padding: 10px 12px; border-bottom: 1px solid #e5e7eb; text-align: right;">
-            <a href="${escapeHtml(reportUrl)}" style="display: inline-block; padding: 6px 12px; border-radius: 8px; background: #ea580c; color: #ffffff; font-size: 12px; font-weight: 600; text-decoration: none;">เปิดรายงาน</a>
+          <td style="padding:16px 18px 12px;">
+            <p style="margin:0 0 4px;font-size:13px;color:#53624c;">เลขที่แผน <strong>${escapeHtml(plan.planNo)}</strong></p>
+            <p style="margin:0 0 4px;font-size:20px;line-height:1.35;font-weight:700;color:#263c2e;overflow-wrap:anywhere;">${escapeHtml(plan.modelCode)}</p>
+            <p style="margin:0;font-size:13px;line-height:1.5;color:#53624c;overflow-wrap:anywhere;">
+              ${escapeHtml(plan.docType)} ${escapeHtml(plan.docNo)}<br>${escapeHtml(plan.vendorName ?? "ในประเทศ")}
+            </p>
           </td>
         </tr>
-      `.trim();
-    })
-    .join("\n");
+        <tr>
+          <td bgcolor="#f8f2e6" style="padding:12px 18px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:13px;line-height:1.5;">
+              <tr>
+                <td width="50%" valign="top" style="padding:0 8px 4px 0;color:#53624c;">ขนาดล็อต <strong style="color:#263c2e;">${plan.lotQty} เครื่อง</strong></td>
+                <td width="50%" valign="top" style="padding:0 0 4px;color:#53624c;">ข้อบกพร่อง <strong style="color:#263c2e;">${defectBreakdown.length} อาการ</strong></td>
+              </tr>
+              <tr>
+                <td valign="top" style="padding-right:8px;color:#53624c;">ตรวจ QC <strong style="color:#263c2e;">${qcSummary.totalInspected}/${plan.qcRequired}</strong></td>
+                <td valign="top" style="color:#53624c;">สุ่ม QA <strong style="color:#263c2e;">${qaSummary.totalSampled}/${plan.qaRequired}</strong></td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding:14px 18px 16px;">
+            <p style="margin:0 0 10px;font-size:13px;line-height:1.45;color:#53624c;">สถานะ <strong style="color:${statusColor};">${escapeHtml(planStatusLabel(plan.status as PlanStatus))}</strong></p>
+            <table role="presentation" cellpadding="0" cellspacing="0">
+              <tr><td align="center" bgcolor="#a34922" style="border-radius:5px;mso-padding-alt:11px 18px;">
+                <a href="${reportUrl}" style="display:inline-block;padding:11px 18px;mso-padding-alt:0;border-radius:5px;background-color:#a34922;color:#fff9ed;font-size:14px;line-height:20px;font-weight:700;text-decoration:none;">เปิดรายงาน</a>
+              </td></tr>
+            </table>
+          </td>
+        </tr>
+      </table>`;
+  });
 
-  const attachmentsHtml =
-    params.attachmentNames.length > 0
-      ? `
-        <div style="margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; font-size: 12px; color: #166534;">
-          <strong>ไฟล์แนบมากับอีเมลนี้ (${params.attachmentNames.length} ไฟล์):</strong>
-          ${params.attachmentNames.map((n) => `<span style="font-family: ui-monospace, monospace; margin-left: 6px;">${escapeHtml(n)}</span>`).join(", ")}
-        </div>
-      `
-      : "";
+  const attachments = params.attachmentNames.map((name) =>
+    `<div style="margin-top:5px;font-size:13px;overflow-wrap:anywhere;word-break:break-word;">${escapeHtml(name)}</div>`,
+  ).join("");
 
+  // QCheck sand colors are inlined because mail clients cannot load the app theme.
   return `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Sarabun', sans-serif; max-width: 760px; margin: 0 auto; padding: 24px; color: #111827; background-color: #f6f3ec;">
-      <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 28px;">
-        <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; color: #c2410c; letter-spacing: 0.04em;">
-          TIRAWAT AIR COMPRESSORS · QA &amp; QC SYSTEM QUALITY REPORT
-        </p>
-        <h2 style="margin: 0 0 8px; font-size: 20px; color: #1f3a2e;">
-          รายงานผลการตรวจสอบคุณภาพ (${params.reports.length} รายการ)
-        </h2>
-        <p style="margin: 0 0 16px; font-size: 13px; color: #4b5563;">
-          ส่งโดย <strong>${safeSender}</strong> (${escapeHtml(params.senderCode)}) · เมื่อ ${escapeHtml(sentAt)}
-        </p>
-
-        ${
-          safeNote
-            ? `<div style="margin: 0 0 18px; padding: 14px 16px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; font-size: 13px; line-height: 1.6; color: #7c2d12;">${safeNote}</div>`
-            : ""
-        }
-
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-          <thead>
-            <tr style="background: #1f3a2e; color: #ffffff; text-align: left;">
-              <th style="padding: 10px 12px;">เลขที่แผน</th>
-              <th style="padding: 10px 12px;">รุ่น / เอกสาร</th>
-              <th style="padding: 10px 12px; text-align: center;">ล็อต</th>
-              <th style="padding: 10px 12px; text-align: center;">QC / QA</th>
-              <th style="padding: 10px 12px; text-align: center;">Defect</th>
-              <th style="padding: 10px 12px; text-align: center;">สถานะ</th>
-              <th style="padding: 10px 12px; text-align: right;">ลิงก์</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml}
-          </tbody>
-        </table>
-
-        ${attachmentsHtml}
-
-        <p style="margin: 20px 0 0; font-size: 12px; color: #6b7280; border-top: 1px solid #f3f4f6; padding-top: 14px;">
-          อีเมลนี้ส่งอัตโนมัติจากระบบ QA &amp; QC System — สามารถกดปุ่ม "เปิดรายงาน" เพื่อดูรูปหลักฐานและพิมพ์เอกสาร PDF (A4) ในระบบได้ทันที
-        </p>
-      </div>
+    <div lang="th" style="font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:14px;line-height:1.5;color:#263c2e;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f1ebdf">
+        <tr><td align="center" style="padding:16px 10px;">
+          <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;text-align:left;">
+            <tr><td bgcolor="#263c2e" style="padding:18px 20px;color:#fff9ed;border-radius:8px 8px 0 0;">
+              <p style="margin:0 0 6px;color:#e6ddce;font-size:12px;font-weight:700;">TIRAWAT AIR COMPRESSORS · QA &amp; QC SYSTEM</p>
+              <h1 style="margin:0;font-size:22px;line-height:1.4;font-weight:700;color:#fff9ed;">รายงานผลการตรวจสอบคุณภาพ</h1>
+            </td></tr>
+            <tr><td bgcolor="#fff9ed" style="padding:16px 16px 6px;border:1px solid #d5d5c5;border-top:0;">
+              <p style="margin:0 0 12px;font-size:14px;color:#53624c;">
+                <strong style="color:#263c2e;">${params.reports.length} รายการ</strong><br>
+                ส่งโดย ${safeSender} (${escapeHtml(params.senderCode)}) · ${escapeHtml(sentAt)}
+              </p>
+              ${safeNote ? `<div style="margin:0 0 14px;padding:12px 14px;background:#f8f2e6;border-left:3px solid #a34922;font-size:14px;line-height:1.55;"><strong>ข้อความจากผู้ส่ง</strong><br>${safeNote}</div>` : ""}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                ${reportCards.map((card) => `<tr><td style="padding-bottom:12px;">${card}</td></tr>`).join("")}
+              </table>
+              ${attachments ? `<div style="margin:2px 0 12px;padding:12px 14px;background:#f8f2e6;border:1px solid #d5d5c5;border-radius:6px;color:#53624c;">
+                <strong style="color:#263c2e;">ไฟล์แนบ (${params.attachmentNames.length} ไฟล์)</strong>${attachments}
+              </div>` : ""}
+            </td></tr>
+            <tr><td style="padding:12px 6px 0;font-size:12px;line-height:1.5;color:#53624c;">
+              ส่งอัตโนมัติจาก QA &amp; QC System
+            </td></tr>
+          </table>
+          <!--[if mso]></td></tr></table><![endif]-->
+        </td></tr>
+      </table>
     </div>
   `.trim();
 }
