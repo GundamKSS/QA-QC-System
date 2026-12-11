@@ -142,3 +142,54 @@ export function deriveDefectSeverity(
 export function buildCounts(def: MasterDef): Query {
   return { text: `SELECT COUNT(*) AS total, ISNULL(SUM(CAST(is_active AS INT)), 0) AS active FROM dbo.${def.table}`, params: [] };
 }
+
+/** Active plan statuses that have not yet finished and should follow model/template updates. */
+export const ACTIVE_PLAN_STATUSES_SQL = "('OPEN', 'ASSIGNED', 'QC_IN_PROGRESS', 'QA_PENDING', 'QA_IN_PROGRESS', 'ON_HOLD')";
+
+/** Syncs active plans' pinned QC/QA template versions to match the model's current templates. */
+export function buildSyncModelPlanTemplates(modelId: number): Query {
+  return {
+    text: `UPDATE p
+   SET p.qc_template_version_id = qct.current_version_id,
+       p.qa_template_version_id = qat.current_version_id,
+       p.updated_at = SYSUTCDATETIME()
+  FROM dbo.plans p
+  JOIN dbo.models m ON m.id = p.model_id
+  LEFT JOIN dbo.checklist_templates qct ON qct.id = m.qc_template_id
+  LEFT JOIN dbo.checklist_templates qat ON qat.id = m.qa_template_id
+ WHERE p.model_id = @modelId
+   AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+   AND (
+     ISNULL(p.qc_template_version_id, -1) <> ISNULL(qct.current_version_id, -1)
+     OR ISNULL(p.qa_template_version_id, -1) <> ISNULL(qat.current_version_id, -1)
+   )`,
+    params: [{ name: "modelId", kind: "int", value: modelId }],
+  };
+}
+
+/**
+ * Syncs unstarted IN_PROGRESS inspections (0 item_results AND no saved draft) on active plans
+ * to the model's newly linked template version. Inspections with an active draft are intentionally
+ * left untouched so the runner UI can notify the inspector and migrate/reset safely.
+ */
+export function buildSyncUnstartedInspections(modelId: number): Query {
+  return {
+    text: `UPDATE ui
+   SET ui.template_version_id = CASE WHEN ui.role = 'QA' THEN qat.current_version_id ELSE qct.current_version_id END,
+       ui.updated_at = SYSUTCDATETIME()
+  FROM dbo.unit_inspections ui
+  JOIN dbo.plans p ON p.id = ui.plan_id
+  JOIN dbo.models m ON m.id = p.model_id
+  LEFT JOIN dbo.checklist_templates qct ON qct.id = m.qc_template_id
+  LEFT JOIN dbo.checklist_templates qat ON qat.id = m.qa_template_id
+ WHERE p.model_id = @modelId
+   AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+   AND ui.status = 'IN_PROGRESS'
+   AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
+   AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
+   AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+   AND (CASE WHEN ui.role = 'QA' THEN qat.current_version_id ELSE qct.current_version_id END) IS NOT NULL
+   AND ui.template_version_id <> (CASE WHEN ui.role = 'QA' THEN qat.current_version_id ELSE qct.current_version_id END)`,
+    params: [{ name: "modelId", kind: "int", value: modelId }],
+  };
+}

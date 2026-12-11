@@ -1,0 +1,45 @@
+.app-island-anchor {
+  top: max(.5rem, env(safe-area-inset-top));
+  pointer-events: none;
+  transform: translateY(-8px);
+  transition: transform 240ms cubic-bezier(.2,.7,.3,1);
+}
+
+.app-island-anchor[data-visible="true"] {
+  transform: translateY(0);
+}
+
+.app-dynamic-island {
+  --island-visible-blur: 8px;
+  --island-blur: var(--island-visible-blur);
+  opacity: 1;
+  transition:
+    width 420ms cubic-bezier(.22,1,.36,1),
+    border-radius 340ms ease,
+    border-color 320ms ease,
+    box-shadow 320ms ease,
+    background-color 320ms ease,
+    opacity 200ms ease-out,
+    -webkit-backdrop-filter 240ms ease-out,
+    backdrop-filter 240ms ease-out;
+}
+
+html[data-display-mode="balanced"] .app-dynamic-island {
+  --island-visible-blur: 5px;
+}
+
+/* Fade the capsule itself so that its backdrop can sample the page during the transition. */
+.app-dynamic-island[data-visible="false"] {
+  --island-blur: 0px;
+  opacity: 0;
+}
+
+html:not([data-display-mode="lite"]) .app-dynamic-island {
+  -webkit-backdrop-filter: blur(var(--island-blur)) !important;
+  backdrop-filter: blur(var(--island-blur)) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-island-anchor,
+  .app-dynamic-island { transition: none; }
+}

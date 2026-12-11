@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { CameraScanDialog } from "@/components/scan/CameraScanDialog";
@@ -7,6 +8,7 @@ import { StartInspectionModal, type WorkOrderInfo } from "@/components/inspectio
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useJobsData } from "@/components/jobs/useJobsData";
+import { checkStickerScanCode } from "@/lib/plans/qr";
 import { OPEN_WORK_ORDER_STATUSES } from "@/lib/plans/rules";
 import { isJobCompletedForUser } from "@/lib/scan/rules";
 import type { JobItem } from "@/lib/plans/jobs";
@@ -17,9 +19,10 @@ import { useDisplayMode } from "@/lib/display-mode/store";
 
 type ScanViewProps = {
   side?: "QA" | "QC";
+  canOpenPlan?: boolean;
 };
 
-export function ScanView({ side }: ScanViewProps = {}) {
+export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
   const { effectiveMode } = useDisplayMode();
   const { data: jobsPayload, loading: jobsLoading, error: jobsError, reload: reloadJobs } = useJobsData("mine", null, side);
 
@@ -33,6 +36,11 @@ export function ScanView({ side }: ScanViewProps = {}) {
   const [inspectingJob, setInspectingJob] = useState<WorkOrderInfo | null>(null);
 
   const me = jobsPayload?.me ?? null;
+  const allowOpenPlan = canOpenPlan || Boolean(scanResult?.canOpenPlan);
+  const quickOpenPlanHref =
+    scanResult?.kind === "INTERNAL_PUMP" && !scanResult.existingPlan
+      ? `/plans/new?qr=${encodeURIComponent(scanResult.rawCode)}`
+      : "/plans/new";
 
   // Active open jobs available for inspection (filtering out jobs where the user already completed their quota or is not an assignee)
   const availableJobs: JobItem[] = (scanResult?.availableJobs ?? jobsPayload?.jobs ?? []).filter(
@@ -45,6 +53,13 @@ export function ScanView({ side }: ScanViewProps = {}) {
   async function handleLookup(code: string, mode: SerialEntryMode) {
     const trimmed = code.trim();
     if (!trimmed) return;
+
+    const checked = checkStickerScanCode(trimmed);
+    if (checked !== true) {
+      setLookupError(checked);
+      setScanResult(null);
+      return;
+    }
 
     setLookingUp(true);
     setLookupError(null);
@@ -117,11 +132,22 @@ export function ScanView({ side }: ScanViewProps = {}) {
     <div className="mx-auto max-w-2xl px-4 py-6 space-y-4">
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
       {/* Page Title */}
-      <div className="mb-6">
-        <h1 className="text-xl font-bold tracking-tight text-ti-50 sm:text-2xl">สแกนตรวจเครื่อง</h1>
-        <p className="mt-1 text-xs text-ti-400 sm:text-sm">
-          สแกน QR หรือบาร์โค้ดเพื่อเปิดใบงาน
-        </p>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-ti-50 sm:text-2xl">สแกนตรวจเครื่อง</h1>
+          <p className="mt-1 text-xs text-ti-400 sm:text-sm">
+            สแกน QR หรือบาร์โค้ดเพื่อเปิดใบงาน
+          </p>
+        </div>
+        {allowOpenPlan && (
+          <Link
+            href={quickOpenPlanHref}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-control border border-ember-500/60 bg-ember-500/10 px-3.5 text-xs font-semibold text-ember-400 transition hover:bg-ember-500/20 sm:text-sm"
+          >
+            <span aria-hidden="true">+</span>
+            <span>เปิดแผนตรวจ</span>
+          </Link>
+        )}
       </div>
 
       {jobsError && <LoadError message={jobsError} onRetry={reloadJobs} />}
@@ -130,7 +156,8 @@ export function ScanView({ side }: ScanViewProps = {}) {
       {cameraOpen && (
         <CameraScanDialog
           title="สแกน QR / บาร์โค้ดเครื่อง"
-          hint="เล็งกล้องไปที่ QR หรือบาร์โค้ดบนตัวเครื่อง"
+          hint="เล็งกล้องไปที่ QR ฝั่งขวา หรือบาร์โค้ดบนตัวเครื่อง"
+          check={checkStickerScanCode}
           onRead={handleCameraRead}
           onClose={() => setCameraOpen(false)}
         />
@@ -252,7 +279,7 @@ export function ScanView({ side }: ScanViewProps = {}) {
               </div>
               <div className="rounded-control bg-carbon-900/60 p-2.5">
                 <span className="block text-[11px] text-ti-400">แผนก / วันที่</span>
-                <span className="text-ti-200">MT-{scanResult.parsed.department} · {scanResult.parsed.productionDate}</span>
+                <span className="text-ti-200">แผนก {scanResult.parsed.department} · {scanResult.parsed.productionDate}</span>
               </div>
             </div>
 
@@ -298,11 +325,45 @@ export function ScanView({ side }: ScanViewProps = {}) {
               </div>
             ) : (
               /* Sub-case 3: In-house pump but no active job found */
-              <div className="mt-5 rounded-card border border-ti-700 bg-carbon-900/80 p-4 text-xs text-ti-300">
-                <p className="font-semibold text-ti-100">ไม่พบใบงาน WO {scanResult.parsed.woNo} ในงานของคุณ</p>
-                <p className="mt-1 text-ti-400">
-                  เลือกใบงานด้านล่างเพื่อตรวจ Serial {scanResult.parsed.serial}
-                </p>
+              <div className="mt-5 space-y-3 rounded-card border border-ti-700 bg-carbon-900/80 p-4 text-xs text-ti-300">
+                <div>
+                  <p className="font-semibold text-ti-100">
+                    {allowOpenPlan && scanResult.existingPlan
+                      ? `มีแผนตรวจ ${scanResult.existingPlan.planNo} สำหรับ WO ${scanResult.parsed.woNo} อยู่แล้ว`
+                      : `ไม่พบใบงาน WO ${scanResult.parsed.woNo} ในงานของคุณ`}
+                  </p>
+                  <p className="mt-1 text-ti-400">
+                    {allowOpenPlan && scanResult.existingPlan
+                      ? "เปิดดูแผนเพื่อเปิดใบงานหรือมอบหมายผู้ตรวจ หรือเลือกใบงานด้านล่าง"
+                      : availableJobs.length > 0
+                        ? `เลือกใบงานด้านล่างเพื่อตรวจ Serial ${scanResult.parsed.serial}`
+                        : `ยังไม่มีใบงานที่เปิดค้างสำหรับ Serial ${scanResult.parsed.serial}`}
+                  </p>
+                </div>
+
+                {allowOpenPlan &&
+                  (scanResult.existingPlan ? (
+                    <Link
+                      href={`/plans/${scanResult.existingPlan.id}?tab=work`}
+                      className="flex min-h-11 w-full items-center justify-center gap-2 rounded-control app-primary-action bg-ember-500 px-4 py-2.5 text-sm font-semibold text-carbon-950 shadow-sm transition hover:bg-ember-400 active:scale-[0.99]"
+                    >
+                      <span>ไปที่แผน {scanResult.existingPlan.planNo} เพื่อเปิดใบงาน</span>
+                      <span aria-hidden="true">→</span>
+                    </Link>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Link
+                        href={`/plans/new?qr=${encodeURIComponent(scanResult.rawCode)}`}
+                        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-control app-primary-action bg-ember-500 px-4 py-2.5 text-sm font-semibold text-carbon-950 shadow-sm transition hover:bg-ember-400 active:scale-[0.99]"
+                      >
+                        <span aria-hidden="true">+</span>
+                        <span>เปิดแผนตรวจสำหรับ WO {scanResult.parsed.woNo} ทันที</span>
+                      </Link>
+                      <p className="text-[11px] text-ti-400">
+                        ระบบจะเติมเลข WO แผนก รุ่น และวันที่จากสติ๊กเกอร์นี้ให้อัตโนมัติ (ไม่ต้องสแกนซ้ำ)
+                      </p>
+                    </div>
+                  ))}
               </div>
             )}
           </div>
@@ -363,9 +424,20 @@ export function ScanView({ side }: ScanViewProps = {}) {
               <span className="font-mono text-base font-bold text-ti-50">{scanResult.serial}</span>
             </div>
 
-            <p className="mt-4 text-xs font-medium text-ti-200">
-              เลือกใบงานที่ต้องการตรวจ:
-            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-medium text-ti-200">
+                เลือกใบงานที่ต้องการตรวจ:
+              </p>
+              {allowOpenPlan && (
+                <Link
+                  href="/plans/new"
+                  className="inline-flex min-h-9 items-center gap-1 rounded-control border border-ember-500/60 bg-ember-500/10 px-3 text-xs font-semibold text-ember-400 transition hover:bg-ember-500/20"
+                >
+                  <span aria-hidden="true">+</span>
+                  <span>เปิดแผนตรวจใหม่</span>
+                </Link>
+              )}
+            </div>
           </div>
 
           {/* Job Selection Cards for Imported / Generic */}
@@ -393,8 +465,17 @@ export function ScanView({ side }: ScanViewProps = {}) {
               ))}
             </div>
           ) : (
-            <div className="rounded-card border border-carbon-700 bg-carbon-800/60 p-6 text-center text-xs text-ti-400">
-              ไม่พบใบงานที่พร้อมตรวจ ตรวจสอบที่หน้า &quot;งานของฉัน&quot; หรือติดต่อหัวหน้างาน
+            <div className="space-y-3 rounded-card border border-carbon-700 bg-carbon-800/60 p-6 text-center text-xs text-ti-400">
+              <p>ไม่พบใบงานที่พร้อมตรวจ ตรวจสอบที่หน้า &quot;งานของฉัน&quot; หรือติดต่อหัวหน้างาน</p>
+              {allowOpenPlan && (
+                <Link
+                  href="/plans/new"
+                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-950 transition hover:bg-ember-400"
+                >
+                  <span aria-hidden="true">+</span>
+                  <span>ไปหน้าเปิดแผนตรวจ</span>
+                </Link>
+              )}
             </div>
           )}
         </div>

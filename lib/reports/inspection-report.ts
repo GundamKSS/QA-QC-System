@@ -1,6 +1,12 @@
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
-import { computeDefectSampleMetrics, type ValidatedDefectSummaryInput } from "@/lib/reports/metrics";
+import { computeDefectSampleMetrics, REPORT_SLA_DAYS, type ValidatedDefectSummaryInput } from "@/lib/reports/metrics";
+import {
+  computeCorrectionOverdue,
+  isReportLocked,
+  parseCorrectionHistory,
+  parseReturnedForCorrection,
+} from "@/lib/reports/workflow-rules";
 import type {
   InspectionReportData,
   InspectionReportDetails,
@@ -104,7 +110,7 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
         MAX(idr.cause_tag) AS cause_tag,
         MAX(idr.disposition_applied) AS disposition_applied,
         MIN(ui.role) AS discovered_by_role,
-        COUNT(DISTINCT COALESCE(ui.parent_inspection_id, ui.id)) AS affected_units_count,
+        COUNT(DISTINCT UPPER(LTRIM(RTRIM(COALESCE(ui.serial_pump, CAST(ui.id AS NVARCHAR(36))))))) AS affected_units_count,
         ${
           hasSummaryTable
             ? `MAX(pds.fix_method) AS fix_method,
@@ -129,12 +135,34 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
       }
       WHERE ui.plan_id = @planId
       GROUP BY d.id, d.code, d.name_th, d.name_en, d.category
-      ORDER BY COUNT(DISTINCT COALESCE(ui.parent_inspection_id, ui.id)) DESC, d.code ASC
+      ORDER BY COUNT(DISTINCT UPPER(LTRIM(RTRIM(COALESCE(ui.serial_pump, CAST(ui.id AS NVARCHAR(36))))))) DESC, d.code ASC
     `);
 
-  const [planRes, defectsRes] = await Promise.all([planQuery, defectsQuery]);
+  // Read repair descriptions separately so multiple repairs cannot inflate defect counts.
+  const fixesQuery = pool.request().input("planId", sql.BigInt, planId).query(`
+    SELECT DISTINCT idr.defect_id,
+      COALESCE(NULLIF(LTRIM(RTRIM(idr.fix_note)), N''), NULLIF(LTRIM(RTRIM(fm.name)), N'')) AS fix_method
+    FROM dbo.item_defect_results idr
+    JOIN dbo.item_results ir ON ir.id = idr.item_result_id
+    JOIN dbo.unit_inspections ui ON ui.id = ir.unit_inspection_id
+    LEFT JOIN dbo.fix_methods fm ON fm.id = idr.fix_method_id
+    WHERE ui.plan_id = @planId AND ui.role = 'QC'
+      AND ui.round_no > 1 AND ui.status = 'COMPLETED'
+    ORDER BY idr.defect_id, fix_method
+  `);
+  const [planRes, defectsRes, fixesRes] = await Promise.all([planQuery, defectsQuery, fixesQuery]);
   const pRow = planRes.recordset[0];
   if (!pRow) return null;
+
+  const repairMethods = new Map<number, Set<string>>();
+  for (const row of fixesRes.recordset) {
+    const method = String(row.fix_method ?? "").trim();
+    if (!method) continue;
+    const defectId = Number(row.defect_id);
+    const methods = repairMethods.get(defectId) ?? new Set<string>();
+    methods.add(method);
+    repairMethods.set(defectId, methods);
+  }
 
   const lotQty = Number(pRow.lot_qty ?? 1);
   const qaRequired = Number(pRow.qa_required);
@@ -151,6 +179,8 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
       sampleCount: sampleBase,
       lotQty,
     });
+    const reworkFixMethod = [...(repairMethods.get(Number(row.defect_id)) ?? [])].join(" / ") || null;
+    const summaryFixMethod = String(row.fix_method ?? "").trim() || null;
     return {
       defectId: Number(row.defect_id),
       defectCode: String(row.defect_code),
@@ -165,7 +195,8 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
       percentOfLot: Number(((affectedUnitsCount / Math.max(lotQty, 1)) * 100).toFixed(1)),
       dispositionApplied: String(row.disposition_applied ?? "REWORK"),
       discoveredByRole: row.discovered_by_role === "QA" ? "QA" : "QC",
-      fixMethod: row.fix_method ? String(row.fix_method) : null,
+      fixMethod: summaryFixMethod ?? reworkFixMethod,
+      reworkFixMethod,
       recommendation: row.recommendation ? String(row.recommendation) : null,
       materialCost: row.material_cost != null ? Number(row.material_cost) : null,
       partsCost: row.parts_cost != null ? Number(row.parts_cost) : null,
@@ -251,6 +282,8 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
         ui.cycle_no,
         ui.round_no,
         ui.result,
+        ui.status AS unit_status,
+        ui.flags AS unit_flags,
         ui.action AS failure_decision,
         COALESCE(u.full_name, u.employee_code, 'ผู้ตรวจ') AS inspector_name,
         CONVERT(VARCHAR(33), ui.submitted_at, 126) AS completed_at,
@@ -260,10 +293,28 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
             JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
             JOIN dbo.defects d ON d.id = idr.defect_id
            WHERE ir.unit_inspection_id = ui.id
-        ) AS defects_list
+        ) AS defects_list,
+        (
+          SELECT STRING_AGG(
+            COALESCE(NULLIF(LTRIM(RTRIM(idr.fix_note)), N''), NULLIF(LTRIM(RTRIM(fm.name)), N'')),
+            N' / '
+          )
+            FROM dbo.item_results ir
+            JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
+            LEFT JOIN dbo.fix_methods fm ON fm.id = idr.fix_method_id
+           WHERE ir.unit_inspection_id = ui.id
+             AND (
+               NULLIF(LTRIM(RTRIM(idr.fix_note)), N'') IS NOT NULL
+               OR NULLIF(LTRIM(RTRIM(fm.name)), N'') IS NOT NULL
+             )
+        ) AS fix_notes
       FROM dbo.unit_inspections ui
       LEFT JOIN dbo.users u ON u.id = ui.inspector_id
       WHERE ui.plan_id = @planId
+        AND (
+          ui.status = 'COMPLETED'
+          OR (ui.status = 'IN_PROGRESS' AND ui.flags LIKE N'%"returnedForCorrection"%')
+        )
       ORDER BY ui.round_no ASC, ui.cycle_no ASC, ui.started_at ASC
     `);
 
@@ -381,7 +432,10 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
     .input("planId", sql.BigInt, planId)
     .query(`
       SELECT
+        psh.id,
+        psh.from_status,
         psh.to_status,
+        psh.reason,
         CONVERT(VARCHAR(33), psh.at, 126) AS at,
         COALESCE(u.full_name, u.employee_code, 'เจ้าหน้าที่') AS user_name,
         COALESCE(u.employee_code, '') AS employee_code
@@ -391,27 +445,68 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
       ORDER BY psh.id ASC
     `);
 
-  const [unitsRes, photosRes, unitPhotosRes, historyRes] = await Promise.all([
+  const pendingReworkQuery = pool
+    .request()
+    .input("planId", sql.BigInt, planId)
+    .query<{ cnt: number }>(`
+      SELECT COUNT(*) AS cnt
+        FROM dbo.unit_inspections ui
+       WHERE ui.plan_id = @planId
+         AND ui.status = 'COMPLETED'
+         AND ui.result = 'NOT_PASSED'
+         AND ui.action = 'REWORK'
+         AND NOT EXISTS (
+           SELECT 1 FROM dbo.unit_inspections child
+            WHERE child.parent_inspection_id = ui.id
+              AND child.status IN ('COMPLETED', 'IN_PROGRESS')
+         )
+    `);
+
+  const [unitsRes, photosRes, unitPhotosRes, historyRes, pendingReworkRes] = await Promise.all([
     unitsQuery,
     photosQuery,
     unitPhotosQuery,
     historyQuery,
+    pendingReworkQuery,
   ]);
 
-  const inspectedUnits: ReportUnitItem[] = unitsRes.recordset.map((row) => ({
-    id: String(row.id),
-    serialPump: String(row.serial_pump ?? "-"),
-    serialMotor: String(row.serial_motor ?? "-"),
-    serialSupplier: row.serial_supplier ? String(row.serial_supplier) : null,
-    role: row.role === "QA" ? "QA" : "QC",
-    cycleNo: Number(row.cycle_no ?? 1),
-    roundNo: Number(row.round_no ?? 1),
-    result: String(row.result ?? "IN_PROGRESS"),
-    failureDecision: row.failure_decision ? String(row.failure_decision) : null,
-    inspectorName: String(row.inspector_name),
-    completedAt: row.completed_at ? String(row.completed_at) : null,
-    defectsList: row.defects_list ? String(row.defects_list) : null,
-  }));
+  const now = new Date();
+  const inspectedUnits: ReportUnitItem[] = unitsRes.recordset.map((row) => {
+    const unitStatus = (
+      row.unit_status === "IN_PROGRESS" || row.unit_status === "CANCELLED" ? row.unit_status : "COMPLETED"
+    ) as "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+    const activeReturn = unitStatus === "IN_PROGRESS" ? parseReturnedForCorrection(row.unit_flags) : null;
+    const correctionHistory = parseCorrectionHistory(row.unit_flags);
+    const correctionStatus = activeReturn
+      ? {
+          reason: activeReturn.reason,
+          returnedBy: activeReturn.returnedBy,
+          returnedAt: activeReturn.returnedAt,
+          dueAt: activeReturn.dueAt,
+          ...computeCorrectionOverdue(activeReturn.dueAt, now),
+          revisionNo: activeReturn.revisionNo,
+        }
+      : null;
+
+    return {
+      id: String(row.id),
+      serialPump: String(row.serial_pump ?? "-"),
+      serialMotor: String(row.serial_motor ?? "-"),
+      serialSupplier: row.serial_supplier ? String(row.serial_supplier) : null,
+      role: row.role === "QA" ? "QA" : "QC",
+      cycleNo: Number(row.cycle_no ?? 1),
+      roundNo: Number(row.round_no ?? 1),
+      result: String(row.result ?? "IN_PROGRESS"),
+      status: unitStatus,
+      failureDecision: row.failure_decision ? String(row.failure_decision) : null,
+      inspectorName: String(row.inspector_name),
+      completedAt: row.completed_at ? String(row.completed_at) : null,
+      defectsList: row.defects_list ? String(row.defects_list) : null,
+      fixNotes: row.fix_notes ? String(row.fix_notes) : null,
+      correctionStatus,
+      revisionCount: correctionHistory.length,
+    };
+  });
 
   const modelCodeStr = plan.model_code;
   const defectPhotos: ReportPhoto[] = photosRes.recordset.map((row) => ({
@@ -457,12 +552,12 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
     inspectorName: String(row.inspector_name),
   }));
 
-  const qaUnits = inspectedUnits.filter((unit) => unit.role === "QA");
-  const qaRejectCount = qaUnits.filter((unit) => unit.result === "NOT_PASSED" || unit.failureDecision === "REJECT").length;
-  const qaDecision = reportQaDecision(plan.status, plan.qa_required, qaUnits.length, qaRejectCount);
   const primaryQcInspector = inspectedUnits.find((u) => u.role === "QC")?.inspectorName ?? "เจ้าหน้าที่ตรวจสอบ QC";
   const qcReviewEntry = historyRes.recordset.findLast((r) => r.to_status === "QA_PENDING" || r.to_status === "QA_IN_PROGRESS" || r.to_status === "QC_COMPLETED");
-  const qaApprovalEntry = historyRes.recordset.findLast((r) => r.to_status === "COMPLETED");
+  const isCompletedStatus = plan.status === "COMPLETED";
+  const qaApprovalEntry = isCompletedStatus
+    ? historyRes.recordset.findLast((r) => r.to_status === "COMPLETED")
+    : undefined;
 
   const approvals: ReportApproval[] = [
     {
@@ -484,14 +579,34 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
     {
       role: "APPROVED_BY",
       title: "หัวหน้าฝ่ายประกันคุณภาพ (QA Head)",
-      name: qaApprovalEntry?.user_name ?? (qaDecision === "ACCEPT" ? "ฝ่ายประกันคุณภาพ (QA)" : "รอการอนุมัติ"),
+      name: qaApprovalEntry?.user_name ?? "รอการอนุมัติ",
       employeeCode: qaApprovalEntry?.employee_code ?? "-",
       signedAt: qaApprovalEntry?.at ?? null,
-      status: qaApprovalEntry ? "APPROVED" : qaDecision === "ACCEPT" ? "APPROVED" : "PENDING",
+      status: qaApprovalEntry ? "APPROVED" : "PENDING",
     },
   ];
 
-  return { inspectedUnits, defectPhotos, unitPhotos, approvals };
+  const pendingReturnCount = inspectedUnits.filter((u) => Boolean(u.correctionStatus)).length;
+  const pendingReworkCount = Number(pendingReworkRes?.recordset?.[0]?.cnt ?? 0);
+  const workflow = {
+    isLocked: isReportLocked(plan.status),
+    pendingReturnCount,
+    pendingReworkCount,
+    history: historyRes.recordset
+      .slice(-15)
+      .reverse()
+      .map((r) => ({
+        id: Number(r.id),
+        fromStatus: r.from_status ? String(r.from_status) : null,
+        toStatus: String(r.to_status),
+        at: String(r.at),
+        actorName: String(r.user_name ?? "เจ้าหน้าที่"),
+        employeeCode: String(r.employee_code ?? ""),
+        reason: r.reason ? String(r.reason) : null,
+      })),
+  };
+
+  return { inspectedUnits, defectPhotos, unitPhotos, approvals, workflow };
 }
 
 /** Keeps the original complete response for callers that do not request a report section. */
@@ -517,43 +632,66 @@ export type ReportFilterParams = {
   status?: string;
   vendorId?: number;
   modelId?: number;
+  pumpTypeId?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  overdueOnly?: boolean;
   limit?: number;
   offset?: number;
 };
 
 /**
- * Loads the list of reports across all plans with filtering & search (Screen S15 index /docs/02 FR-RPT-08).
+ * Loads the list of reports across all plans with filtering & search (Screen S15 index / docs/02 FR-RPT-08).
  */
 export async function loadReportsList(filters: ReportFilterParams = {}): Promise<ReportsListResponse> {
   const pool = await getPool();
 
   const whereConditions: string[] = ["1=1"];
   const req = pool.request();
+  const trimmedQ = filters.q?.trim() ?? "";
+  const hasSearch = trimmedQ.length > 0;
 
-  if (filters.q && filters.q.trim()) {
-    const search = `%${filters.q.trim()}%`;
+  if (hasSearch) {
+    const search = `%${trimmedQ}%`;
     req.input("search", sql.NVarChar(100), search);
     whereConditions.push(`(
       p.plan_no LIKE @search
       OR rd.doc_no LIKE @search
       OR m.code LIKE @search
+      OR v.name LIKE @search
       OR EXISTS (
         SELECT 1 FROM dbo.unit_inspections ui
          WHERE ui.plan_id = p.id
-           AND (ui.serial_pump LIKE @search OR ui.serial_motor LIKE @search)
+           AND (
+             ui.serial_pump LIKE @search
+             OR ui.serial_motor LIKE @search
+             OR ui.serial_supplier LIKE @search
+           )
       )
     )`);
   }
 
   if (filters.status && filters.status !== "ALL") {
     if (filters.status === "QA" || filters.status === "QA_IN_PROGRESS") {
-      whereConditions.push("p.status IN ('QA_PENDING', 'QA_IN_PROGRESS')");
+      whereConditions.push("p.status IN ('QA_PENDING', 'QA_IN_PROGRESS', 'REPORT_REVIEW')");
     } else if (filters.status === "QC" || filters.status === "QC_IN_PROGRESS") {
       whereConditions.push("p.status IN ('ASSIGNED', 'QC_IN_PROGRESS', 'QC_REVIEW')");
+    } else if (filters.status === "OVERDUE") {
+      req.input("slaDaysStatus", sql.Int, REPORT_SLA_DAYS);
+      whereConditions.push(
+        "p.status NOT IN ('COMPLETED', 'CANCELLED') AND DATEDIFF(day, p.created_at, SYSUTCDATETIME()) > @slaDaysStatus",
+      );
     } else {
       req.input("status", sql.VarChar(24), filters.status);
       whereConditions.push("p.status = @status");
     }
+  }
+
+  if (filters.overdueOnly) {
+    req.input("slaDaysOnly", sql.Int, REPORT_SLA_DAYS);
+    whereConditions.push(
+      "p.status NOT IN ('COMPLETED', 'CANCELLED') AND DATEDIFF(day, p.created_at, SYSUTCDATETIME()) > @slaDaysOnly",
+    );
   }
 
   if (filters.vendorId) {
@@ -566,21 +704,39 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
     whereConditions.push("p.model_id = @modelId");
   }
 
+  if (filters.pumpTypeId) {
+    req.input("pumpTypeId", sql.Int, filters.pumpTypeId);
+    whereConditions.push("m.pump_type_id = @pumpTypeId");
+  }
+
+  if (filters.dateFrom) {
+    req.input("dateFrom", sql.VarChar(10), filters.dateFrom);
+    whereConditions.push("DATEADD(hour, 7, p.created_at) >= CAST(@dateFrom AS DATETIME2)");
+  }
+
+  if (filters.dateTo) {
+    req.input("dateTo", sql.VarChar(10), filters.dateTo);
+    whereConditions.push("DATEADD(hour, 7, p.created_at) < DATEADD(day, 1, CAST(@dateTo AS DATETIME2))");
+  }
+
   const whereClause = whereConditions.join(" AND ");
-
-  // Count metrics for tabs
-  const countsRes = await pool.request().query(`
-    SELECT
-      COUNT(*) AS all_count,
-      COUNT(CASE WHEN p.status = 'COMPLETED' THEN 1 END) AS completed_count,
-      COUNT(CASE WHEN p.status IN ('QA_PENDING', 'QA_IN_PROGRESS') THEN 1 END) AS qa_pending_count,
-      COUNT(CASE WHEN p.status IN ('ASSIGNED', 'QC_IN_PROGRESS', 'QC_REVIEW') THEN 1 END) AS qc_in_progress_count
-    FROM dbo.plans p
-    LEFT JOIN dbo.receipt_docs rd ON rd.id = p.receipt_doc_id
-    LEFT JOIN dbo.models m ON m.id = p.model_id
-  `);
-
-  const countsRow = countsRes.recordset[0] ?? {};
+  const matchedSerialsExpr = hasSearch
+    ? `(
+        SELECT STRING_AGG(ms.serial_pump, N'||')
+          FROM (
+            SELECT DISTINCT TOP (3) ui.serial_pump
+              FROM dbo.unit_inspections ui
+             WHERE ui.plan_id = p.id
+               AND ui.serial_pump IS NOT NULL
+               AND (
+                 ui.serial_pump LIKE @search
+                 OR ui.serial_motor LIKE @search
+                 OR ui.serial_supplier LIKE @search
+               )
+             ORDER BY ui.serial_pump
+          ) ms
+      )`
+    : "CAST(NULL AS NVARCHAR(MAX))";
 
   const query = `
     SELECT
@@ -588,9 +744,12 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
       p.plan_no,
       rd.doc_no,
       rd.doc_type,
+      rd.vendor_id,
       v.name AS vendor_name,
+      p.model_id,
       m.code AS model_code,
       b.name AS brand_name,
+      m.pump_type_id,
       pt.name AS pump_type,
       p.lot_qty,
       p.qc_done_total,
@@ -616,7 +775,8 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
           JOIN dbo.item_results ir ON ir.unit_inspection_id = ui.id
           JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
          WHERE ui.plan_id = p.id
-      ) AS defects_count
+      ) AS defects_count,
+      ${matchedSerialsExpr} AS matched_serials
     FROM dbo.plans p
     JOIN dbo.models m ON m.id = p.model_id
     JOIN dbo.brands b ON b.id = m.brand_id
@@ -627,28 +787,73 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
     ORDER BY p.updated_at DESC
   `;
 
-  const listRes = await req.query(query);
+  const [countsRes, listRes, vendorsRes, modelsRes, pumpTypesRes] = await Promise.all([
+    pool
+      .request()
+      .input("slaDaysCount", sql.Int, REPORT_SLA_DAYS)
+      .query(`
+        SELECT
+          COUNT(*) AS all_count,
+          COUNT(CASE WHEN p.status = 'COMPLETED' THEN 1 END) AS completed_count,
+          COUNT(CASE WHEN p.status IN ('QA_PENDING', 'QA_IN_PROGRESS', 'REPORT_REVIEW') THEN 1 END) AS qa_pending_count,
+          COUNT(CASE WHEN p.status IN ('ASSIGNED', 'QC_IN_PROGRESS', 'QC_REVIEW') THEN 1 END) AS qc_in_progress_count,
+          COUNT(CASE WHEN p.status NOT IN ('COMPLETED', 'CANCELLED') AND DATEDIFF(day, p.created_at, SYSUTCDATETIME()) > @slaDaysCount THEN 1 END) AS overdue_count
+        FROM dbo.plans p
+      `),
+    req.query(query),
+    pool.request().query(`
+      SELECT DISTINCT v.id, v.name
+        FROM dbo.plans p
+        JOIN dbo.receipt_docs rd ON rd.id = p.receipt_doc_id
+        JOIN dbo.vendors v ON v.id = rd.vendor_id
+       ORDER BY v.name ASC
+    `),
+    pool.request().query(`
+      SELECT DISTINCT m.id, m.code, b.name AS brand_name
+        FROM dbo.plans p
+        JOIN dbo.models m ON m.id = p.model_id
+        JOIN dbo.brands b ON b.id = m.brand_id
+       ORDER BY m.code ASC
+    `),
+    pool.request().query(`
+      SELECT DISTINCT pt.id, pt.name
+        FROM dbo.plans p
+        JOIN dbo.models m ON m.id = p.model_id
+        JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
+       ORDER BY pt.name ASC
+    `),
+  ]);
 
-  const reports: ReportsListItem[] = listRes.recordset.map((row) => ({
-    id: Number(row.id),
-    planNo: String(row.plan_no),
-    docNo: String(row.doc_no ?? "-"),
-    docType: String(row.doc_type ?? "INVOICE"),
-    vendorName: row.vendor_name ? String(row.vendor_name) : null,
-    modelCode: String(row.model_code),
-    brandName: String(row.brand_name),
-    pumpType: row.pump_type ? String(row.pump_type) : null,
-    lotQty: Number(row.lot_qty ?? 0),
-    qcDoneTotal: Number(row.qc_done_total ?? 0),
-    qcRequired: Number(row.qc_required ?? 0),
-    qaDoneTotal: Number(row.qa_done_total ?? 0),
-    qaRequired: Number(row.qa_required ?? 5),
-    status: String(row.status),
-    createdAt: String(row.created_at),
-    qcCompletedAt: row.qc_completed_at ? String(row.qc_completed_at) : null,
-    defectsCount: Number(row.defects_count ?? 0),
-    ageDays: Number(row.age_days ?? 0),
-  }));
+  const countsRow = countsRes.recordset[0] ?? {};
+
+  const reports: ReportsListItem[] = listRes.recordset.map((row) => {
+    const matchedRaw = row.matched_serials ? String(row.matched_serials) : "";
+    const matchedSerials = matchedRaw ? matchedRaw.split("||").filter(Boolean) : undefined;
+    return {
+      id: Number(row.id),
+      planNo: String(row.plan_no),
+      docNo: String(row.doc_no ?? "-"),
+      docType: String(row.doc_type ?? "INVOICE"),
+      vendorId: row.vendor_id !== null && row.vendor_id !== undefined ? Number(row.vendor_id) : null,
+      vendorName: row.vendor_name ? String(row.vendor_name) : null,
+      modelId: Number(row.model_id),
+      modelCode: String(row.model_code),
+      brandName: String(row.brand_name),
+      pumpTypeId: row.pump_type_id !== null && row.pump_type_id !== undefined ? Number(row.pump_type_id) : null,
+      pumpType: row.pump_type ? String(row.pump_type) : null,
+      lotQty: Number(row.lot_qty ?? 0),
+      qcDoneTotal: Number(row.qc_done_total ?? 0),
+      qcRequired: Number(row.qc_required ?? 0),
+      qaDoneTotal: Number(row.qa_done_total ?? 0),
+      qaRequired: Number(row.qa_required ?? 5),
+      status: String(row.status),
+      createdAt: String(row.created_at),
+      qcCompletedAt: row.qc_completed_at ? String(row.qc_completed_at) : null,
+      defectsCount: Number(row.defects_count ?? 0),
+      ageDays: Number(row.age_days ?? 0),
+      ...(matchedSerials && matchedSerials.length > 0 ? { matchedSerials } : {}),
+    };
+  });
 
   return {
     reports,
@@ -658,6 +863,12 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
       completed: Number(countsRow.completed_count ?? 0),
       qaPending: Number(countsRow.qa_pending_count ?? 0),
       qcInProgress: Number(countsRow.qc_in_progress_count ?? 0),
+      overdue: Number(countsRow.overdue_count ?? 0),
+    },
+    options: {
+      vendors: vendorsRes.recordset.map((r) => ({ id: Number(r.id), name: String(r.name) })),
+      models: modelsRes.recordset.map((r) => ({ id: Number(r.id), code: String(r.code), brandName: String(r.brand_name) })),
+      pumpTypes: pumpTypesRes.recordset.map((r) => ({ id: Number(r.id), name: String(r.name) })),
     },
   };
 }
@@ -666,14 +877,17 @@ export async function savePlanDefectSummaries(
   planId: number,
   items: ValidatedDefectSummaryInput[],
   actorId: string,
-): Promise<{ kind: "saved"; planNo: string } | { kind: "not_found" }> {
+): Promise<{ kind: "saved"; planNo: string } | { kind: "not_found" } | { kind: "locked"; planNo: string }> {
   const pool = await getPool();
   const planCheck = await pool
     .request()
     .input("planId", sql.BigInt, planId)
-    .query<{ plan_no: string }>("SELECT plan_no FROM dbo.plans WHERE id = @planId");
+    .query<{ plan_no: string; status: string }>("SELECT plan_no, status FROM dbo.plans WHERE id = @planId");
   const planRow = planCheck.recordset[0];
   if (!planRow) return { kind: "not_found" };
+  if (isReportLocked(String(planRow.status))) {
+    return { kind: "locked", planNo: String(planRow.plan_no) };
+  }
 
   if (items.length === 0) {
     return { kind: "saved", planNo: String(planRow.plan_no) };

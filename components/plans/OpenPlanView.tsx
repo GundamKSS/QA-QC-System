@@ -15,6 +15,8 @@ type Props = {
   prefill: OpenPlanPrefill;
   /** Whether the address named the document type; when it didn't, the form starts from the type of the plan just opened. */
   hasDocType: boolean;
+  /** Optional raw sticker QR forwarded from `/scan` to prefill the PO form without re-scanning. */
+  initialQr?: string | null;
 };
 
 /**
@@ -23,7 +25,7 @@ type Props = {
  * screen and keyed by what it was drawn for, so after a save it starts clean once the new data is in (the old
  * form stays, dimmed, until then) and a reload of the same data doesn't wipe what is being typed.
  */
-export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
+export function OpenPlanView({ openedId, prefill, hasDocType, initialQr }: Props) {
   const { data, loading, error, reload } = useOpenPlanData(openedId);
   const { notify, dismissNotice } = useDynamicIslandActions();
   const notifiedOpenedIdRef = useRef<number | null>(null);
@@ -35,6 +37,7 @@ export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
     notify({
       id: `plan-opened-${openedPlan.id}`,
       tone: "success",
+      durationMs: 5000,
       message: `เปิดแผน ${openedPlan.planNo} เรียบร้อยแล้ว`,
       detail: `${openedPlan.modelCode} · QC ต้องตรวจ ${openedPlan.qcRequired} เครื่อง`,
     });
@@ -77,7 +80,14 @@ export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
       {unavailable ? (!error && retry) : (
         <div aria-busy={loading} className={`transition-opacity ${loading ? "opacity-60" : ""}`}>
           {/* Re-keyed after a save so "เปิด Model ถัดไป" starts from a clean form; keyed by the data, not the address, so it flips once, when the new data is here. */}
-          <OpenPlanForm key={`${opened?.id ?? "new"}-${start.docType}-${start.vendorId}-${start.docNo}`} options={options} settings={data.settings} today={data.today} prefill={start} />
+          <OpenPlanForm
+            key={`${opened?.id ?? "new"}-${start.docType}-${start.vendorId}-${start.docNo}-${opened ? "" : (initialQr ?? "")}`}
+            options={options}
+            settings={data.settings}
+            today={data.today}
+            prefill={start}
+            initialQr={opened ? null : initialQr}
+          />
         </div>
       )}
     </Shell>
@@ -87,7 +97,11 @@ export function OpenPlanView({ openedId, prefill, hasDocType }: Props) {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-w-0 w-full space-y-5 p-4 sm:p-6">
-      <PageIsland title="เปิดแผนตรวจ" />
+      <PageIsland
+        back={{ href: "/plans", label: "รายการแผน" }}
+        title="เปิดแผนตรวจ"
+        statusBadge={{ label: "1 เอกสาร × 1 รุ่น", tone: "neutral" }}
+      />
       <AppBack href="/plans">กลับไปรายการแผน</AppBack>
       <header className="space-y-1">
         <h1 className="text-2xl text-ti-50">เปิดแผนตรวจ</h1>

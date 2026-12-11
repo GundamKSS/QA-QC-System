@@ -107,6 +107,7 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
 
       let busy = false;
       let shown: string | null = null;
+      let lastWarnAt = 0;
       timer = setInterval(async () => {
         if (busy || stopped || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
         busy = true;
@@ -129,13 +130,21 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
               return;
             }
             note ??= answer;
-            playScanWarningSound();
-            triggerScanHaptic("warn");
           }
           // Keep the last note up while the person re-aims, rather than flickering it on every empty frame.
-          if (note && note !== shown && !stopped) {
-            shown = note;
-            setStatus({ kind: "scanning", note });
+          if (note && !stopped) {
+            const now = Date.now();
+            if (note !== shown) {
+              shown = note;
+              lastWarnAt = now;
+              playScanWarningSound();
+              triggerScanHaptic("warn");
+              setStatus({ kind: "scanning", note });
+            } else if (now - lastWarnAt >= 1800) {
+              lastWarnAt = now;
+              playScanWarningSound();
+              triggerScanHaptic("warn");
+            }
           }
         } catch {
           // A frame the reader could not take (the video resizing on rotation, for one): try the next one.
@@ -248,6 +257,18 @@ export function CameraScanDialog({ title, hint, check, onRead, onClose }: Props)
           </button>
         </div>
       </div>
+
+      {/* Rejection / Guidance Pill near the top so thumbs at the bottom edge never hide why a QR was skipped */}
+      {status.kind === "scanning" && status.note && (
+        <div
+          role="alert"
+          className="pointer-events-none absolute inset-x-4 top-[calc(max(1rem,env(safe-area-inset-top))+3.5rem)] z-10 flex justify-center"
+        >
+          <p className="max-w-md rounded-2xl border border-amber-400/70 bg-black/85 px-3.5 py-2 text-center text-xs font-semibold text-amber-200 shadow-lg backdrop-blur-xs">
+            {status.note}
+          </p>
+        </div>
+      )}
 
       {/* Bottom Hint & Status Bar */}
       <div className="absolute inset-x-0 bottom-0 space-y-3 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-12 text-center">

@@ -213,8 +213,7 @@ function FirstFrame({ onReady, onLost }: Pick<SceneProps, "onReady" | "onLost">)
 export default function Scene({ selected, highlighted, hotspots, still, allowCoarseHigh, phase, phaseRound, typing, inputFocused, usernameExpanded, passwordExpanded, eventSource, onFade, onReady, onLost }: SceneProps) {
   const [quality, setQuality] = useState<QualityLevel>(() => detectQuality(allowCoarseHigh));
   const qualityRef = useRef<QualityLevel>(quality);
-  const reportedModerateLagRef = useRef(false);
-  const reportedSevereLagRef = useRef(false);
+  const reportedLagRef = useRef(false);
   const dpr = dprFor(quality, window.devicePixelRatio);
   const [introSeconds] = useState(introDuration);
   const visible = useSyncExternalStore(subscribeVisible, () => !document.hidden, () => true);
@@ -240,22 +239,18 @@ export default function Scene({ selected, highlighted, hotspots, still, allowCoa
       camera={{ fov: stage.camera.fovDeg, near: 0.5, far: 60 }}
       onCreated={handleCreated}
     >
-      {/* Sustained low fps steps the level down (high → medium → low); reaching low recommends auto (hybrid), declining at low recommends lite. */}
+      {/* When the scene reaches its lowest quality tier, offer Auto for the rest of the app. */}
       <PerformanceMonitor
         onDecline={() => {
-          if (qualityRef.current === "low") {
-            if (!reportedSevereLagRef.current) {
-              reportedSevereLagRef.current = true;
-              reportDisplayLagSignal("webgl-low-fps", "lite");
-            }
-            return;
+          const previous = qualityRef.current;
+          const next = degrade(previous);
+          if (next !== previous) {
+            qualityRef.current = next;
+            setQuality(next);
           }
-          const next = degrade(qualityRef.current);
-          qualityRef.current = next;
-          setQuality(next);
-          if (next === "low" && !reportedModerateLagRef.current) {
-            reportedModerateLagRef.current = true;
-            reportDisplayLagSignal("webgl-medium-to-low", "auto");
+          if (next === "low" && !reportedLagRef.current) {
+            reportedLagRef.current = true;
+            reportDisplayLagSignal();
           }
         }}
       />

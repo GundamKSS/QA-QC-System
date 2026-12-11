@@ -30,7 +30,13 @@ vi.mock("@/lib/reports/inspection-report", () => ({
 
 import { GET as getReport, PUT as saveReportSummaries } from "@/app/api/plans/[id]/report/route";
 import { GET as getReportsList } from "@/app/api/reports/route";
-import { computeDefectSampleMetrics, parseDefectSummaryPayload } from "@/lib/reports/metrics";
+import {
+  computeDefectSampleMetrics,
+  getReportSlaState,
+  parseDefectSummaryPayload,
+  parseReportDateParam,
+  parseReportIdParam,
+} from "@/lib/reports/metrics";
 
 const qcHead = {
   id: "1",
@@ -121,7 +127,8 @@ beforeEach(() => {
   mocks.loadReportsList.mockResolvedValue({
     reports: [],
     total: 0,
-    counts: { all: 0, completed: 0, qaPending: 0, qcInProgress: 0 },
+    counts: { all: 0, completed: 0, qaPending: 0, qcInProgress: 0, overdue: 0 },
+    options: { vendors: [], models: [], pumpTypes: [] },
   });
   mocks.loadInspectionReport.mockResolvedValue(sampleReport);
   mocks.savePlanDefectSummaries.mockResolvedValue({ kind: "saved", planNo: "QP-2611-0001" });
@@ -204,14 +211,72 @@ describe("Reports API — Access Control, Delivery, & Defect Summary Saving", ()
     expect(json).toEqual({
       reports: [],
       total: 0,
-      counts: { all: 0, completed: 0, qaPending: 0, qcInProgress: 0 },
+      counts: { all: 0, completed: 0, qaPending: 0, qcInProgress: 0, overdue: 0 },
+      options: { vendors: [], models: [], pumpTypes: [] },
     });
     expect(mocks.loadReportsList).toHaveBeenCalledWith({
       q: "CHEETAH",
       status: undefined,
       vendorId: undefined,
       modelId: undefined,
+      pumpTypeId: undefined,
+      dateFrom: undefined,
+      dateTo: undefined,
+      overdueOnly: undefined,
     });
+  });
+
+  it("parses Vendor, Model, PumpType, date range, and SLA overdue query params cleanly", async () => {
+    const res = await getReportsList(
+      new Request(
+        "http://localhost:3000/api/reports?q=SN69/00194&status=QA&vendorId=5&modelId=12&pumpTypeId=3&dateFrom=2026-11-01&dateTo=2026-12-10&overdue=1",
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.loadReportsList).toHaveBeenCalledWith({
+      q: "SN69/00194",
+      status: "QA",
+      vendorId: 5,
+      modelId: 12,
+      pumpTypeId: 3,
+      dateFrom: "2026-11-01",
+      dateTo: "2026-12-10",
+      overdueOnly: true,
+    });
+  });
+
+  it("drops invalid filter query params safely without failing", async () => {
+    const res = await getReportsList(
+      new Request("http://localhost:3000/api/reports?vendorId=-1&modelId=abc&pumpTypeId=0&dateFrom=2026-02-31&dateTo=not-a-date&overdue=0"),
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.loadReportsList).toHaveBeenCalledWith({
+      q: undefined,
+      status: undefined,
+      vendorId: undefined,
+      modelId: undefined,
+      pumpTypeId: undefined,
+      dateFrom: undefined,
+      dateTo: undefined,
+      overdueOnly: undefined,
+    });
+  });
+
+  it("evaluates 7-day report SLA states and date/id param parsers accurately", () => {
+    expect(getReportSlaState("COMPLETED", 20)).toBe("done");
+    expect(getReportSlaState("CANCELLED", 20)).toBe("done");
+    expect(getReportSlaState("QC_IN_PROGRESS", 3)).toBe("ok");
+    expect(getReportSlaState("QA_PENDING", 5)).toBe("warning");
+    expect(getReportSlaState("REPORT_REVIEW", 7)).toBe("warning");
+    expect(getReportSlaState("QA_PENDING", 8)).toBe("overdue");
+
+    expect(parseReportDateParam("2026-12-10")).toBe("2026-12-10");
+    expect(parseReportDateParam("2026-02-30")).toBeUndefined();
+    expect(parseReportDateParam("")).toBeUndefined();
+
+    expect(parseReportIdParam("42")).toBe(42);
+    expect(parseReportIdParam("0")).toBeUndefined();
+    expect(parseReportIdParam("abc")).toBeUndefined();
   });
 
   it("returns 404 when plan id is invalid or not found", async () => {

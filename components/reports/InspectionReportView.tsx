@@ -6,10 +6,20 @@ import Link from "next/link";
 import Image from "next/image";
 import { AppBack } from "@/components/ui/AppBack";
 import { InspectionReportLoading } from "@/components/reports/InspectionReportLoading";
+import {
+  getReportWorkflowIslandBadge,
+  ReportIslandPanel,
+  type ReportJumpSectionId,
+} from "@/components/reports/ReportIslandPanel";
+import { ReportWorkflowPanel } from "@/components/reports/ReportWorkflowPanel";
+import { SendReportEmailModal } from "@/components/reports/SendReportEmailModal";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useApiRead } from "@/lib/api/client";
+import type { ProgramRole, Role } from "@/lib/auth/types";
 import { planStatusLabel, type PlanStatus } from "@/lib/plans/rules";
 import { formatSeverityLabel } from "@/lib/reports/metrics";
+import { canPerformReportAction, isPlanStatusAllowedForAction } from "@/lib/reports/workflow-rules";
 import type {
   InspectionReportDetails,
   InspectionReportOverview,
@@ -23,6 +33,8 @@ type Props = {
   planId: number;
   canViewPlan?: boolean;
   canEditSummary?: boolean;
+  userRoles?: readonly Role[];
+  programRole?: ProgramRole;
 };
 
 type DefectSummaryDraft = {
@@ -102,7 +114,7 @@ export function InspectionReportView({ planId, ...permissions }: Props) {
 }
 
 function InspectionReportContent({
-  data, url, canViewPlan = true, canEditSummary = false, overviewError, reloadOverview,
+  data, url, canViewPlan = true, canEditSummary = false, userRoles = [], programRole, overviewError, reloadOverview,
 }: Omit<Props, "planId"> & {
   data: InspectionReportOverview;
   url: string;
@@ -110,6 +122,12 @@ function InspectionReportContent({
   reloadOverview: () => void;
 }) {
   const details = useApiRead<InspectionReportDetails>(`${url}?section=details`);
+  const { collapse: collapseIsland } = useDynamicIslandActions();
+  const [pendingJumpSection, setPendingJumpSection] = useState<ReportJumpSectionId | null>(null);
+  const [returnTargetUnitId, setReturnTargetUnitId] = useState<string | null>(null);
+  const [reportScope, setReportScope] = useState<"ALL" | "QC" | "QA">("ALL");
+  const [drilldownDefect, setDrilldownDefect] = useState<ReportDefectItem | null>(null);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   const [evidenceModal, setEvidenceModal] = useState<EvidenceModalState | null>(null);
   const [mediaFilter, setMediaFilter] = useState<"ALL" | "PHOTO" | "VIDEO">("ALL");
@@ -199,9 +217,13 @@ function InspectionReportContent({
     try {
       const items = defectBreakdown.map((item) => {
         const draft = summaryDrafts[item.defectId];
+        const rawFixMethod = (draft?.fixMethod ?? item.fixMethod ?? "").trim();
+        const autoReworkText = (item.reworkFixMethod ?? "").trim();
+        // Keep auto-pulled rework notes dynamic unless the reviewer explicitly overrides them.
+        const fixMethodToSave = autoReworkText && rawFixMethod === autoReworkText ? "" : rawFixMethod;
         return {
           defectId: item.defectId,
-          fixMethod: draft?.fixMethod ?? item.fixMethod ?? "",
+          fixMethod: fixMethodToSave,
           recommendation: draft?.recommendation ?? item.recommendation ?? "",
           materialCost: draft?.materialCost ?? (item.materialCost != null ? String(item.materialCost) : ""),
           partsCost: draft?.partsCost ?? (item.partsCost != null ? String(item.partsCost) : ""),
@@ -268,7 +290,15 @@ function InspectionReportContent({
     return [...defectPhotos.filter(matchFn), ...unitPhotosAsReport.filter(matchFn)];
   };
 
+  const scopedDefects =
+    reportScope === "ALL"
+      ? defectBreakdown
+      : defectBreakdown.filter((item) => item.discoveredByRole === reportScope);
+  const qcDefectCount = defectBreakdown.filter((item) => item.discoveredByRole === "QC").length;
+  const qaDefectCount = defectBreakdown.filter((item) => item.discoveredByRole === "QA").length;
+
   const filteredGalleryMedia = defectPhotos.filter((m) => {
+    if (reportScope !== "ALL" && (m.role ?? "QC") !== reportScope) return false;
     if (mediaFilter === "PHOTO") return (m.kind ?? "PHOTO") === "PHOTO";
     if (mediaFilter === "VIDEO") return m.kind === "VIDEO";
     return true;
@@ -278,6 +308,7 @@ function InspectionReportContent({
   const videoCount = defectPhotos.filter((m) => m.kind === "VIDEO").length;
 
   const filteredUnits = inspectedUnits.filter((u) => {
+    if (reportScope !== "ALL" && u.role !== reportScope) return false;
     if (!unitSearch.trim()) return true;
     const q = unitSearch.toLowerCase();
     return (
@@ -285,12 +316,140 @@ function InspectionReportContent({
       u.serialMotor.toLowerCase().includes(q) ||
       (u.serialSupplier && u.serialSupplier.toLowerCase().includes(q)) ||
       u.inspectorName.toLowerCase().includes(q) ||
-      (u.defectsList && u.defectsList.toLowerCase().includes(q))
+      (u.defectsList && u.defectsList.toLowerCase().includes(q)) ||
+      (u.fixNotes && u.fixNotes.toLowerCase().includes(q))
     );
   });
 
+  const excelHref =
+    reportScope === "ALL"
+      ? `/api/plans/${plan.id}/report/excel`
+      : `/api/plans/${plan.id}/report/excel?scope=${reportScope}`;
+
+  const scrollToReportSection = (sectionId: ReportJumpSectionId) => {
+    const target = document.getElementById(sectionId);
+    if (!target) return false;
+    const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - 76);
+    window.scrollTo({ top, behavior: "smooth" });
+    return true;
+  };
+
+  useEffect(() => {
+    if (!pendingJumpSection) return;
+    if (!detailsVisible) return;
+    const frame = window.requestAnimationFrame(() => {
+      scrollToReportSection(pendingJumpSection);
+      setPendingJumpSection(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [pendingJumpSection, detailsVisible]);
+
+  const handleJumpToSection = (sectionId: ReportJumpSectionId, requiresDetails = false) => {
+    collapseIsland();
+    if (requiresDetails && !detailsVisible) {
+      setShowDetails(true);
+      setPendingJumpSection(sectionId);
+      return;
+    }
+    scrollToReportSection(sectionId);
+  };
+
+  const pendingReturnCount =
+    details.data?.workflow?.pendingReturnCount ??
+    inspectedUnits.filter((u) => Boolean(u.correctionStatus)).length;
+  const pendingReworkCount = details.data?.workflow?.pendingReworkCount ?? 0;
+
+  const hasWorkflowAction = (
+    ["qc_review", "submit_report_review", "approve", "reopen", "return_unit"] as const
+  ).some(
+    (action) =>
+      canPerformReportAction(userRoles, action, programRole) &&
+      isPlanStatusAllowedForAction(plan.status, action),
+  );
+
+  const islandStatusBadge = getReportWorkflowIslandBadge(
+    plan.status,
+    pendingReturnCount,
+    pendingReworkCount,
+  );
+  const activeIslandFilters =
+    (reportScope !== "ALL" ? 1 : 0) +
+    (mediaFilter !== "ALL" ? 1 : 0) +
+    (unitSearch.trim() ? 1 : 0) +
+    (printPreview ? 1 : 0);
+  const islandFilterSummary = printPreview
+    ? "A4"
+    : reportScope !== "ALL"
+      ? reportScope
+      : undefined;
+
   return (
     <div className="report-official-document font-sarabun min-w-0 w-full space-y-6 p-4 pb-12 sm:p-6 print:space-y-4 print:p-0">
+      <PageIsland
+        back={canViewPlan ? undefined : { href: "/reports", label: "รายการรายงาน" }}
+        title={`รายงาน ${plan.planNo}`}
+        statusBadge={islandStatusBadge}
+        hideExpandButton
+        expandIcon="filter"
+        expandLabel="เปิดเมนูรายงาน ตัวกรอง และสถานะเอกสาร"
+        activeFilterCount={activeIslandFilters}
+        filterSummary={islandFilterSummary}
+        secondaryAction={{
+          label: "ส่งเมล",
+          shortLabel: "เมล",
+          icon: "mail",
+          ariaHaspopup: "dialog",
+          onClick: () => {
+            collapseIsland();
+            setEmailModalOpen(true);
+          },
+        }}
+        primaryAction={
+          printPreview
+            ? {
+                label: "มุมมองปกติ",
+                shortLabel: "ปกติ",
+                icon: "none",
+                onClick: () => setPrintPreview(false),
+              }
+            : canPrint
+              ? {
+                  label: printing ? "กำลังเตรียม…" : "พิมพ์ PDF",
+                  shortLabel: "PDF",
+                  icon: "print",
+                  onClick: () => void printReport(),
+                }
+              : undefined
+        }
+        expandedContent={
+          <ReportIslandPanel
+            planId={plan.id}
+            planStatus={plan.status}
+            canViewPlan={canViewPlan}
+            hasWorkflowAction={hasWorkflowAction}
+            pendingReturnCount={pendingReturnCount}
+            pendingReworkCount={pendingReworkCount}
+            reportScope={reportScope}
+            onChangeScope={setReportScope}
+            totalDefectCount={defectBreakdown.length}
+            qcDefectCount={qcDefectCount}
+            qaDefectCount={qaDefectCount}
+            mediaFilter={mediaFilter}
+            onChangeMediaFilter={setMediaFilter}
+            photoCount={photoCount}
+            videoCount={videoCount}
+            showDetails={detailsVisible}
+            printPreview={printPreview}
+            canPrint={canPrint}
+            printing={printing}
+            excelHref={excelHref}
+            onTogglePrintPreview={() => setPrintPreview((prev) => !prev)}
+            onPrint={() => void printReport()}
+            onJumpToSection={handleJumpToSection}
+            onCollapse={collapseIsland}
+          />
+        }
+      />
       {/* Screen Action Bar (Hidden when printing) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-carbon-700/60 pb-4 print:hidden">
         <div className="flex flex-wrap items-center gap-2">
@@ -324,6 +483,27 @@ function InspectionReportContent({
 
           <button
             type="button"
+            onClick={() => setEmailModalOpen(true)}
+            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-cyan-500/50 bg-cyan-500/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-cyan-300 transition-all hover:bg-cyan-500 hover:text-black active:scale-95"
+          >
+            <span>✉ ส่งอีเมลรายงาน</span>
+          </button>
+
+          <a
+            href={excelHref}
+            download
+            className="inline-flex items-center gap-2 rounded-lg border border-pass/50 bg-pass/15 px-3.5 py-2 text-xs sm:text-sm font-semibold text-pass transition-all hover:bg-pass hover:text-black active:scale-95"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+            </svg>
+            <span>
+              Export Excel{reportScope === "ALL" ? " (.xlsx)" : ` (${reportScope})`}
+            </span>
+          </a>
+
+          <button
+            type="button"
             disabled={!canPrint || printing}
             onClick={() => void printReport()}
             className="inline-flex items-center gap-2 rounded-lg bg-ember-500 px-4 py-2 text-xs sm:text-sm font-semibold text-black shadow-lg shadow-ember-500/20 transition-all hover:bg-ember-400 active:scale-95 disabled:opacity-50"
@@ -337,6 +517,66 @@ function InspectionReportContent({
       </div>
 
       {overviewError && <LoadError message={overviewError} onRetry={reloadOverview} />}
+
+      {/* Report Review / Approval / Lock / Reopen / Return-Unit Workflow Panel (FR-RPT-05 / FR-RPT-06) */}
+      {!printPreview && (
+        <div id="report-workflow-panel">
+          <ReportWorkflowPanel
+            planId={plan.id}
+            planNo={plan.planNo}
+            planStatus={plan.status}
+            qcDone={qcSummary.totalInspected}
+            qcRequired={plan.qcRequired}
+            qaDone={qaSummary.totalSampled}
+            qaRequired={plan.qaRequired}
+            units={inspectedUnits}
+            workflow={details.data?.workflow}
+            roles={userRoles}
+            programRole={programRole}
+            returnTargetUnitId={returnTargetUnitId}
+            onClearReturnTarget={() => setReturnTargetUnitId(null)}
+            onCompleted={() => {
+              reloadOverview();
+              details.reload();
+            }}
+          />
+        </div>
+      )}
+
+      {/* QC / QA Report Scope Switcher (FR-RPT-01) */}
+      {!printPreview && (
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-2 rounded-panel border border-carbon-700/80 bg-carbon-800/70 px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="มุมมองรายงาน QC / QA">
+            {(
+              [
+                { id: "ALL", label: `รวมทั้งหมด (QC + QA) · ${defectBreakdown.length} อาการ` },
+                { id: "QC", label: `Report QC · ${qcDefectCount} อาการ` },
+                { id: "QA", label: `Report QA · ${qaDefectCount} อาการ` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={reportScope === tab.id}
+                onClick={() => setReportScope(tab.id)}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  reportScope === tab.id
+                    ? tab.id === "QA"
+                      ? "bg-cyan-500 font-semibold text-black"
+                      : "bg-ember-500 font-semibold text-black"
+                    : "bg-carbon-900/70 text-ti-300 hover:bg-carbon-700 hover:text-ti-100"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-ti-400">
+            แตะตัวเลขจำนวนในตารางข้อบกพร่องเพื่อ Drill-down ดูรายเครื่องพร้อมรูปทุกรอบ
+          </span>
+        </div>
+      )}
 
       {/* ============================================================== */}
       {/* 1. INTERACTIVE WEB DASHBOARD VIEW (HIDDEN DURING PRINT)         */}
@@ -477,14 +717,20 @@ function InspectionReportContent({
                 {summarySavedNotice && !editingSummary && (
                   <span className="text-xs font-medium text-pass">✓ บันทึกสรุปผลแล้ว</span>
                 )}
-                {canEditSummary && defectBreakdown.length > 0 && !editingSummary && (
-                  <button
-                    type="button"
-                    onClick={startEditingSummary}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-ember-500/50 bg-ember-500/10 px-3 py-1.5 text-xs font-semibold text-ember-300 transition-colors hover:bg-ember-500 hover:text-carbon-900 cursor-pointer"
-                  >
-                    <span>✎ กรอก/แก้ไขสรุปผล & ค่าแรง Rework</span>
-                  </button>
+                {isCompleted ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-pass/40 bg-pass/10 px-2.5 py-1 text-[11px] font-medium text-pass">
+                    🔒 ล็อกแล้ว (แก้ไม่ได้)
+                  </span>
+                ) : (
+                  canEditSummary && defectBreakdown.length > 0 && !editingSummary && (
+                    <button
+                      type="button"
+                      onClick={startEditingSummary}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-ember-500/50 bg-ember-500/10 px-3 py-1.5 text-xs font-semibold text-ember-300 transition-colors hover:bg-ember-500 hover:text-carbon-900 cursor-pointer"
+                    >
+                      <span>✎ กรอก/แก้ไขสรุปผล & ค่าแรง Rework</span>
+                    </button>
+                  )
                 )}
                 {editingSummary && (
                   <>
@@ -518,14 +764,14 @@ function InspectionReportContent({
               </p>
             )}
 
-            {defectBreakdown.length > 0 ? (
+            {scopedDefects.length > 0 ? (
               <div className="overflow-x-auto rounded-lg border border-carbon-700 print:border-gray-400">
                 <table className="w-full min-w-[1060px] border-collapse text-left text-xs print:text-[11px]">
                   <thead className="border-b border-carbon-700 bg-carbon-800/90 text-ti-200">
                     <tr>
                       <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">No.</th>
                       <th colSpan={2} className="border border-carbon-700 px-3 py-2 text-center font-semibold">
-                        ปัญหาที่พบ : QC สุ่มตรวจ
+                        {reportScope === "QA" ? "ปัญหาที่พบ : QA สุ่มตรวจ" : "ปัญหาที่พบ : QC สุ่มตรวจ"}
                       </th>
                       <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">จำนวน</th>
                       <th rowSpan={2} className="border border-carbon-700 px-2.5 py-2 text-center font-semibold">อัตราการเกิดปัญหา</th>
@@ -554,7 +800,7 @@ function InspectionReportContent({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-carbon-800">
-                    {defectBreakdown.map((item, idx) => {
+                    {scopedDefects.map((item, idx) => {
                       const matchedMedia = getMediaForDefect(item);
                       const firstMedia = matchedMedia[0];
                       const draft = summaryDrafts[item.defectId];
@@ -562,13 +808,29 @@ function InspectionReportContent({
                         <tr key={item.defectId ?? idx} className="hover:bg-carbon-800/40 align-top">
                           <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono text-ti-300">{idx + 1}</td>
                           <td className="border border-carbon-800 px-3 py-2 font-medium text-ti-100 min-w-[180px]">
-                            {item.defectName}
+                            <div>{item.defectName}</div>
+                            {item.discoveredByRole === "QA" && (
+                              <span className="mt-0.5 inline-block rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-300">
+                                พบโดย QA
+                              </span>
+                            )}
                           </td>
                           <td className="border border-carbon-800 px-3 py-2 text-ti-300 min-w-[180px]">
                             {item.defectNameEn ?? "-"}
                           </td>
                           <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono font-semibold text-ti-100">
-                            {item.affectedUnitsCount}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowDetails(true);
+                                setDrilldownDefect(item);
+                              }}
+                              title="กดเพื่อดูรายการ Serial และรูปหลักฐานทุกรอบที่พบอาการนี้"
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-ember-500/40 bg-ember-500/10 px-2 py-0.5 font-mono text-xs font-bold text-ember-300 transition hover:bg-ember-500 hover:text-black"
+                            >
+                              <span>{item.affectedUnitsCount}</span>
+                              <span aria-hidden="true" className="text-[10px]">↗</span>
+                            </button>
                           </td>
                           <td className="border border-carbon-800 px-2.5 py-2 text-center font-mono font-semibold text-amber-300">
                             {item.occurrenceRatePercent}%
@@ -1064,19 +1326,47 @@ function InspectionReportContent({
                           <th className="whitespace-nowrap px-3 py-2 text-center font-medium">รอบที่</th>
                           <th className="whitespace-nowrap px-3 py-2 text-center font-medium">ผลการตรวจ</th>
                           <th className="whitespace-nowrap px-3 py-2 font-medium">ข้อบกพร่องที่พบ</th>
+                          <th className="whitespace-nowrap px-3 py-2 font-medium">วิธีแก้ไข (Rework)</th>
                           <th className="whitespace-nowrap px-3 py-2 font-medium print:hidden">หลักฐานที่ถ่าย</th>
                           <th className="whitespace-nowrap px-3 py-2 font-medium">ผู้ตรวจสอบ</th>
                           <th className="whitespace-nowrap px-3 py-2 font-medium">เวลาบันทึก</th>
+                          {canPerformReportAction(userRoles, "return_unit", programRole) &&
+                            isPlanStatusAllowedForAction(plan.status, "return_unit") && (
+                              <th className="whitespace-nowrap px-3 py-2 text-right font-medium print:hidden">จัดการ</th>
+                            )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-carbon-800 print:divide-gray-300">
                         {filteredUnits.map((unit, idx) => {
                           const unitMedia = getMediaForUnit(unit);
                           const firstUnitMedia = unitMedia[0];
+                          const showReturnCol =
+                            canPerformReportAction(userRoles, "return_unit", programRole) &&
+                            isPlanStatusAllowedForAction(plan.status, "return_unit");
                           return (
                             <tr key={unit.id} className="hover:bg-carbon-800/30 print:hover:bg-transparent">
                               <td className="px-3 py-1.5 font-mono text-ti-500 print:text-gray-600">{idx + 1}</td>
-                              <td className="whitespace-nowrap px-3 py-1.5 font-mono font-semibold text-ti-100 print:text-black">{unit.serialPump}</td>
+                              <td className="whitespace-nowrap px-3 py-1.5 font-mono font-semibold text-ti-100 print:text-black">
+                                <div>{unit.serialPump}</div>
+                                {unit.correctionStatus ? (
+                                  <span
+                                    className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                      unit.correctionStatus.isOverdue
+                                        ? "bg-fail/20 text-fail"
+                                        : "bg-amber-500/20 text-amber-300"
+                                    }`}
+                                    title={unit.correctionStatus.reason}
+                                  >
+                                    {unit.correctionStatus.isOverdue
+                                      ? `ตีกลับแก้ · เลยกำหนด ${unit.correctionStatus.overdueHours} ชม.`
+                                      : `ตีกลับแก้ · รอส่ง`}
+                                  </span>
+                                ) : (unit.revisionCount ?? 0) > 0 ? (
+                                  <span className="mt-0.5 inline-block rounded bg-carbon-800 px-1.5 py-0.5 text-[10px] text-ti-400">
+                                    แก้แล้ว {unit.revisionCount} ครั้ง
+                                  </span>
+                                ) : null}
+                              </td>
                               <td className="whitespace-nowrap px-3 py-1.5 font-mono text-ti-300 print:text-gray-700">{unit.serialMotor}</td>
                               <td className="whitespace-nowrap px-3 py-1.5 text-center">
                                 <span
@@ -1102,6 +1392,7 @@ function InspectionReportContent({
                                 </span>
                               </td>
                               <td className="px-3 py-1.5 text-ti-300 print:text-gray-800">{unit.defectsList ?? "-"}</td>
+                              <td className="px-3 py-1.5 text-ti-200 print:text-gray-800">{unit.fixNotes ?? "-"}</td>
                               <td className="whitespace-nowrap px-3 py-1.5 print:hidden">
                                 {firstUnitMedia ? (
                                   <button
@@ -1145,6 +1436,24 @@ function InspectionReportContent({
                               <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[11px] text-ti-400 print:text-gray-600">
                                 {unit.completedAt ? new Date(unit.completedAt).toLocaleString("th-TH") : "-"}
                               </td>
+                              {showReturnCol && (
+                                <td className="whitespace-nowrap px-3 py-1.5 text-right print:hidden">
+                                  {unit.correctionStatus ? (
+                                    <span className="text-[11px] text-amber-400">รอผู้ตรวจส่ง</span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReturnTargetUnitId(unit.id);
+                                        window.scrollTo({ top: 0, behavior: "smooth" });
+                                      }}
+                                      className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500 hover:text-black"
+                                    >
+                                      ↩ ตีกลับแก้
+                                    </button>
+                                  )}
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
@@ -1383,7 +1692,7 @@ function InspectionReportContent({
                       <span className="text-[10px] font-medium text-slate-600">
                         ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข
                       </span>
-                      {canEditSummary && defectBreakdown.length > 0 && (
+                      {!isCompleted && canEditSummary && defectBreakdown.length > 0 && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1487,6 +1796,7 @@ function InspectionReportContent({
                         <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">รอบการตรวจ</th>
                         <th className="border border-slate-400 px-2 py-1.5 text-center font-semibold">ผลการตรวจ</th>
                         <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">อาการบกพร่องที่พบ</th>
+                        <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">วิธีแก้ไข (Rework)</th>
                         <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">หลักฐานแนบ</th>
                         <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">ผู้ตรวจสอบ</th>
                         <th className="border border-slate-400 px-2 py-1.5 text-left font-semibold">วัน-เวลาที่บันทึก</th>
@@ -1515,6 +1825,9 @@ function InspectionReportContent({
                             </td>
                             <td className="border border-slate-400 px-2 py-1 text-slate-800">
                               {unit.defectsList ?? "-"}
+                            </td>
+                            <td className="border border-slate-400 px-2 py-1 text-slate-900">
+                              {unit.fixNotes ?? "-"}
                             </td>
                             <td className="border border-slate-400 px-2 py-1 text-slate-700">
                               {formatMediaCountText(unitMedia)}
@@ -2073,6 +2386,149 @@ function InspectionReportContent({
               document.body
             );
           })()}
+
+      {/* Defect Drill-down Modal (FR-RPT-04: Click count -> Serials + Photos across all rounds) */}
+      {drilldownDefect && (() => {
+        const needle = drilldownDefect.defectName.toLowerCase();
+        const affectedSerials = new Set(
+          inspectedUnits
+            .filter((u) => u.defectsList?.toLowerCase().includes(needle))
+            .map((u) => u.serialPump),
+        );
+        const drillUnits = inspectedUnits.filter(
+          (u) => affectedSerials.has(u.serialPump) || u.defectsList?.toLowerCase().includes(needle),
+        );
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="defect-drilldown-title"
+            className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs print:hidden"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDrilldownDefect(null);
+            }}
+          >
+            <div className="app-panel w-full max-w-3xl max-h-[88dvh] overflow-y-auto rounded-panel border border-carbon-600 bg-carbon-900 p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-3 border-b border-carbon-700 pb-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-ember-500/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-ember-300">
+                      {drilldownDefect.defectCode}
+                    </span>
+                    <span className="text-xs text-ti-400">
+                      พบ {drilldownDefect.affectedUnitsCount} เครื่อง ({drilldownDefect.occurrenceRatePercent}%)
+                    </span>
+                  </div>
+                  <h2 id="defect-drilldown-title" className="mt-1 text-base font-bold text-ti-50">
+                    Drill-down รายเครื่อง: {drilldownDefect.defectName}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDrilldownDefect(null)}
+                  aria-label="ปิดหน้าต่าง Drill-down"
+                  className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ti-400 hover:bg-carbon-800 hover:text-ti-50"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                {details.loading && inspectedUnits.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-ti-400">กำลังโหลดข้อมูลรายเครื่องและรูปหลักฐาน…</p>
+                ) : drillUnits.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-ti-400">
+                    ไม่พบรายการ Serial ที่ผูกกับอาการนี้โดยตรง
+                  </p>
+                ) : (
+                  drillUnits.map((unit) => {
+                    const media = getMediaForUnit(unit);
+                    return (
+                      <div
+                        key={unit.id}
+                        className="space-y-2 rounded-control border border-carbon-700 bg-carbon-800/70 p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-ti-50">{unit.serialPump}</span>
+                            <span className="rounded bg-carbon-900 px-1.5 py-0.5 font-mono text-[10px] text-ti-300">
+                              {unit.role} · รอบ {unit.roundNo}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                unit.result === "PASS" ? "bg-pass/20 text-pass" : "bg-fail/20 text-fail"
+                              }`}
+                            >
+                              {unit.result === "PASS" ? "PASS" : unit.failureDecision ?? "FAIL"}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-ti-400">
+                            ผู้ตรวจ: {unit.inspectorName}
+                          </span>
+                        </div>
+                        {unit.defectsList && (
+                          <p className="text-ti-300">
+                            <span className="text-ti-500">อาการที่พบ: </span>
+                            {unit.defectsList}
+                          </p>
+                        )}
+                        {unit.fixNotes && (
+                          <p className="text-pass">
+                            <span className="text-ti-500">วิธีแก้ไข (Rework): </span>
+                            {unit.fixNotes}
+                          </p>
+                        )}
+                        {media.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {media.map((m, mIdx) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() =>
+                                  setEvidenceModal({
+                                    title: `หลักฐาน ${unit.serialPump} (${drilldownDefect.defectName})`,
+                                    subtitle: `${formatStageLabel(unit.role, unit.roundNo)} · ผู้ตรวจ ${unit.inspectorName}`,
+                                    items: media,
+                                    index: mIdx,
+                                  })
+                                }
+                                className="relative h-14 w-20 cursor-pointer overflow-hidden rounded-lg border border-carbon-600 bg-carbon-950 transition hover:border-ember-500"
+                              >
+                                {m.kind === "VIDEO" ? (
+                                  <span className="flex h-full w-full items-center justify-center font-mono text-[10px] font-bold text-ember-400">
+                                    ▶ VIDEO
+                                  </span>
+                                ) : (
+                                  <Image unoptimized fill src={m.uri} alt={m.defectName} className="object-cover" />
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Send Single Report by Email Modal */}
+      {emailModalOpen && (
+        <SendReportEmailModal
+          targets={[
+            {
+              id: plan.id,
+              planNo: plan.planNo,
+              modelCode: plan.modelCode,
+              docLabel: `${plan.docType} ${plan.docNo}`,
+            },
+          ]}
+          onClose={() => setEmailModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

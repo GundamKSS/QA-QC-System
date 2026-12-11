@@ -18,8 +18,8 @@ export type PumpQr = {
   /** The production order (เลขที่ผลิต), which becomes the plan's document number. */
   woNo: string;
   serial: string;
-  /** The number after the dash of the serial: how many machines this work order makes (A3b). */
-  lotQty: number;
+  /** The number after the dash of the serial (e.g. `-15` on dept 409 stickers); null when the sticker prints serial only (dept 408). */
+  lotQty: number | null;
 };
 
 export type PumpQrResult = { ok: true; data: PumpQr } | { ok: false; message: string };
@@ -54,7 +54,7 @@ export function parsePumpQr(raw: string): PumpQrResult {
   }
   const [description, productId, workCenter, model, , date, wo, serial] = parts;
 
-  const center = /^WC:W?MT-(\d{3})$/i.exec(workCenter);
+  const center = /^WC:W?(?:MT|AS)-(\d{3})$/i.exec(workCenter);
   if (!center) return fail(`ช่องแผนกผลิต (WC) ใน QR ไม่ถูกต้อง ${shown(workCenter)}`);
   const department = DEPARTMENTS.find((item) => item === center[1]);
   if (!department) return fail(`แผนก ${center[1]} ใน QR ไม่อยู่ในระบบ (รองรับ ${DEPARTMENTS.join(", ")})`);
@@ -70,11 +70,30 @@ export function parsePumpQr(raw: string): PumpQrResult {
   // refusing a slightly different number would block opening the plan.
   if (!/^WO[A-Z0-9][A-Z0-9./-]{0,61}$/i.test(wo)) return fail(`เลขที่ผลิต (WO) ใน QR ไม่ถูกต้อง ${shown(wo)}`);
 
-  const serialParts = /^SN(\d{2,4})\/(\d{1,6})-(\d{1,6})$/i.exec(serial);
-  const lotQty = serialParts ? Number(serialParts[3]) : 0;
-  if (lotQty < 1) return fail(`Serial ใน QR ไม่ถูกต้อง ${shown(serial)}`);
+  const serialParts = /^SN(\d{2,4})\/(\d{1,6})(?:-(\d{1,6}))?$/i.exec(serial);
+  if (!serialParts) return fail(`Serial ใน QR ไม่ถูกต้อง ${shown(serial)}`);
+  const lotQty = serialParts[3] !== undefined ? Number(serialParts[3]) : null;
+  if (lotQty !== null && lotQty < 1) return fail(`Serial ใน QR ไม่ถูกต้อง ${shown(serial)}`);
 
   return { ok: true, data: { description, productId, department, modelCode, productionDate, woNo: wo, serial, lotQty } };
+}
+
+/**
+ * Camera filter for `/scan` and Serial input where BOTH domestic pump QRs and imported/generic serial
+ * barcodes are accepted, while the sticker's left-hand website QR (`https://...`) is skipped so the
+ * camera keeps scanning for the right-hand QR.
+ */
+export function checkStickerScanCode(raw: string): true | string {
+  const text = raw.replace(/^﻿/, "").trim();
+  if (!text) return "ไม่พบข้อมูลจาก QR — สแกนใหม่อีกครั้ง";
+  if (/^https?:\/\//i.test(text)) {
+    return "นี่คือ QR ฝั่งซ้าย (เว็บไซต์) — ให้สแกน QR ฝั่งขวาของสติ๊กเกอร์";
+  }
+  if (text.includes("|")) {
+    const parsed = parsePumpQr(text);
+    return parsed.ok ? true : parsed.message;
+  }
+  return true;
 }
 
 /** What the open-plan form sets after a scan; strings because that is what its inputs hold. */
@@ -107,6 +126,9 @@ export function fillFromQr(data: PumpQr, models: readonly ModelChoice[]): QrFill
         : `ไม่พบ Model ${data.modelCode} ที่ใช้งานอยู่ในรายการผลิตเอง — เลือก Model เอง หรือให้ Master Admin เพิ่ม Model นี้ก่อน`,
     );
   }
+  if (data.lotQty === null) {
+    warnings.push("สติ๊กเกอร์นี้ไม่มีจำนวนล็อตต่อท้าย Serial — กรุณากรอกจำนวนตาม PO เอง");
+  }
   return {
     docType: "PO",
     docNo: data.woNo,
@@ -115,7 +137,7 @@ export function fillFromQr(data: PumpQr, models: readonly ModelChoice[]): QrFill
     modelId: model ? String(model.id) : "",
     // The sticker's own wording wins over the Model's default; the Model only fills a blank.
     description: data.description || model?.description || "",
-    lotQty: String(data.lotQty),
+    lotQty: data.lotQty !== null ? String(data.lotQty) : "",
     warnings,
   };
 }

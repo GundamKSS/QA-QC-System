@@ -1,6 +1,8 @@
 "use client";
 
+import type { InspectionDraft, StoredInspectionDraft } from "./draft";
 import type { InspectionQuota, InspectionTemplateData, StoredInspection } from "./store";
+import type { InspectionTemplateStatus, TemplateUpdateDiffSummary } from "./template-sync";
 import type {
   EntryMode,
   InspectionRole,
@@ -136,4 +138,151 @@ export async function submitInspectionApi(
     body: JSON.stringify(payload),
   });
   return res.json();
+}
+
+/**
+ * Load the latest saved server-side draft for an in-progress unit inspection (cross-device resume).
+ */
+export async function fetchInspectionDraftApi(
+  inspectionId: string,
+): Promise<StoredInspectionDraft | null> {
+  const res = await fetch(`/api/inspections/${encodeURIComponent(inspectionId)}/draft`, {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("โหลดฉบับร่างจากเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองอีกครั้งก่อนเริ่มตรวจ");
+  const data = (await res.json().catch(() => null)) as {
+    draft?: InspectionDraft | null;
+    unitPhotos?: UnitWalkaroundPhoto[];
+    updatedAt?: string | null;
+  } | null;
+  if (data?.draft === null) return null;
+  if (!data?.draft || !data.updatedAt) {
+    throw new Error("ข้อมูลฉบับร่างไม่สมบูรณ์ กรุณาลองโหลดอีกครั้ง");
+  }
+  return {
+    draft: data.draft,
+    unitPhotos: Array.isArray(data.unitPhotos) ? data.unitPhotos : [],
+    updatedAt: data.updatedAt,
+  };
+}
+
+/**
+ * Persist an in-progress checklist draft to the server so it can be resumed from another device.
+ */
+type DraftSaveResult = { status: "saved"; updatedAt: string } | { status: "error"; message: string; httpStatus?: number };
+const pendingDraftSaves = new Map<string, Promise<DraftSaveResult>>();
+
+export function saveInspectionDraftApi(
+  inspectionId: string,
+  payload: {
+    draft: InspectionDraft;
+    unitPhotos?: UnitWalkaroundPhoto[];
+    updatedAt?: string;
+  },
+  options?: { keepalive?: boolean },
+): Promise<DraftSaveResult> {
+  // A slow autosave must finish before a later confirmation or explicit pause save.
+  const body = JSON.stringify(payload);
+  const previous = pendingDraftSaves.get(inspectionId) ?? Promise.resolve();
+  const pending = previous.catch(() => undefined).then(async (): Promise<DraftSaveResult> => {
+    const res = await fetch(`/api/inspections/${encodeURIComponent(inspectionId)}/draft`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      keepalive: options?.keepalive,
+      body,
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.status === "saved") {
+      return { status: "saved", updatedAt: data.updatedAt ?? payload.updatedAt ?? new Date().toISOString() };
+    }
+    return {
+      status: "error",
+      httpStatus: res.status,
+      message: data?.message || "ยังบันทึกร่างขึ้นเซิร์ฟเวอร์ไม่ได้",
+    };
+  });
+  pendingDraftSaves.set(inspectionId, pending);
+  const clear = () => {
+    if (pendingDraftSaves.get(inspectionId) === pending) pendingDraftSaves.delete(inspectionId);
+  };
+  void pending.then(clear, clear);
+  return pending;
+}
+
+export type SyncTemplateResponse =
+  | {
+      status: "synced";
+      mode: "merge";
+      template: InspectionTemplateData;
+      draft: InspectionDraft;
+      unitPhotos: UnitWalkaroundPhoto[];
+      diff: TemplateUpdateDiffSummary;
+      preservedItemCount: number;
+      reopenedStepSeqs: number[];
+      nextCurrentIndex: number;
+    }
+  | {
+      status: "synced";
+      mode: "reset";
+      template: InspectionTemplateData;
+      draft: InspectionDraft;
+      unitPhotos: UnitWalkaroundPhoto[];
+    }
+  | { status: "error"; message: string; httpStatus?: number };
+
+/**
+ * Poll whether Head QC / Admin updated the template version (same template)
+ * or switched the model to a different template while this inspection is in progress.
+ */
+export async function fetchInspectionTemplateStatusApi(
+  inspectionId: string,
+  currentVersionId?: number,
+): Promise<InspectionTemplateStatus | null> {
+  const query = new URLSearchParams();
+  if (currentVersionId && Number.isFinite(currentVersionId)) {
+    query.set("currentVersionId", String(currentVersionId));
+  }
+  const qs = query.toString();
+  const res = await fetch(
+    `/api/inspections/${encodeURIComponent(inspectionId)}/template-status${qs ? `?${qs}` : ""}`,
+    {
+      credentials: "same-origin",
+      cache: "no-store",
+    },
+  );
+  if (!res.ok) return null;
+  return (await res.json().catch(() => null)) as InspectionTemplateStatus | null;
+}
+
+/**
+ * Apply a template update to an in-progress inspection:
+ * - mode = "merge": keep checked items/defects/photos and pull in newly added defects/steps
+ * - mode = "reset": confirm switching to a brand-new template and start fresh with the same serial claim
+ */
+export async function syncInspectionTemplateApi(
+  inspectionId: string,
+  payload: {
+    mode: "merge" | "reset";
+    currentVersionId?: number;
+    draft?: InspectionDraft;
+    unitPhotos?: UnitWalkaroundPhoto[];
+  },
+): Promise<SyncTemplateResponse> {
+  const res = await fetch(`/api/inspections/${encodeURIComponent(inspectionId)}/sync-template`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => null);
+  if (res.ok && data?.status === "synced" && data.template) {
+    return data as SyncTemplateResponse;
+  }
+  return {
+    status: "error",
+    httpStatus: res.status,
+    message: data?.message || "อัปเดตแบบตรวจไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  };
 }

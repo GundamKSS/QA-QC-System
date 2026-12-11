@@ -81,14 +81,6 @@ export async function claimUnitInspection(
   input: ClaimUnitInput,
   context: InspectionContext,
 ): Promise<ClaimUnitResult> {
-  // Dev user is in spectator/view-only mode — only actual assigned responsible inspectors may inspect
-  if (context.actorName === "dev gundam" || context.actorId === "2") {
-    return {
-      kind: "not_found",
-      message: "ผู้ใช้ Dev มีสิทธิ์เข้าดูข้อมูลเท่านั้น — ไม่สามารถจองหรือเริ่มตรวจเครื่องได้ (ต้องให้ผู้รับผิดชอบจริงเป็นผู้ตรวจ)",
-    };
-  }
-
   // 1. Validate serial format and uniqueness
   const validation = validateSerial(input.serialPump, {
     existingSerials: input.existingSerials ?? [],

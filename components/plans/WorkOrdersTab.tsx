@@ -6,7 +6,7 @@ import type { PlanView } from "@/lib/plans/detail";
 import { canOpenWorkOrder, OPEN_WORK_ORDER_STATUSES, WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS, workOrderBlock, type WorkOrderStatus } from "@/lib/plans/rules";
 import type { Inspector } from "@/lib/plans/store";
 import type { WorkOrderRow } from "@/lib/plans/work-order-list";
-import { dateText, Stat } from "./PlanBits";
+import { dateText } from "./PlanBits";
 import { CancelWorkOrderButton, EditAssigneesButton } from "./WorkOrderActions";
 import { useWorkOrderList } from "./useWorkOrderList";
 
@@ -88,21 +88,41 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
           </p>
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-4">
-        <dl className="grid flex-1 grid-cols-2 gap-3 text-center text-sm sm:grid-cols-4">
-          <Stat term="ยอดล็อต" value={plan.lotQty} />
-          <Stat term={`เรียกเข้าแล้ว (${callIns} ครั้ง)`} value={plan.lotCalledTotal} />
-          <Stat term="คงเหลือ" value={remaining} />
-          <div>
-            <dt className="text-xs text-ti-400">QC ตรวจสะสม / ต้องตรวจ</dt>
-            <dd className="font-mono text-lg text-ti-50">{plan.qcDoneTotal} / {plan.qcRequired}</dd>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-4">
+        <dl className="grid w-full grid-cols-2 gap-2.5 text-center text-sm sm:grid-cols-4 lg:flex-1">
+          <div className="rounded-control border border-carbon-700/60 bg-carbon-900/45 px-2.5 py-2.5">
+            <dt className="whitespace-nowrap text-xs text-ti-400">ยอดล็อต</dt>
+            <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ti-50">
+              {plan.lotQty.toLocaleString("th-TH")}
+            </dd>
+          </div>
+          <div className="rounded-control border border-carbon-700/60 bg-carbon-900/45 px-2.5 py-2.5">
+            <dt className="whitespace-nowrap text-xs text-ti-400">เรียกเข้าแล้ว ({callIns} ครั้ง)</dt>
+            <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ti-50">
+              {plan.lotCalledTotal.toLocaleString("th-TH")}
+            </dd>
+          </div>
+          <div className="rounded-control border border-carbon-700/60 bg-carbon-900/45 px-2.5 py-2.5">
+            <dt className="whitespace-nowrap text-xs text-ti-400">คงเหลือ</dt>
+            <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ti-50">
+              {remaining.toLocaleString("th-TH")}
+            </dd>
+          </div>
+          <div className="rounded-control border border-carbon-700/60 bg-carbon-900/45 px-2.5 py-2.5">
+            <dt className="whitespace-nowrap text-xs text-ti-400">QC ตรวจ / เป้า</dt>
+            <dd className="mt-0.5 font-mono text-lg font-semibold tabular-nums text-ti-50">
+              {plan.qcDoneTotal} / {plan.qcRequired}
+            </dd>
           </div>
         </dl>
         {canManage &&
           (blocked ? (
-            <p className="text-sm text-ti-500">{blocked} — เปิดใบงานเพิ่มไม่ได้</p>
+            <p className="text-center text-sm text-ti-500 lg:text-right">{blocked} — เปิดใบงานเพิ่มไม่ได้</p>
           ) : (
-            <Link href={`/plans/${plan.id}/work-orders/new`} className="inline-flex h-11 items-center rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 hover:bg-ember-400">
+            <Link
+              href={`/plans/${plan.id}/work-orders/new`}
+              className="inline-flex h-11 w-full items-center justify-center whitespace-nowrap rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 hover:bg-ember-400 lg:w-auto lg:shrink-0"
+            >
               ＋ เปิดใบงาน ครั้งที่ {nextSeq}
             </Link>
           ))}
@@ -110,7 +130,7 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
 
       {workOrders.length === 0 ? (
         <p className="rounded-panel border border-dashed border-carbon-600 p-5 text-sm text-ti-400">
-          ยังไม่มีใบงาน — เปิดใบงานทุกครั้งที่เรียกของเข้า (เลข {plan.planNo}-1, -2, …) แล้วเลือก QC 2–5 คน
+          ยังไม่มีใบงาน — เปิดใบงานทุกครั้งที่เรียกของเข้า (เลข {plan.planNo}-1, -2, …) แล้วเลือกผู้ตรวจ QC (ตั้งแต่ 1 คนขึ้นไป)
         </p>
       ) : (
         <>

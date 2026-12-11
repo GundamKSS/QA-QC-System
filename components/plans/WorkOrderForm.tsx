@@ -115,15 +115,24 @@ function FormBody({
 
   const minAssignees = minAssigneesFor(qty);
   const missing = [
+    !calledDate.trim() && "วันที่เรียกเข้า",
     qty === null && "จำนวน",
     picked.length < minAssignees && `ผู้ตรวจอีก ${minAssignees - picked.length} คน`,
     hasIncompleteTargets && "จำนวนรายคนให้ครบทุกคน",
     isTargetMismatch && (targetSum < (qty ?? 0) ? `ยอดรายคนขาดอีก ${(qty ?? 0) - targetSum} ตัว` : `ยอดรายคนเกิน ${targetSum - (qty ?? 0)} ตัว`),
   ].filter(Boolean) as string[];
-  const blocked = pending || Boolean(callIn) || Boolean(hasIncompleteTargets) || Boolean(isTargetMismatch);
+  const blocked = pending || Boolean(callIn) || missing.length > 0;
 
   return (
-    <form ref={formRef} action={action} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <form
+      ref={formRef}
+      action={action}
+      onSubmit={(event) => {
+        if (blocked) event.preventDefault();
+      }}
+      noValidate
+      className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]"
+    >
       <input type="hidden" name="confirmedOverInspect" value={confirmedOver ? "true" : "false"} />
       <div className="min-w-0 space-y-5">
         {state.status === "error" && <p role="alert" className="rounded-control border border-red-500/50 bg-carbon-800 px-3 py-2 text-sm text-red-300">{state.message}</p>}
@@ -274,7 +283,7 @@ function FormBody({
               }
             }}
             disabled={blocked}
-            className="h-11 flex-1 rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 hover:bg-ember-400 disabled:opacity-50"
+            className="h-11 flex-1 rounded-control app-primary-action bg-ember-500 px-4 text-sm font-semibold text-carbon-900 hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pending ? "กำลังบันทึก…" : "บันทึกใบงาน"}
           </button>

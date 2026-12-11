@@ -84,8 +84,8 @@ export function InspectionStepIsland({ onIncompleteClick, ...props }: Props) {
         )}
         </div>
         <div id={panelId} className="inspection-step-expansion" aria-hidden={!expanded} inert={!expanded}>
-          <div className="min-h-0 overflow-hidden">
-            <div className="px-3 pb-2">
+          <div className="min-h-0 min-w-0 overflow-hidden">
+            <div className="min-w-0 px-3 pb-2">
               <p className="px-1 pb-2 text-sm font-semibold leading-relaxed text-ti-100" aria-live="polite">
                 {currentItem?.title}
               </p>

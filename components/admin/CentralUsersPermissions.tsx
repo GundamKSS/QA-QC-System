@@ -40,8 +40,13 @@ type Props = {
 };
 
 function initialOf(name: string, code: string) {
-  const clean = name.replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/u, "").trim();
-  return (clean || code).slice(0, 1).toUpperCase();
+  const clean = name
+    .replace(/^(นาย|นางสาว|นาง|น\.ส\.)\s*/u, "")
+    .trim();
+  const base = clean || code;
+  // Skip Thai leading vowels (เ แ โ ไ ใ) so avatars display the first consonant (e.g. "เดโม" -> "ด").
+  const withoutLeadingVowel = base.replace(/^[\u0E40-\u0E44]+/u, "");
+  return (withoutLeadingVowel || base).slice(0, 1).toUpperCase();
 }
 
 /**
@@ -296,9 +301,11 @@ function CentralUserRow({
     });
   }
 
-  const meta = [user.department, user.email, user.lastLoginAt ? `ล่าสุด ${whenFull.format(new Date(user.lastLoginAt))}` : null]
-    .filter(Boolean)
-    .join(" · ");
+  const metaParts = [
+    user.department,
+    user.email,
+    user.lastLoginAt ? `ล่าสุด ${whenFull.format(new Date(user.lastLoginAt))}` : null,
+  ].filter((part): part is string => Boolean(part));
 
   return (
     <li>
@@ -310,22 +317,22 @@ function CentralUserRow({
           onToggleExpand();
         }}
         aria-expanded={expanded}
-        className={`w-full px-4 sm:px-5 py-3.5 text-left flex items-center gap-3.5 transition-colors cursor-pointer ${
+        className={`w-full px-4 sm:px-5 py-3.5 text-left flex items-start sm:items-center gap-3 transition-colors cursor-pointer ${
           expanded ? "bg-carbon-900/45" : "hover:bg-carbon-900/35"
         }`}
       >
         <span
-          className={`size-9 shrink-0 rounded-full text-xs font-semibold inline-flex items-center justify-center ${style.avatar}`}
+          className={`mt-0.5 sm:mt-0 size-9 shrink-0 rounded-full text-xs font-semibold inline-flex items-center justify-center ${style.avatar}`}
         >
           {initialOf(user.fullName, user.employeeCode)}
         </span>
 
         <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-sm font-medium text-ti-50 truncate">{user.fullName}</span>
               {user.programRole && (
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${style.badge}`}>
+                <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${style.badge}`}>
                   {style.label}
                 </span>
               )}
@@ -339,18 +346,18 @@ function CentralUserRow({
           {/* Read-only role pills */}
           <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
             {isDevTarget ? (
-              <span className="rounded-full bg-purple-600/10 px-2.5 py-0.5 text-[11px] font-medium text-purple-800">
+              <span className="whitespace-nowrap rounded-full bg-purple-600/10 px-2.5 py-0.5 text-[11px] font-medium text-purple-800">
                 ทุกหน้า
               </span>
             ) : user.roles.length === 0 ? (
-              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
+              <span className="whitespace-nowrap rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
                 รอกำหนดสิทธิ์
               </span>
             ) : (
               user.roles.map((role) => (
                 <span
                   key={role}
-                  className="rounded-full bg-carbon-900/90 border border-carbon-700/60 px-2.5 py-0.5 text-[11px] text-ti-200"
+                  className="whitespace-nowrap rounded-full bg-carbon-900/90 border border-carbon-700/60 px-2.5 py-0.5 text-[11px] text-ti-200"
                 >
                   {roleLabels[role] ?? role}
                 </span>
@@ -373,7 +380,7 @@ function CentralUserRow({
           strokeLinecap="round"
           strokeLinejoin="round"
           aria-hidden="true"
-          className={`shrink-0 text-ti-500 transition-transform duration-200 ${expanded ? "rotate-180 text-ti-100" : ""}`}
+          className={`mt-2 sm:mt-0 shrink-0 text-ti-500 transition-transform duration-200 ${expanded ? "rotate-180 text-ti-100" : ""}`}
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
@@ -381,12 +388,21 @@ function CentralUserRow({
 
       {/* Progressive disclosure inline editor */}
       {expanded && (
-        <div className="px-4 sm:px-5 pb-4 pt-3 bg-carbon-900/45 border-t border-carbon-700/40 space-y-4">
-          {meta && <p className="text-xs text-ti-400">{meta}</p>}
+        <div className="px-4 sm:px-5 pb-4 pt-3 bg-carbon-900/45 border-t border-carbon-700/40 space-y-3.5">
+          {metaParts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ti-400">
+              {metaParts.map((part, idx) => (
+                <span key={idx} className="inline-flex items-center gap-2 break-all sm:break-normal">
+                  {idx > 0 && <span aria-hidden="true" className="text-ti-600">·</span>}
+                  <span>{part}</span>
+                </span>
+              ))}
+            </div>
+          )}
 
           {canEditProgramRole && user.programRole && (
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-xs font-medium text-ti-300 w-16 shrink-0">ระดับหลัก</span>
+            <div className="flex items-center justify-between sm:justify-start gap-3">
+              <span className="text-xs font-medium text-ti-300 sm:w-16 shrink-0">ระดับหลัก</span>
               <div className="inline-flex rounded-xl bg-carbon-900 p-0.5 border border-carbon-700/70 gap-0.5">
                 {editableProgramRoles.map((level) => {
                   const active = programRole === level;
@@ -399,7 +415,7 @@ function CentralUserRow({
                         setProgramRole(level);
                         setFeedback(null);
                       }}
-                      className={`h-7 rounded-lg px-3 text-xs font-medium transition-all cursor-pointer ${
+                      className={`h-8 rounded-lg px-3.5 text-xs font-medium transition-all cursor-pointer ${
                         active
                           ? "bg-carbon-800 text-ti-50 shadow-sm ring-1 ring-carbon-700/70"
                           : "text-ti-400 hover:text-ti-100"
@@ -418,9 +434,9 @@ function CentralUserRow({
               ระดับ Dev เห็นทุกหน้าและทุกฟีเจอร์อัตโนมัติ
             </p>
           ) : (
-            <div className="flex flex-col sm:flex-row sm:items-start gap-2.5 sm:gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3">
               <span className="text-xs font-medium text-ti-300 sm:w-16 sm:pt-1.5 shrink-0">สิทธิ์ย่อย</span>
-              <div className="flex flex-wrap gap-1.5 flex-1">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 flex-1">
                 {ROLES.map((role) => {
                   const active = selected.includes(role);
                   return (
@@ -430,18 +446,18 @@ function CentralUserRow({
                       disabled={pending}
                       onClick={() => toggleRole(role)}
                       aria-pressed={active}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all cursor-pointer ${
+                      className={`inline-flex min-h-9 items-center justify-center sm:justify-start gap-1.5 rounded-xl sm:rounded-full border px-2.5 sm:px-3 py-1.5 text-xs whitespace-nowrap transition-all cursor-pointer ${
                         active
-                          ? "border-ember-500/70 bg-ember-500/12 text-ember-200 font-medium"
+                          ? "border-ember-500/70 bg-ember-500/12 text-ember-200 font-medium shadow-2xs"
                           : "border-carbon-700/80 bg-[#fffdf6] text-ti-300 hover:border-carbon-500"
                       }`}
                     >
                       {active && (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
                           <path d="M20 6 9 17l-5-5" />
                         </svg>
                       )}
-                      <span>{roleLabels[role] ?? role}</span>
+                      <span className="truncate">{roleLabels[role] ?? role}</span>
                     </button>
                   );
                 })}
@@ -449,7 +465,7 @@ function CentralUserRow({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 pt-1">
+          <div className="flex items-center justify-between gap-3 border-t border-carbon-700/40 pt-3">
             <div className="min-h-5">
               {feedback && (
                 <span
@@ -472,7 +488,7 @@ function CentralUserRow({
                     setSelected(user.roles);
                     setFeedback(null);
                   }}
-                  className="h-8 rounded-xl px-3 text-xs font-medium text-ti-300 hover:bg-carbon-800 hover:text-ti-50 transition-colors cursor-pointer"
+                  className="h-9 rounded-xl px-3 text-xs font-medium text-ti-300 hover:bg-carbon-800 hover:text-ti-50 transition-colors cursor-pointer"
                 >
                   ยกเลิก
                 </button>
@@ -481,7 +497,7 @@ function CentralUserRow({
                 type="button"
                 disabled={!dirty || pending}
                 onClick={handleSave}
-                className="h-8 rounded-xl app-primary-action bg-ember-500 hover:bg-ember-400 disabled:opacity-35 disabled:cursor-not-allowed px-4 text-xs font-medium transition-colors cursor-pointer"
+                className="h-9 rounded-xl app-primary-action bg-ember-500 hover:bg-ember-400 disabled:opacity-35 disabled:cursor-not-allowed px-5 text-xs font-medium transition-colors cursor-pointer"
               >
                 {pending ? "กำลังบันทึก…" : "บันทึก"}
               </button>

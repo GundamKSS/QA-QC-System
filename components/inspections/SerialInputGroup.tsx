@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CameraScanDialog } from "@/components/scan/CameraScanDialog";
 import { extractSerial, normalizeSerial, validateSerial } from "@/lib/inspections/rules";
+import { checkStickerScanCode } from "@/lib/plans/qr";
 import type { EntryMode, SerialEntryMode } from "@/lib/inspections/types";
 
 type Props = {
@@ -161,7 +162,8 @@ export function SerialInputGroup({
       {cameraTarget && (
         <CameraScanDialog
           title={cameraTarget === "pump" ? "สแกน Serial ปั๊ม (QR ขวา)" : "สแกน Serial มอเตอร์"}
-          hint="นำกล้องส่องไปที่ QR หรือบาร์โค้ดบนสติ๊กเกอร์เครื่อง"
+          hint="นำกล้องส่องไปที่ QR ฝั่งขวา หรือบาร์โค้ดบนสติ๊กเกอร์เครื่อง"
+          check={checkStickerScanCode}
           onRead={handleCameraScan}
           onClose={() => setCameraTarget(null)}
         />

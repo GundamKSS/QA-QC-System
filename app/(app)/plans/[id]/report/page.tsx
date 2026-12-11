@@ -34,5 +34,14 @@ async function PlanReportContent({
     user.programRole === "DEV" ||
     user.roles.some((r) => ["ADMIN", "QC_HEAD", "QA_HEAD", "QC_INSPECTOR", "QA_INSPECTOR"].includes(r));
 
-  return <InspectionReportView key={id} planId={Number(id)} canViewPlan={canViewPlan} canEditSummary={canEditSummary} />;
+  return (
+    <InspectionReportView
+      key={id}
+      planId={Number(id)}
+      canViewPlan={canViewPlan}
+      canEditSummary={canEditSummary}
+      userRoles={user.roles}
+      programRole={user.programRole}
+    />
+  );
 }

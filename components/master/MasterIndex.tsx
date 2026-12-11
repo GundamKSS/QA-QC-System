@@ -4,6 +4,7 @@ import Link from "next/link";
 import { MasterMenuIcon } from "@/components/master/MasterMenuIcon";
 import { AppBack } from "@/components/ui/AppBack";
 import { LoadError } from "@/components/feedback/LoadError";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { useMasterCounts } from "./useMasterCounts";
 
 /** Not built yet — listed so people know where they will live (docs/02 FR-MD-05/06/08/10/11). */
@@ -25,9 +26,37 @@ type Props = {
  * read (no database, database down) — the cards are still there, only without a number.
  */
 export function MasterIndex({ canEdit, masters }: Props) {
+  const { collapse } = useDynamicIslandActions();
   const { data, loading, error, reload } = useMasterCounts();
   return (
     <div className="min-w-0 w-full space-y-6 p-4 sm:p-6">
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title="ข้อมูลหลัก"
+        statusBadge={{
+          label: canEdit ? `${masters.length} ตาราง · แก้ไขได้` : `${masters.length} ตาราง · ดูอย่างเดียว`,
+          tone: canEdit ? "info" : "neutral",
+        }}
+        hideExpandButton
+        expandedContent={
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {masters.map((def) => {
+              const count = data?.counts[def.slug];
+              return (
+                <Link
+                  key={def.slug}
+                  href={`/master/${def.slug}`}
+                  onClick={collapse}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-carbon-700/60 bg-carbon-900/45 px-2.5 py-1 text-[11px] font-medium text-ti-200 transition-colors hover:border-ember-500/50 hover:text-ember-500"
+                >
+                  <span>{def.label}</span>
+                  {count && <span className="font-mono text-[10px] text-ti-400">{count.active}</span>}
+                </Link>
+              );
+            })}
+          </div>
+        }
+      />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
       <header className="space-y-1">
         <h1 className="text-2xl text-ti-50">ข้อมูลหลัก</h1>

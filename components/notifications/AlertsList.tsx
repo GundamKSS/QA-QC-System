@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { CheckCircleIcon, ChevronRightIcon, JobsIcon, WarningIcon } from "@/components/dom/Icons";
 import { NavIcon } from "@/components/shell/NavIcon";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { useNotifications } from "./NotificationProvider";
 
 function notificationDate(value: string) {
@@ -24,10 +25,83 @@ type AlertsTab = "active" | "history";
 
 export function AlertsList() {
   const { items, history, synced, unreadCount, loading, error, refresh, markRead, markAllRead, isRead } = useNotifications();
+  const { collapse } = useDynamicIslandActions();
   const [tab, setTab] = useState<AlertsTab>("active");
 
   return (
     <div className="min-w-0 w-full space-y-5 p-4 sm:p-6 lg:p-8">
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title="แจ้งเตือน"
+        statusBadge={
+          unreadCount > 0
+            ? { label: `ยังไม่อ่าน ${unreadCount}`, tone: "warning", pulse: true }
+            : { label: "อ่านครบแล้ว", tone: "success" }
+        }
+        hideExpandButton
+        secondaryAction={{
+          label: loading ? "กำลังอัปเดต…" : "รีเฟรช",
+          shortLabel: "รีเฟรช",
+          icon: "none",
+          onClick: refresh,
+        }}
+        primaryAction={
+          unreadCount > 0
+            ? {
+                label: "อ่านทั้งหมด",
+                shortLabel: "อ่านหมด",
+                icon: "none",
+                onClick: markAllRead,
+              }
+            : {
+                label: "งานของฉัน",
+                shortLabel: "ใบงาน",
+                href: "/jobs",
+                icon: "arrow",
+              }
+        }
+        expandedContent={
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("active");
+                  collapse();
+                }}
+                className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                  tab === "active"
+                    ? "bg-ember-500 font-semibold text-white"
+                    : "border border-carbon-700/60 bg-carbon-900/45 text-ti-200 hover:bg-carbon-700/40"
+                }`}
+              >
+                งานปัจจุบัน ({items.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("history");
+                  collapse();
+                }}
+                className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                  tab === "history"
+                    ? "bg-ember-500 font-semibold text-white"
+                    : "border border-carbon-700/60 bg-carbon-900/45 text-ti-200 hover:bg-carbon-700/40"
+                }`}
+              >
+                ประวัติที่อ่านแล้ว ({history.length})
+              </button>
+            </div>
+            <Link
+              href="/jobs"
+              onClick={collapse}
+              className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+            >
+              ไปหน้าใบงาน →
+            </Link>
+          </div>
+        }
+      />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
       <header className="space-y-4 border-b border-carbon-700/70 pb-5">
         <div className="flex items-start gap-3">

@@ -6,7 +6,6 @@ import {
   DISPLAY_MODE_COPY,
   DISPLAY_MODE_LAG_DISMISSED_KEY,
   DISPLAY_MODE_STORAGE_KEY,
-  assessInitialHardwareRecommendation,
   commitPendingAutoTransition,
   createAutoEvalState,
   createLagMonitorState,
@@ -20,8 +19,6 @@ import {
   type DisplayPreference,
   type EffectiveDisplayMode,
   type LagMonitorState,
-  type LagPromptReason,
-  type LagPromptRecommendation,
 } from "./rules";
 
 export type DisplayModeSnapshot = {
@@ -34,11 +31,8 @@ export type DisplayModeSnapshot = {
   persistence: DisplayPersistence;
   lastNotice: string | null;
   autoLockedLite: boolean;
-  hasStoredPreference: boolean;
   lagPromptOpen: boolean;
   lagPromptPending: boolean;
-  lagPromptReason: LagPromptReason | null;
-  lagPromptRecommended: LagPromptRecommendation;
 };
 
 type NavigatorWithHints = Navigator & {
@@ -57,24 +51,18 @@ const SERVER_SNAPSHOT: DisplayModeSnapshot = {
   persistence: "stored",
   lastNotice: null,
   autoLockedLite: false,
-  hasStoredPreference: false,
   lagPromptOpen: false,
   lagPromptPending: false,
-  lagPromptReason: null,
-  lagPromptRecommended: "lite",
 };
 
 let initialized = false;
 let preference: DisplayPreference = DEFAULT_DISPLAY_PREFERENCE;
-let hasStoredPreference = false;
 let signals: DisplayDeviceSignals = {};
 let autoState: AutoEvalState = createAutoEvalState({});
 let lagMonitorState: LagMonitorState = createLagMonitorState();
 let lagPromptOpen = false;
 let lagPromptPending = false;
 let lagPromptDismissed = false;
-let lagPromptReason: LagPromptReason | null = null;
-let lagPromptRecommended: LagPromptRecommendation = "lite";
 let persistence: DisplayPersistence = "stored";
 let lastNotice: string | null = null;
 let pendingCrossTabPreference: DisplayPreference | null = null;
@@ -122,17 +110,15 @@ function readDeviceSignals(): DisplayDeviceSignals {
 function readStoredPreference(): {
   value: DisplayPreference;
   readable: boolean;
-  hasStored: boolean;
 } {
   if (typeof window === "undefined") {
-    return { value: DEFAULT_DISPLAY_PREFERENCE, readable: false, hasStored: false };
+    return { value: DEFAULT_DISPLAY_PREFERENCE, readable: false };
   }
   try {
     const raw = window.localStorage.getItem(DISPLAY_MODE_STORAGE_KEY);
-    const hasStored = raw === "auto" || raw === "lite" || raw === "full";
-    return { value: parseDisplayPreference(raw), readable: true, hasStored };
+    return { value: parseDisplayPreference(raw), readable: true };
   } catch {
-    return { value: DEFAULT_DISPLAY_PREFERENCE, readable: false, hasStored: false };
+    return { value: DEFAULT_DISPLAY_PREFERENCE, readable: false };
   }
 }
 
@@ -183,11 +169,8 @@ function buildSnapshot(): DisplayModeSnapshot {
     persistence,
     lastNotice,
     autoLockedLite: autoState.lockedLiteForSession,
-    hasStoredPreference,
     lagPromptOpen,
     lagPromptPending,
-    lagPromptReason,
-    lagPromptRecommended,
   };
 }
 
@@ -203,15 +186,12 @@ function ensureInitialized() {
   signals = readDeviceSignals();
   const stored = readStoredPreference();
   preference = stored.value;
-  hasStoredPreference = stored.hasStored;
   persistence = stored.readable ? "stored" : "session-only";
   autoState = createAutoEvalState(signals);
   lagMonitorState = createLagMonitorState();
   lagPromptDismissed = readLagPromptDismissed();
   lagPromptOpen = false;
   lagPromptPending = false;
-  lagPromptReason = null;
-  lagPromptRecommended = "lite";
   snapshot = buildSnapshot();
   syncDocumentAttributes(snapshot);
 }
@@ -244,21 +224,8 @@ export function isLagPromptBlocked(): boolean {
   );
 }
 
-function triggerLagPrompt(
-  reason: LagPromptReason,
-  recommended: LagPromptRecommendation,
-): void {
-  if (preference !== "full" || lagPromptDismissed || lagPromptOpen) return;
-  if (lagPromptPending) {
-    if (recommended === "lite" && lagPromptRecommended !== "lite") {
-      lagPromptRecommended = "lite";
-      lagPromptReason = reason;
-      emit();
-    }
-    return;
-  }
-  lagPromptReason = reason;
-  lagPromptRecommended = recommended;
+function triggerLagPrompt(): void {
+  if (preference !== "full" || lagPromptDismissed || lagPromptOpen || lagPromptPending) return;
   if (isLagPromptBlocked()) {
     lagPromptPending = true;
     emit();
@@ -273,7 +240,6 @@ function flushPendingLagPromptIfSafe(): void {
   if (!lagPromptPending) return;
   if (preference !== "full" || lagPromptDismissed || lagPromptOpen) {
     lagPromptPending = false;
-    lagPromptReason = null;
     emit();
     return;
   }
@@ -281,22 +247,6 @@ function flushPendingLagPromptIfSafe(): void {
   lagPromptOpen = true;
   lagPromptPending = false;
   emit();
-}
-
-/**
- * Stage 1 first-visit hardware spec check: runs on initial client mount only when
- * the device has never saved a preference in `localStorage` and has not dismissed the prompt this session.
- */
-export function evaluateInitialHardwarePrompt(): void {
-  if (typeof window === "undefined") return;
-  ensureInitialized();
-  if (hasStoredPreference || preference !== "full" || lagPromptDismissed || lagPromptOpen || lagPromptPending) {
-    return;
-  }
-  const recommended = assessInitialHardwareRecommendation(signals);
-  if (recommended !== null) {
-    triggerLagPrompt("hardware-spec", recommended);
-  }
 }
 
 export function acquireDisplayTransitionLock(reason: string): () => void {
@@ -331,15 +281,10 @@ function applyDisplayPreferenceUpdate(next: DisplayPreference): {
   }
 
   preference = normalized;
-  if (nextPersistence === "stored") {
-    hasStoredPreference = true;
-  }
   pendingCrossTabPreference = null;
   lagMonitorState = createLagMonitorState();
   lagPromptOpen = false;
   lagPromptPending = false;
-  lagPromptReason = null;
-  lagPromptRecommended = "lite";
   persistence = nextPersistence;
   lastNotice =
     nextPersistence === "stored"
@@ -379,7 +324,6 @@ export function dismissDisplayLagPrompt(): void {
   lagMonitorState = createLagMonitorState();
   lagPromptOpen = false;
   lagPromptPending = false;
-  lagPromptReason = null;
   emit();
 }
 
@@ -407,9 +351,6 @@ export function refreshDisplayDeviceSignals(): void {
 export function handleCrossTabDisplayStorage(rawValue: string | null): void {
   ensureInitialized();
   const nextPref = parseDisplayPreference(rawValue);
-  if (rawValue === "auto" || rawValue === "lite" || rawValue === "full") {
-    hasStoredPreference = true;
-  }
   const inActiveRunner =
     typeof window !== "undefined" &&
     window.location.pathname.startsWith("/inspections/");
@@ -426,7 +367,6 @@ export function handleCrossTabDisplayStorage(rawValue: string | null): void {
   lagMonitorState = createLagMonitorState();
   lagPromptOpen = false;
   lagPromptPending = false;
-  lagPromptReason = null;
   if (nextPref === "auto") {
     signals = readDeviceSignals();
     autoState = createAutoEvalState(signals);
@@ -447,7 +387,6 @@ export function notifySafeDisplayTransition(): void {
     lagMonitorState = createLagMonitorState();
     lagPromptOpen = false;
     lagPromptPending = false;
-    lagPromptReason = null;
     if (preference === "auto") {
       signals = readDeviceSignals();
       autoState = createAutoEvalState(signals);
@@ -464,7 +403,6 @@ export function notifySafeDisplayTransition(): void {
   if (lagPromptPending) {
     if (preference !== "full" || lagPromptDismissed || lagPromptOpen) {
       lagPromptPending = false;
-      lagPromptReason = null;
       changed = true;
     } else if (!isLagPromptBlocked()) {
       lagPromptOpen = true;
@@ -478,22 +416,10 @@ export function notifySafeDisplayTransition(): void {
   }
 }
 
-export function reportDisplayLagSignal(
-  source?: string,
-  recommended: LagPromptRecommendation = "lite",
-): void {
-  void source;
+export function reportDisplayLagSignal(): void {
   ensureInitialized();
-  if (preference !== "full" || lagPromptDismissed || lagPromptOpen) {
-    return;
-  }
-  if (lagPromptPending && !(recommended === "lite" && lagPromptRecommended !== "lite")) {
-    return;
-  }
-  if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-    return;
-  }
-  triggerLagPrompt("runtime-lag", recommended);
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  triggerLagPrompt();
 }
 
 export function recordMeasuredInteraction(durationMs: number): void {
@@ -525,7 +451,7 @@ export function recordMeasuredInteraction(durationMs: number): void {
     const nextLag = recordFullModeLagSample(lagMonitorState, durationMs, { visible });
     lagMonitorState = nextLag;
     if (nextLag.stutterDetected) {
-      triggerLagPrompt("runtime-lag", nextLag.recommendedPreference ?? "lite");
+      triggerLagPrompt();
     }
   }
 }
@@ -605,15 +531,12 @@ export function useDisplayMode(): DisplayModeSnapshot {
 export function resetDisplayModeStoreForTests(): void {
   initialized = false;
   preference = DEFAULT_DISPLAY_PREFERENCE;
-  hasStoredPreference = false;
   signals = {};
   autoState = createAutoEvalState({});
   lagMonitorState = createLagMonitorState();
   lagPromptOpen = false;
   lagPromptPending = false;
   lagPromptDismissed = false;
-  lagPromptReason = null;
-  lagPromptRecommended = "lite";
   persistence = "stored";
   lastNotice = null;
   pendingCrossTabPreference = null;

@@ -3,9 +3,12 @@ import {
   cancelClaimApi,
   claimUnitApi,
   fetchInspectionTemplate,
+  fetchInspectionDraftApi,
+  saveInspectionDraftApi,
   fetchWorkOrderQuota,
   submitInspectionApi,
 } from "@/lib/inspections/client";
+import { emptyInspectionDraft } from "@/lib/inspections/draft";
 
 describe("inspections client SDK", () => {
   const originalFetch = globalThis.fetch;
@@ -16,6 +19,39 @@ describe("inspections client SDK", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+  });
+
+  it("distinguishes no saved draft from a failed or malformed draft read", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ draft: null, updatedAt: null }));
+    await expect(fetchInspectionDraftApi("unit-read")).resolves.toBeNull();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ message: "unavailable" }, { status: 503 }));
+    await expect(fetchInspectionDraftApi("unit-read")).rejects.toThrow("โหลดฉบับร่าง");
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({}));
+    await expect(fetchInspectionDraftApi("unit-read")).rejects.toThrow("ข้อมูลฉบับร่างไม่สมบูรณ์");
+  });
+
+  it("finishes a slow autosave before sending the newer pause draft", async () => {
+    let resolveFirst!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "saved", updatedAt: "2026-12-09T10:01:00Z" }));
+    const oldDraft = { ...emptyInspectionDraft(), currentItemId: 1 };
+    const latestDraft = { ...emptyInspectionDraft(), currentItemId: 13, confirmedItemIds: [1, 2] };
+    const first = saveInspectionDraftApi("unit-ordered", { draft: oldDraft });
+    const last = saveInspectionDraftApi("unit-ordered", { draft: latestDraft });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    resolveFirst(Response.json({ status: "saved", updatedAt: "2026-12-09T10:00:00Z" }));
+    await Promise.all([first, last]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(vi.mocked(fetch).mock.calls[1][1]?.body as string);
+    expect(body.draft).toEqual(latestDraft);
+  });
+
+  it("retries after a failed draft write without blocking another inspection", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    await expect(saveInspectionDraftApi("unit-retry", { draft: emptyInspectionDraft() })).rejects.toThrow("offline");
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ status: "saved", updatedAt: "2026-12-09T10:01:00Z" }));
+    await expect(saveInspectionDraftApi("unit-retry", { draft: emptyInspectionDraft() })).resolves.toMatchObject({ status: "saved" });
+    await expect(saveInspectionDraftApi("unit-other", { draft: emptyInspectionDraft() })).resolves.toMatchObject({ status: "saved" });
   });
 
   it("fetchInspectionTemplate fetches with correct query and handles errors", async () => {

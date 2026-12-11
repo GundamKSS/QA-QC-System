@@ -4,6 +4,7 @@ import { AppBack } from "@/components/ui/AppBack";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LoadError } from "@/components/feedback/LoadError";
+import { PageIsland, useDynamicIslandActions, type IslandStatusBadge } from "@/components/shell/DynamicIslandProvider";
 import type { PlanInspectionSummary } from "@/lib/inspections/types";
 import type { PlanHistoryItem, PlanView } from "@/lib/plans/detail";
 import { PLAN_TABS, type PlanTab } from "@/lib/plans/detail-query";
@@ -39,6 +40,7 @@ type Props = {
  * changes, nothing is fetched again for the plan itself.
  */
 export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, isHead, qaHref }: Props) {
+  const { collapse: collapseIsland } = useDynamicIslandActions();
   const { data, loading, error, reload } = usePlanDetail(planId);
   if (!data) return <Back>{error ? <LoadError message={error} onRetry={reload} /> : <div role="status" aria-label="กำลังโหลดแผน" className="app-panel h-72 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />}</Back>;
 
@@ -67,8 +69,90 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
   const showIncompleteWorkOrdersNotice =
     isHead && isPlanActiveForQa && quotaMet && workOrderSummary && !workOrderSummary.allCompleted;
 
+  const planIslandBadge: IslandStatusBadge = plan.waitingGoods
+    ? { label: "รอของ", tone: "warning", pulse: true }
+    : plan.status === "COMPLETED"
+      ? { label: planStatusLabel(plan.status), tone: "success" }
+      : plan.status === "CANCELLED"
+        ? { label: planStatusLabel(plan.status), tone: "danger" }
+        : plan.status === "REPORT_REVIEW" || plan.status === "QC_REVIEW"
+          ? { label: planStatusLabel(plan.status), tone: "warning", pulse: true }
+          : { label: planStatusLabel(plan.status), tone: "info" };
+
+  const canOpenWorkOrder =
+    canManageWork && plan.status !== "CANCELLED" && plan.status !== "COMPLETED";
+
   return (
     <Back>
+      <PageIsland
+        back={{ href: "/plans", label: "รายการแผน" }}
+        title={plan.planNo}
+        statusBadge={planIslandBadge}
+        hideExpandButton
+        secondaryAction={
+          canOpenWorkOrder
+            ? {
+                label: "เปิดใบงาน",
+                shortLabel: "ใบงาน",
+                href: `/plans/${plan.id}/work-orders/new`,
+                icon: "plus",
+              }
+            : qaHref
+              ? {
+                  label: "ไปหน้า QA",
+                  shortLabel: "QA",
+                  href: qaHref,
+                  icon: "arrow",
+                }
+              : undefined
+        }
+        primaryAction={{
+          label: "ดูรายงาน",
+          shortLabel: "รายงาน",
+          href: `/plans/${plan.id}/report`,
+          icon: "arrow",
+        }}
+        expandedContent={
+          <div className="space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ti-300">
+              <span className="font-medium text-ti-100">
+                {plan.model.code}
+                {plan.description ? ` · ${plan.description}` : ""}
+              </span>
+              <span className="font-mono">
+                QC {plan.qcDoneTotal}/{plan.qcRequired}
+                {hasPendingRework ? ` · Rework ${inspectionSummary?.reworkCount}` : ""}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="สลับแท็บรายละเอียดแผน">
+              {(Object.keys(PLAN_TABS) as PlanTab[]).map((t) => (
+                <Link
+                  key={t}
+                  href={`/plans/${plan.id}?tab=${t}`}
+                  onClick={collapseIsland}
+                  aria-current={tab === t ? "page" : undefined}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                    tab === t
+                      ? "bg-ember-500 font-semibold text-white"
+                      : "border border-carbon-700/60 bg-carbon-900/45 text-ti-200 hover:bg-carbon-700/40"
+                  }`}
+                >
+                  {PLAN_TABS[t]}
+                </Link>
+              ))}
+              {qaHref && canOpenWorkOrder && (
+                <Link
+                  href={qaHref}
+                  onClick={collapseIsland}
+                  className="ml-auto rounded-full border border-cyan-600/40 bg-cyan-500/15 px-3 py-1 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-600 hover:text-white"
+                >
+                  ไปหน้า QA →
+                </Link>
+              )}
+            </div>
+          </div>
+        }
+      />
       {error && <LoadError message={error} onRetry={reload} />}
       <div aria-busy={loading} className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}>
         <header className="flex flex-wrap items-start justify-between gap-3">
@@ -103,12 +187,13 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
             )}
             <Link
               href={`/plans/${plan.id}/report`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-carbon-700 bg-carbon-800 px-3 py-1.5 text-xs font-medium text-ember-400 hover:border-ember-500/50 hover:bg-carbon-700 hover:text-ember-300 transition-colors"
+              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-carbon-700 bg-carbon-800 px-3 text-xs font-medium text-ember-400 hover:border-ember-500/50 hover:bg-carbon-700 hover:text-ember-300 transition-colors"
             >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              <span>ดูรายงาน (Report)</span>
+              <span className="sm:hidden">ดูรายงาน</span>
+              <span className="hidden sm:inline">ดูรายงาน (Report)</span>
             </Link>
             {cancellable && <CancelPlanButton planId={plan.id} planNo={plan.planNo} />}
           </div>
@@ -245,13 +330,13 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
           </div>
         )}
 
-        <nav aria-label="ส่วนของแผน" className="flex gap-1 border-b border-carbon-700">
+        <nav aria-label="ส่วนของแผน" className="flex gap-1 overflow-x-auto border-b border-carbon-700">
           {(Object.keys(PLAN_TABS) as PlanTab[]).map((key) => (
             <Link
               key={key}
               href={key === "info" ? `/plans/${plan.id}` : `/plans/${plan.id}?tab=${key}`}
               aria-current={tab === key ? "page" : undefined}
-              className={`-mb-px inline-flex h-11 items-center border-b-2 px-4 text-sm ${tab === key ? "border-ember-500 text-ti-50" : "border-transparent text-ti-400 hover:text-ti-200"}`}
+              className={`-mb-px inline-flex h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3.5 sm:px-4 text-sm ${tab === key ? "border-ember-500 font-medium text-ti-50" : "border-transparent text-ti-400 hover:text-ti-200"}`}
             >
               {PLAN_TABS[key]}
             </Link>

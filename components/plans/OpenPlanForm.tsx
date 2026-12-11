@@ -5,7 +5,7 @@ import { useApiAction } from "@/lib/api/client";
 import { parseOpenPlanForm, type OpenPlanFormValues } from "@/lib/plans/form";
 import type { OpenPlanPrefill } from "@/lib/plans/open-query";
 import { lookupReceiptDocRemote, type DocLookupResult } from "@/lib/plans/lookup-client";
-import type { QrFill } from "@/lib/plans/qr";
+import { fillFromQr, parsePumpQr, type QrFill } from "@/lib/plans/qr";
 import { daysLeft, normalizeDocNo, qcDeadline, qcRequired } from "@/lib/plans/rules";
 import type { OpenPlanFormState } from "@/lib/plans/state";
 import type { OpenOptions, QcSettings } from "@/lib/plans/store";
@@ -15,7 +15,7 @@ import { PlanQrScan } from "./PlanQrScan";
 
 export type Prefill = OpenPlanPrefill;
 
-type Props = { options: OpenOptions; settings: QcSettings; today: string; prefill: Prefill };
+type Props = { options: OpenOptions; settings: QcSettings; today: string; prefill: Prefill; initialQr?: string | null };
 type Lookup = { key: string; result: DocLookupResult };
 
 const idle: OpenPlanFormState = { status: "idle" };
@@ -43,14 +43,22 @@ export function OpenPlanForm(props: Props) {
   return <FormBody key={state.status === "idle" || state.status === "done" ? "initial" : state.at} {...props} state={state} action={action} pending={pending} />;
 }
 
-function FormBody({ options, settings, today, prefill, state, action, pending }: Props & { state: OpenPlanFormState; action: (data: FormData) => void; pending: boolean }) {
+function FormBody({ options, settings, today, prefill, initialQr, state, action, pending }: Props & { state: OpenPlanFormState; action: (data: FormData) => void; pending: boolean }) {
   const base = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const { notify, dismissNotice } = useDynamicIslandActions();
   const echoed: Partial<OpenPlanFormValues> = state.status === "idle" || state.status === "done" ? {} : state.values;
   const errors = state.status === "error" ? (state.fieldErrors ?? {}) : {};
 
-  const [docType, setDocType] = useState<"INVOICE" | "PO">(echoed.docType === "PO" || (!echoed.docType && prefill.docType === "PO") ? "PO" : "INVOICE");
+  // Prefill from `/scan` (`?qr=...`) on initial mount when there is no echoed server error state.
+  const initialQrParsed = !echoed.docNo && initialQr ? parsePumpQr(initialQr) : null;
+  const initialQrFill = initialQrParsed?.ok ? fillFromQr(initialQrParsed.data, options.models) : null;
+
+  const [docType, setDocType] = useState<"INVOICE" | "PO">(
+    echoed.docType === "PO" || (!echoed.docType && (initialQrFill?.docType === "PO" || prefill.docType === "PO"))
+      ? "PO"
+      : "INVOICE",
+  );
   const pumaVendor = () => String(options.vendors.find((item) => /puma/i.test(item.name))?.id ?? "");
   const modelVendor = (id: string) => {
     const linked = options.models.find((item) => String(item.id) === id)?.vendorId;
@@ -60,18 +68,19 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
     if (!mId) return type === "PO" ? pumaVendor() : "";
     return modelVendor(mId) || (type === "PO" ? pumaVendor() : "");
   };
-  const [modelId, setModelId] = useState(echoed.modelId ?? "");
+  const initialModelId = echoed.modelId ?? initialQrFill?.modelId ?? "";
+  const [modelId, setModelId] = useState(initialModelId);
   const [vendorId, setVendorId] = useState(() =>
-    echoed.vendorId ?? (prefill.vendorId || resolveVendorForModel(docType, echoed.modelId ?? "")),
+    echoed.vendorId ?? (prefill.vendorId || resolveVendorForModel(docType, initialModelId)),
   );
-  const [docNo, setDocNo] = useState(echoed.docNo ?? prefill.docNo);
-  const [description, setDescription] = useState(echoed.description ?? "");
-  const [lotQty, setLotQty] = useState(echoed.lotQty ?? "");
+  const [docNo, setDocNo] = useState(echoed.docNo ?? initialQrFill?.docNo ?? prefill.docNo);
+  const [description, setDescription] = useState(echoed.description ?? initialQrFill?.description ?? "");
+  const [lotQty, setLotQty] = useState(echoed.lotQty ?? initialQrFill?.lotQty ?? "");
   const [invoiceDate, setInvoiceDate] = useState(echoed.invoiceDate ?? "");
   const [receiptDate, setReceiptDate] = useState(echoed.receiptDate ?? "");
   // Held in state (not `defaultValue`) so a scanned sticker can fill them.
-  const [department, setDepartment] = useState(echoed.department ?? "");
-  const [docDate, setDocDate] = useState(echoed.docDate ?? "");
+  const [department, setDepartment] = useState(echoed.department ?? initialQrFill?.department ?? "");
+  const [docDate, setDocDate] = useState(echoed.docDate ?? initialQrFill?.docDate ?? "");
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [checking, setChecking] = useState(false);
   const latest = useRef("");
@@ -99,6 +108,20 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
   useEffect(() => {
     formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, []);
+
+  const notifiedQrRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialQr || !initialQrParsed?.ok || !initialQrFill) return;
+    if (notifiedQrRef.current === initialQr) return;
+    notifiedQrRef.current = initialQr;
+    const data = initialQrParsed.data;
+    notify({
+      tone: initialQrFill.warnings.length ? "warning" : "success",
+      durationMs: 5000,
+      message: initialQrFill.warnings.join(" · ") || `เติมข้อมูลจากสติ๊กเกอร์แล้ว · ${data.woNo}`,
+      detail: `${data.modelCode} · แผนก ${data.department} · ${data.lotQty !== null ? `ล็อต ${data.lotQty} เครื่อง` : "กรอกจำนวนล็อตเอง"} · ${dateText(data.productionDate)}`,
+    });
+  }, [initialQr, initialQrParsed, initialQrFill, notify]);
 
   // Automatically check document as user types (debounced) so selecting Model + typing Invoice
   // immediately detects a (Document + Model) duplicate without waiting for onBlur.
@@ -250,10 +273,12 @@ function FormBody({ options, settings, today, prefill, state, action, pending }:
 
   const missing: string[] = [];
   if (!docNo.trim()) missing.push(docType === "INVOICE" ? "เลข Invoice" : "เลข PO");
+  if (!found && docType === "INVOICE" && !invoiceDate.trim()) missing.push("วันที่ Invoice");
+  if (!found && docType === "PO" && !department.trim()) missing.push("แผนก");
   if (!model) missing.push("Model");
   if (!found && !vendorId) missing.push("Vendor");
   if (!lot) missing.push("จำนวน");
-  const blocked = !model || !isDocReady || isDuplicateCombo || isLookupPending || checking || result?.kind === "error" || pending;
+  const blocked = missing.length > 0 || isDuplicateCombo || isLookupPending || checking || result?.kind === "error" || pending;
 
   return (
     <form

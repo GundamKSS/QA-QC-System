@@ -15,8 +15,6 @@ export type DisplayPreference = "auto" | "lite" | "full";
 export type EffectiveDisplayMode = "lite" | "balanced" | "full";
 export type DisplayPersistence = "stored" | "session-only";
 export type StageTierDecision = "3d" | "static";
-export type LagPromptReason = "hardware-spec" | "runtime-lag";
-export type LagPromptRecommendation = "lite" | "auto";
 
 export const DEFAULT_DISPLAY_PREFERENCE: DisplayPreference = "full";
 
@@ -54,9 +52,7 @@ export type AutoEvalState = {
 export type LagMonitorState = {
   currentBatch: number[];
   consecutiveModerateBatches: number;
-  consecutiveSlowBatches: number;
   stutterDetected: boolean;
-  recommendedPreference: LagPromptRecommendation | null;
 };
 
 export type DisplayOptionMeta = {
@@ -69,17 +65,17 @@ export const DISPLAY_MODE_OPTIONS: readonly DisplayOptionMeta[] = [
   {
     value: "full",
     label: "แสดงเต็ม",
-    description: "เปิดภาพ 3D เบลอกระจก และเอฟเฟกต์ครบทุกจุด หากเริ่มกระตุกจะถามให้เลือกโหมด",
+    description: "ใช้ภาพ 3D และเอฟเฟกต์เต็มบนเครื่องที่รองรับ หากเริ่มกระตุกจะมีโหมดอื่นให้เลือก",
   },
   {
     value: "auto",
     label: "อัตโนมัติ",
-    description: "แบบผสมระหว่างแสดงเต็มกับเรียบง่าย ปิดเบลอและ 3D คงลูกเล่นเบา ๆ และลดระดับเพิ่มถ้ายังช้า",
+    description: "ปรับตามความลื่นของเครื่อง ใช้ภาพนิ่งแทน 3D และคง Dynamic Island แบบเบลอเบา ๆ เมื่อใช้แบบสมดุล",
   },
   {
     value: "lite",
     label: "เรียบง่าย",
-    description: "ตัดเอฟเฟกต์และเบลอทั้งหมด ถมสีพื้นหลังทึบ เน้นเร็วและลื่นที่สุด",
+    description: "ใช้พื้นผิวทึบและภาพนิ่งแทน 3D ปิดเบลอและแอนิเมชันเพื่อลดภาระเครื่อง",
   },
 ] as const;
 
@@ -94,21 +90,9 @@ export const DISPLAY_MODE_COPY = {
   pendingLiteHint: "จะเปลี่ยนเป็นแบบเรียบง่ายเมื่อเปลี่ยนหน้า",
   pendingBalancedHint: "จะเปลี่ยนเป็นแบบสมดุลเมื่อเปลี่ยนหน้า",
   pendingFullHint: "จะเปลี่ยนเป็นแบบแสดงเต็มเมื่อเปลี่ยนหน้า",
-  lagPromptTitle: "พบว่าการแสดงผลบนเครื่องนี้เริ่มกระตุก",
-  lagPromptDescription:
-    "เลือกโหมดการแสดงผลที่เหมาะกับเครื่องนี้ได้เลย เปลี่ยนกลับภายหลังได้ที่ เพิ่มเติม → การแสดงผลบนเครื่องนี้",
-  hardwareLiteTitle: "แนะนำโหมดเรียบง่ายสำหรับเครื่องนี้",
-  hardwareLiteDescription:
-    "ตรวจพบว่าเครื่องนี้มีทรัพยากรจำกัดหรือเปิดโหมดประหยัดไว้ แนะนำโหมดเรียบง่ายเพื่อให้ทำงานได้ลื่นที่สุด เปลี่ยนภายหลังได้ที่ เพิ่มเติม",
-  hardwareAutoTitle: "เลือกโหมดการแสดงผลให้เหมาะกับเครื่องนี้",
-  hardwareAutoDescription:
-    "แนะนำโหมดอัตโนมัติ (แบบผสม) เพื่อตัดเบลอและ 3D ที่กินเครื่อง แต่ยังคงความลื่นและลูกเล่นเบา ๆ ไว้ เปลี่ยนภายหลังได้ที่ เพิ่มเติม",
-  lagAutoTitle: "พบว่าการแสดงผลบนเครื่องนี้เริ่มหน่วง",
+  lagAutoTitle: "การแสดงผลบนเครื่องนี้เริ่มหน่วง",
   lagAutoDescription:
-    "แนะนำเปลี่ยนเป็นโหมดอัตโนมัติ (แบบผสม) เพื่อตัดเบลอและ 3D ออกให้ลื่นขึ้น หรือเลือกโหมดเรียบง่ายได้ทันที",
-  lagLiteTitle: "พบว่าการแสดงผลบนเครื่องนี้เริ่มกระตุก",
-  lagLiteDescription:
-    "แนะนำเปลี่ยนเป็นโหมดเรียบง่ายเพื่อตัดเอฟเฟกต์และเบลอทั้งหมดให้ทำงานได้เร็วขึ้น เปลี่ยนกลับภายหลังได้ที่ เพิ่มเติม",
+    "แนะนำโหมดอัตโนมัติเพื่อลดเอฟเฟกต์ หากยังหน่วง ระบบจะปรับเป็นเรียบง่ายเมื่อเปลี่ยนหน้า",
   lagPromptRecommendedBadge: "แนะนำ",
   lagPromptLaterButton: "ไว้ก่อน",
   lagPromptChoiceLiteLabel: "เรียบง่าย",
@@ -167,132 +151,34 @@ export function createAutoEvalState(signals: DisplayDeviceSignals): AutoEvalStat
   };
 }
 
-/**
- * Stage 1 hardware-spec recommendation for first-time devices (no preference stored yet).
- * - Low-spec (`saveData`, `reducedMotion`, RAM <= 2 GB, CPU <= 2 cores, or touch CPU <= 4 cores) -> `"lite"` (เรียบง่าย).
- * - Mid-spec (touch RAM <= 4 GB — e.g. Android 4–6 GB devices reported in Chrome's 4 GB bucket such as OPPO A6 Pro 5G —
- *   or CPU <= 4 cores paired with RAM <= 4 GB) -> `"auto"` (อัตโนมัติ / สมดุล).
- * - Capable / unknown RAM (e.g. modern iPhones on Safari with >= 6 cores, desktops with >= 8 GB) -> `null` (stay on `"full"`).
- * Missing RAM (`undefined`) or missing CPU (`undefined`) is NEVER treated as 0.
- */
-export function assessInitialHardwareRecommendation(
-  signals: DisplayDeviceSignals,
-): LagPromptRecommendation | null {
-  if (signals.saveData === true) return "lite";
-  if (signals.reducedMotion === true) return "lite";
-
-  const hasMemory =
-    typeof signals.deviceMemoryGb === "number" && Number.isFinite(signals.deviceMemoryGb);
-  const hasCores =
-    typeof signals.hardwareConcurrency === "number" && Number.isFinite(signals.hardwareConcurrency);
-
-  if (hasMemory && signals.deviceMemoryGb! <= 2) return "lite";
-  if (hasCores && signals.hardwareConcurrency! <= 2) return "lite";
-  if (signals.coarsePointer && hasCores && signals.hardwareConcurrency! <= 4) return "lite";
-
-  if (signals.coarsePointer && hasMemory && signals.deviceMemoryGb! <= 4) return "auto";
-  if (hasCores && signals.hardwareConcurrency! <= 4 && hasMemory && signals.deviceMemoryGb! <= 4) {
-    return "auto";
-  }
-
-  return null;
-}
-
 export function createLagMonitorState(): LagMonitorState {
-  return {
-    currentBatch: [],
-    consecutiveModerateBatches: 0,
-    consecutiveSlowBatches: 0,
-    stutterDetected: false,
-    recommendedPreference: null,
-  };
+  return { currentBatch: [], consecutiveModerateBatches: 0, stutterDetected: false };
 }
 
-/**
- * Stage 2 runtime tap-to-paint latency evaluator while running in `"full"` mode:
- * - Severe stutter: >= 3 of 5 > 280ms in 1 batch (5 taps) -> recommend `"lite"` immediately.
- * - Sustained slow: >= 3 of 5 > 200ms in 2 consecutive batches (10 taps) -> recommend `"lite"`.
- * - Moderate strain: >= 3 of 5 > 150ms in 2 consecutive batches (10 taps) -> recommend `"auto"`.
- * Ignores hidden/background samples and invalid timings; mixed/fast batches reset streaks.
- */
+/** After a severe batch or sustained moderate lag, prompt the full-mode user to try Auto. */
 export function recordFullModeLagSample(
   state: LagMonitorState,
   durationMs: number,
   options?: { visible?: boolean },
 ): LagMonitorState {
-  if (state.stutterDetected) return state;
-  if (options?.visible === false) return state;
-  if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs < 0) {
-    return state;
-  }
+  if (state.stutterDetected || options?.visible === false) return state;
+  if (!Number.isFinite(durationMs) || durationMs < 0) return state;
 
   const nextBatch = [...state.currentBatch, durationMs];
-  if (nextBatch.length < AUTO_BATCH_SIZE) {
-    return { ...state, currentBatch: nextBatch };
-  }
+  if (nextBatch.length < AUTO_BATCH_SIZE) return { ...state, currentBatch: nextBatch };
 
   const severeCount = nextBatch.filter((ms) => ms > LAG_SEVERE_THRESHOLD_MS).length;
-  const slowCount = nextBatch.filter((ms) => ms > AUTO_SLOW_THRESHOLD_MS).length;
   const moderateCount = nextBatch.filter((ms) => ms > LAG_MODERATE_THRESHOLD_MS).length;
-
-  if (severeCount >= AUTO_SLOW_SAMPLES_TO_DEGRADE) {
-    return {
-      currentBatch: [],
-      consecutiveModerateBatches: state.consecutiveModerateBatches + 1,
-      consecutiveSlowBatches: state.consecutiveSlowBatches + 1,
-      stutterDetected: true,
-      recommendedPreference: "lite",
-    };
-  }
-
-  if (slowCount >= AUTO_SLOW_SAMPLES_TO_DEGRADE) {
-    const consecutiveSlowBatches = state.consecutiveSlowBatches + 1;
-    const consecutiveModerateBatches = state.consecutiveModerateBatches + 1;
-    if (consecutiveSlowBatches >= AUTO_CONSECUTIVE_BATCHES_REQUIRED) {
-      return {
-        currentBatch: [],
-        consecutiveModerateBatches,
-        consecutiveSlowBatches,
-        stutterDetected: true,
-        recommendedPreference: "lite",
-      };
-    }
-    if (consecutiveModerateBatches >= AUTO_CONSECUTIVE_BATCHES_REQUIRED) {
-      return {
-        currentBatch: [],
-        consecutiveModerateBatches,
-        consecutiveSlowBatches,
-        stutterDetected: true,
-        recommendedPreference: "auto",
-      };
-    }
-    return {
-      currentBatch: [],
-      consecutiveModerateBatches,
-      consecutiveSlowBatches,
-      stutterDetected: false,
-      recommendedPreference: null,
-    };
-  }
-
-  if (moderateCount >= AUTO_SLOW_SAMPLES_TO_DEGRADE) {
-    const consecutiveModerateBatches = state.consecutiveModerateBatches + 1;
-    const stutterDetected = consecutiveModerateBatches >= AUTO_CONSECUTIVE_BATCHES_REQUIRED;
-    return {
-      currentBatch: [],
-      consecutiveModerateBatches,
-      consecutiveSlowBatches: 0,
-      stutterDetected,
-      recommendedPreference: stutterDetected ? "auto" : null,
-    };
-  }
+  const consecutiveModerateBatches = moderateCount >= AUTO_SLOW_SAMPLES_TO_DEGRADE
+    ? state.consecutiveModerateBatches + 1
+    : 0;
 
   return {
     currentBatch: [],
-    consecutiveModerateBatches: 0,
-    consecutiveSlowBatches: 0,
-    stutterDetected: false,
-    recommendedPreference: null,
+    consecutiveModerateBatches,
+    stutterDetected:
+      severeCount >= AUTO_SLOW_SAMPLES_TO_DEGRADE ||
+      consecutiveModerateBatches >= AUTO_CONSECUTIVE_BATCHES_REQUIRED,
   };
 }
 

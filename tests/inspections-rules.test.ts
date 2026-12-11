@@ -262,12 +262,51 @@ describe("missingEvidenceForItem and isItemDone (BR-05)", () => {
     expect(isItemDone(item, { value: "" })).toBe(false);
     expect(isItemDone(item, { value: "abc" })).toBe(false);
     expect(isItemDone(item, { value: "8.5" })).toBe(true);
+    // All defects marked N/A on a NUMBER topic should not force a numeric entry
+    expect(isItemDone(item, { status: "NA", value: null })).toBe(true);
+  });
+
+  it("enforces defect evidence and evaluates FAIL on NUMBER topics with bound defects", () => {
+    const numItem = mockItems[3]; // NUMBER, isRequired: true
+    // FAIL defect missing photo blocks completion and leaving even when a number is entered
+    const failMissingPhoto: ItemAnswer = {
+      status: "FAIL",
+      value: "8.0",
+      defects: [reworkDefect],
+      photos: [],
+    };
+    expect(missingEvidenceForItem(numItem, failMissingPhoto)).toHaveLength(1);
+    expect(isItemDone(numItem, failMissingPhoto)).toBe(false);
+    expect(leaveBlockReason(numItem, failMissingPhoto)).toContain("ถ่ายรูปหลักฐาน");
+
+    // Once photo is attached, item is done and evalUnitResult reports NOT_PASSED
+    const failComplete: ItemAnswer = {
+      status: "FAIL",
+      value: "8.0",
+      defects: [reworkDefect],
+      photos: [{ uri: "p.jpg", timestamp: "2026-12-08T10:00:00Z", defectId: reworkDefect.defectId }],
+    };
+    expect(isItemDone(numItem, failComplete)).toBe(true);
+    expect(leaveBlockReason(numItem, failComplete)).toBeNull();
+    const evaluation = evalUnitResult(mockItems, {
+      1: { status: "NORMAL" },
+      2: { status: "NORMAL" },
+      3: { status: "NORMAL" },
+      4: failComplete,
+    });
+    expect(evaluation.result).toBe("NOT_PASSED");
+    expect(evaluation.suggestedAction).toBe("REWORK");
+    expect(evaluation.allDefects).toEqual([reworkDefect]);
   });
 
   it("validates TEXT input items properly", () => {
     const item = mockItems[4]; // TEXT, isRequired: false
     expect(isItemDone(item, undefined)).toBe(true);
     expect(isItemDone(item, { value: "" })).toBe(true);
+    const reqText: InspectionItem = { ...item, isRequired: true };
+    expect(isItemDone(reqText, { value: "" })).toBe(false);
+    expect(isItemDone(reqText, { value: "ปกติ" })).toBe(true);
+    expect(isItemDone(reqText, { status: "NA", value: null })).toBe(true);
   });
 });
 
@@ -339,6 +378,12 @@ describe("validateSerial and extractSerial (BR-18)", () => {
     const qrSticker =
       "5x3 HP 260L. (PP-23P) + MOTOR|FG1004-000675|WC:WMT-409|MODEL:PP-23P|FIC:FG-MT-00156|Date:2569/10/22|WO1274/69|SN69/00014-15";
     expect(extractSerial(qrSticker)).toBe("SN69/00014-15");
+  });
+
+  it("extracts serial from dept 408 (WAS-408) QR sticker without lot suffix", () => {
+    const qrSticker408 =
+      " ROTARY 25 L. (XM-2525) |FG1004-000061|WC:WAS-408|MODEL:XM-2525|FIC:FG-XM-02525|Date:2569/11/30|WO1079/69|SN69/00194";
+    expect(extractSerial(qrSticker408)).toBe("SN69/00194");
   });
 
   it("extracts plain serial without modification", () => {

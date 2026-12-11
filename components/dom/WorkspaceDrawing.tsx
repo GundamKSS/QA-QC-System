@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useDisplayMode } from "@/lib/display-mode/store";
 import { bindExpandingSurface } from "./expandingSurface";
 
 type Part = { dx: number; dy: number; turn?: number };
@@ -28,11 +29,14 @@ const part = ({ dx, dy, turn = 0 }: Part) => ({ "--dx": dx, "--dy": dy, "--turn"
  */
 export function WorkspaceDrawing() {
   const ref = useRef<SVGSVGElement>(null);
+  const isLite = useDisplayMode().effectiveMode === "lite";
 
   useEffect(() => {
+    if (isLite) return;
     return bindExpandingSurface(ref.current?.parentElement ?? null);
-  }, []);
+  }, [isLite]);
 
+  if (isLite) return null;
   return (
     <svg ref={ref} className="workspace-drawing" viewBox="0 0 320 250" fill="none" aria-hidden="true" focusable="false">
       <g stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round">

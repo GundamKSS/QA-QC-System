@@ -4,7 +4,6 @@ import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { DISPLAY_MODE_STORAGE_KEY } from "@/lib/display-mode/rules";
 import {
-  evaluateInitialHardwarePrompt,
   handleCrossTabDisplayStorage,
   measureDisplayInteraction,
   notifySafeDisplayTransition,
@@ -37,7 +36,6 @@ export function DisplayModeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refreshDisplayDeviceSignals();
-    evaluateInitialHardwarePrompt();
 
     const reducedMotionQuery =
       typeof window.matchMedia === "function"

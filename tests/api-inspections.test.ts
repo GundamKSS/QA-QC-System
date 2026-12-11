@@ -20,6 +20,7 @@ import { GET as getTemplate } from "@/app/api/inspections/template/route";
 import { GET as getQuota } from "@/app/api/inspections/quota/route";
 import { POST as postClaim } from "@/app/api/inspections/claim/route";
 import { POST as postCancel } from "@/app/api/inspections/[id]/cancel/route";
+import { GET as getDraft, PUT as putDraft } from "@/app/api/inspections/[id]/draft/route";
 import { POST as postSubmit } from "@/app/api/inspections/[id]/submit/route";
 import { createMemoryInspectionStore } from "@/lib/inspections/store";
 import { setInspectionStoreForTesting } from "@/lib/inspections/runtime";
@@ -412,5 +413,143 @@ describe("POST /api/inspections/[id]/submit", () => {
     });
     const submitRes = await postSubmit(submitReq, { params: Promise.resolve({ id: inspection.id }) });
     expect(submitRes.status).toBe(200);
+  });
+});
+
+describe("GET & PUT /api/inspections/[id]/draft (Cross-Device Draft Sync)", () => {
+  async function claimForInspector(serialPump = "69/00001") {
+    const claimReq = new Request("http://localhost:3000/api/inspections/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        serialPump,
+      }),
+    });
+    const res = await postClaim(claimReq);
+    const data = await res.json();
+    return data.inspection.id as string;
+  }
+
+  it("saves draft from one device and restores full progress on another device", async () => {
+    const inspectionId = await claimForInspector("69/00001");
+
+    const draftPayload = {
+      draft: {
+        version: 2,
+        currentItemId: 2,
+        confirmedItemIds: [1],
+        answers: { 1: { status: "NORMAL" } },
+        checksByItem: { 1: { "id:10": "PASS" } },
+        updatedAt: "2026-12-08T10:15:00.000Z",
+      },
+      unitPhotos: [],
+      updatedAt: "2026-12-08T10:15:00.000Z",
+    };
+
+    const putRes = await putDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify(draftPayload),
+      }),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(putRes.status).toBe(200);
+    expect(await putRes.json()).toMatchObject({ status: "saved", updatedAt: "2026-12-08T10:15:00.000Z" });
+
+    // Simulate opening on PC: GET /draft returns the saved draft
+    const getRes = await getDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(getRes.status).toBe(200);
+    const loaded = await getRes.json();
+    expect(loaded.draft.confirmedItemIds).toEqual([1]);
+    expect(loaded.draft.currentItemId).toBe(2);
+    expect(loaded.draft.answers[1]).toEqual({ status: "NORMAL" });
+    expect(loaded.draft.checksByItem[1]).toEqual({ "id:10": "PASS" });
+  });
+
+  it("blocks another inspector from reading or overwriting someone else's draft (404)", async () => {
+    const inspectionId = await claimForInspector("69/00002");
+
+    // Switch to another inspector
+    mocks.resolveActorId.mockResolvedValue("999");
+    mocks.getCurrentUser.mockResolvedValue({
+      ...qcInspector,
+      id: "999",
+      employeeCode: "QC999",
+    });
+
+    const getRes = await getDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(getRes.status).toBe(404);
+
+    const putRes = await putDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ draft: { version: 2, answers: {}, checksByItem: {}, currentItemId: null, confirmedItemIds: [] } }),
+      }),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(putRes.status).toBe(404);
+  });
+
+  it("rejects cross-origin PUT draft requests with 403", async () => {
+    const inspectionId = await claimForInspector("69/00003");
+    const putRes = await putDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" },
+        body: JSON.stringify({ draft: { version: 2, answers: {}, checksByItem: {}, currentItemId: null, confirmedItemIds: [] } }),
+      }),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(putRes.status).toBe(403);
+  });
+
+  it("clears draft and rejects further draft writes (409) after cancellation", async () => {
+    const inspectionId = await claimForInspector("69/00004");
+    await putDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({
+          draft: { version: 2, answers: { 1: { status: "NORMAL" } }, checksByItem: {}, currentItemId: 1, confirmedItemIds: [1] },
+        }),
+      }),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+
+    const cancelRes = await postCancel(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/cancel`, {
+        method: "POST",
+        headers: { "sec-fetch-site": "same-origin" },
+      }),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(cancelRes.status).toBe(200);
+
+    const getRes = await getDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(getRes.status).toBe(200);
+    expect(await getRes.json()).toEqual({ draft: null, unitPhotos: [], updatedAt: null });
+
+    const putAfterCancel = await putDraft(
+      new Request(`http://localhost:3000/api/inspections/${inspectionId}/draft`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+        body: JSON.stringify({ draft: { version: 2, answers: {}, checksByItem: {}, currentItemId: null, confirmedItemIds: [] } }),
+      }),
+      { params: Promise.resolve({ id: inspectionId }) },
+    );
+    expect(putAfterCancel.status).toBe(409);
   });
 });

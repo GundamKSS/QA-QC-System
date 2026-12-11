@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { confirmedDraftIndex, emptyInspectionDraft, parseInspectionDraft, resumeDraftIndex, type InspectionDraft } from "@/lib/inspections/draft";
+import {
+  confirmedDraftIndex,
+  emptyInspectionDraft,
+  parseInspectionDraft,
+  pickLatestInspectionDraft,
+  resumeDraftIndex,
+  type InspectionDraft,
+  type StoredInspectionDraft,
+} from "@/lib/inspections/draft";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -11,9 +19,14 @@ import {
 } from "@/lib/display-mode/store";
 import {
   cancelClaimApi,
+  fetchInspectionDraftApi,
   fetchInspectionTemplate,
+  fetchInspectionTemplateStatusApi,
+  saveInspectionDraftApi,
   submitInspectionApi,
+  syncInspectionTemplateApi,
 } from "@/lib/inspections/client";
+import type { InspectionTemplateStatus } from "@/lib/inspections/template-sync";
 import { finishOfflineInspection, getOfflineInspection, useNetworkSync } from "@/lib/inspections/offline-sync";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import {
@@ -53,12 +66,14 @@ import {
   TopicDefectChecklist,
   type DefectCheckChoice,
 } from "@/components/inspections/TopicDefectChecklist";
+import { TemplateUpdateBanner } from "@/components/inspections/TemplateUpdateBanner";
 import { useHydrated } from "@/lib/hooks/useBrowserState";
 
 type Props = {
   id: string;
   initialInspection: StoredInspection | null;
   initialTemplate?: InspectionTemplateData | null;
+  initialServerDraft?: StoredInspectionDraft | null;
   inspectorName?: string;
   onPauseOffline?: () => void;
 };
@@ -67,10 +82,22 @@ function getEmptySnapshot(): string {
   return "{}";
 }
 
+const DRAFT_STORAGE_SYNC_EVENT = "qcheck:draft-storage-sync";
+
+function notifyDraftStorageSync() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(DRAFT_STORAGE_SYNC_EVENT));
+  }
+}
+
 function subscribeStorage(callback: () => void) {
   if (typeof window === "undefined") return () => {};
   window.addEventListener("storage", callback);
-  return () => window.removeEventListener("storage", callback);
+  window.addEventListener(DRAFT_STORAGE_SYNC_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(DRAFT_STORAGE_SYNC_EVENT, callback);
+  };
 }
 
 /**
@@ -82,6 +109,7 @@ export function InspectionRunnerView({
   id,
   initialInspection,
   initialTemplate,
+  initialServerDraft,
   inspectorName,
   onPauseOffline,
 }: Props) {
@@ -99,6 +127,9 @@ export function InspectionRunnerView({
   const [attempt, setAttempt] = useState(0);
   const planId = inspection?.planId;
   const role = inspection?.role;
+  const serverSyncSupported = Boolean(
+    inspection && inspection.status === "IN_PROGRESS" && inspection.inspectorId !== "local",
+  );
 
   const draftKey = `qcheck_draft_${id}`;
   const rawDraft = useSyncExternalStore(
@@ -108,14 +139,39 @@ export function InspectionRunnerView({
     },
     getEmptySnapshot,
   );
-  const savedState = useMemo(() => parseInspectionDraft(rawDraft), [rawDraft]);
+  const [serverDraftState, setServerDraftState] = useState<StoredInspectionDraft | null>(
+    initialServerDraft ?? null,
+  );
+  const [serverDraftLoaded, setServerDraftLoaded] = useState(false);
+  const [serverDraftLoadError, setServerDraftLoadError] = useState<string | null>(null);
+  const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
+  const localSavedState = useMemo(() => parseInspectionDraft(rawDraft), [rawDraft]);
+  const savedState = useMemo(
+    () => pickLatestInspectionDraft(localSavedState, serverDraftState?.draft ?? null),
+    [localSavedState, serverDraftState],
+  );
   const savedDraft = savedState.answers;
   const [draftProgress, setDraftProgress] = useState<Pick<InspectionDraft, "currentItemId" | "confirmedItemIds"> | null>(null);
   const [stage, setStage] = useState<"welcome" | "topic-intro" | "topic-check" | "unit-photos">("welcome");
-  const [unitPhotos, setUnitPhotos] = useState<UnitWalkaroundPhoto[]>([]);
-  const [photoDraftState, setPhotoDraftState] = useState<UnitPhotoDraftState>(INITIAL_UNIT_PHOTO_DRAFT_STATE);
+  const [unitPhotos, setUnitPhotos] = useState<UnitWalkaroundPhoto[]>(
+    () => initialServerDraft?.unitPhotos ?? [],
+  );
+  const [photoDraftState, setPhotoDraftState] = useState<UnitPhotoDraftState>(() =>
+    initialServerDraft?.unitPhotos?.length
+      ? {
+          status: "saved",
+          savedSlots: initialServerDraft.unitPhotos.map((p) => p.slot),
+          errorMessage: null,
+        }
+      : INITIAL_UNIT_PHOTO_DRAFT_STATE,
+  );
   const photoSaveSeqRef = useRef(0);
   const submittingRef = useRef(false);
+  const hasLocalEditsRef = useRef(false);
+  const draftSyncTimerRef = useRef<number | null>(null);
+  const dirtyServerDraftRef = useRef<InspectionDraft | null>(null);
+  const latestUnitPhotosRef = useRef<UnitWalkaroundPhoto[]>(initialServerDraft?.unitPhotos ?? []);
+  const stepPanelRef = useRef<HTMLDivElement>(null);
   const [defectChecksByItem, setDefectChecksByItem] = useState<
     Record<number, Record<string, DefectCheckChoice>>
   >({});
@@ -142,8 +198,18 @@ export function InspectionRunnerView({
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [serverDraftSyncFailed, setServerDraftSyncFailed] = useState(false);
+  const [templateUpdateStatus, setTemplateUpdateStatus] = useState<InspectionTemplateStatus | null>(null);
+  const [isSyncingTemplate, setIsSyncingTemplate] = useState(false);
+  const [templateSyncError, setTemplateSyncError] = useState<string | null>(null);
+  const [templateSyncNotice, setTemplateSyncNotice] = useState<{
+    message: string;
+    reopenedStepSeqs?: number[];
+  } | null>(null);
+  const [templateCheckSeq, setTemplateCheckSeq] = useState(0);
 
-  useDisplayTransitionLock(isSubmitting || cancelling, "inspection-submit");
+  useDisplayTransitionLock(isSubmitting || cancelling || savingDraft || isSyncingTemplate, "inspection-submit");
 
   function dismissBlock() {
     setBlockExiting(true);
@@ -198,6 +264,7 @@ export function InspectionRunnerView({
   useEffect(() => {
     function onCancel() {
       setCancelError(null);
+      setServerDraftSyncFailed(false);
       setConfirmCancel(true);
     }
 
@@ -207,11 +274,161 @@ export function InspectionRunnerView({
     };
   }, []);
 
+  // 2.5 Fetch latest server-side draft on mount (enables seamless phone <-> PC resume even across cached navigations)
+  useEffect(() => {
+    if (!serverSyncSupported) return;
+    let cancelled = false;
+
+    async function loadServerDraft() {
+      try {
+        const remote = await fetchInspectionDraftApi(id);
+        if (cancelled) return;
+        setServerDraftLoaded(true);
+        setServerDraftLoadError(null);
+        if (!remote || hasLocalEditsRef.current) return;
+        setServerDraftState(remote);
+
+        let localNow = emptyInspectionDraft();
+        try {
+          localNow = parseInspectionDraft(window.localStorage.getItem(draftKey) ?? "{}");
+        } catch {
+          // Ignore storage read errors
+        }
+        const winner = pickLatestInspectionDraft(localNow, remote.draft);
+        if (winner === remote.draft) {
+          try {
+            window.localStorage.setItem(draftKey, JSON.stringify(remote.draft));
+          } catch {
+            // Ignore localStorage quota errors when mirroring server draft
+          }
+          if (remote.unitPhotos && remote.unitPhotos.length > 0) {
+            latestUnitPhotosRef.current = remote.unitPhotos;
+            setUnitPhotos(remote.unitPhotos);
+            setPhotoDraftState({
+              status: "saved",
+              savedSlots: remote.unitPhotos.map((p) => p.slot),
+              errorMessage: null,
+            });
+            void persistUnitPhotoDraft(id, remote.unitPhotos, []);
+          }
+        }
+      } catch {
+        if (!cancelled) setServerDraftLoadError("ยังโหลดฉบับร่างจากเซิร์ฟเวอร์ไม่ได้ กรุณาลองอีกครั้งเพื่อรับผลตรวจล่าสุด");
+      }
+    }
+
+    void loadServerDraft();
+    return () => {
+      cancelled = true;
+    };
+  }, [id, draftKey, serverSyncSupported, draftLoadAttempt]);
+
+  // 2.6 Flush pending draft to server when app/tab goes to background (e.g. switching from phone to PC)
+  useEffect(() => {
+    if (!serverSyncSupported) return;
+
+    function flushOnHide() {
+      if (document.visibilityState !== "hidden") return;
+      const pending = dirtyServerDraftRef.current;
+      if (!pending) return;
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current);
+        draftSyncTimerRef.current = null;
+      }
+      dirtyServerDraftRef.current = null;
+      void saveInspectionDraftApi(
+        id,
+        {
+          draft: pending,
+          unitPhotos: latestUnitPhotosRef.current,
+          updatedAt: pending.updatedAt,
+        },
+        { keepalive: true },
+      ).catch(() => {
+        // Best-effort flush on tab hide
+      });
+    }
+
+    document.addEventListener("visibilitychange", flushOnHide);
+    return () => {
+      document.removeEventListener("visibilitychange", flushOnHide);
+      if (draftSyncTimerRef.current !== null) {
+        window.clearTimeout(draftSyncTimerRef.current);
+        draftSyncTimerRef.current = null;
+      }
+    };
+  }, [id, serverSyncSupported]);
+
+  // 3.5 Poll for Head QC template updates (new defect/version in same template vs switched template)
+  const loadedTemplateVersionId = template?.template.versionId;
+  useEffect(() => {
+    if (!serverSyncSupported || !loadedTemplateVersionId) return;
+    let cancelled = false;
+    let inFlight = false;
+
+    async function checkForUpdate() {
+      if (cancelled || inFlight) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      inFlight = true;
+      try {
+        const status = await fetchInspectionTemplateStatusApi(id, loadedTemplateVersionId);
+        if (cancelled || !status) return;
+        if (status.kind === "up_to_date") {
+          setTemplateUpdateStatus(null);
+        } else {
+          setTemplateUpdateStatus(status);
+        }
+      } catch {
+        // Ignore transient offline/polling errors; next tick or focus will retry
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    void checkForUpdate();
+    const interval = window.setInterval(() => {
+      void checkForUpdate();
+    }, 15_000);
+    const onFocusOrOnline = () => {
+      void checkForUpdate();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void checkForUpdate();
+      }
+    };
+
+    window.addEventListener("focus", onFocusOrOnline);
+    window.addEventListener("online", onFocusOrOnline);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", onFocusOrOnline);
+      window.removeEventListener("online", onFocusOrOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [id, serverSyncSupported, loadedTemplateVersionId, templateCheckSeq]);
+
+  // Auto-dismiss post-sync confirmation notice after 8 seconds (when no reopened steps require clicking)
+  useEffect(() => {
+    if (!templateSyncNotice) return;
+    if (templateSyncNotice.reopenedStepSeqs && templateSyncNotice.reopenedStepSeqs.length > 0) return;
+    const timer = window.setTimeout(() => {
+      setTemplateSyncNotice(null);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [templateSyncNotice]);
+
   // 3. Load saved unit walkaround photos draft from IndexedDB
   useEffect(() => {
     let cancelled = false;
     void loadUnitPhotoDraft(id).then((loaded) => {
-      if (!cancelled && loaded.length > 0) {
+      if (cancelled || loaded.length === 0) return;
+      if (latestUnitPhotosRef.current.length === 0) {
+        latestUnitPhotosRef.current = loaded;
         setUnitPhotos(loaded);
         setPhotoDraftState({
           status: "saved",
@@ -224,6 +441,51 @@ export function InspectionRunnerView({
       cancelled = true;
     };
   }, [id]);
+
+  function scheduleServerDraftSync(
+    stamped: InspectionDraft,
+    photos: UnitWalkaroundPhoto[],
+    options?: { immediate?: boolean },
+  ) {
+    if (!serverSyncSupported) return;
+    dirtyServerDraftRef.current = stamped;
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+
+    const push = () => {
+      draftSyncTimerRef.current = null;
+      const payloadDraft = dirtyServerDraftRef.current ?? stamped;
+      dirtyServerDraftRef.current = null;
+      void saveInspectionDraftApi(id, {
+        draft: payloadDraft,
+        unitPhotos: photos,
+        updatedAt: payloadDraft.updatedAt,
+      }).then((res) => {
+        if (res.status === "saved") {
+          setServerDraftState((prev) => {
+            if (prev && Date.parse(prev.updatedAt) > Date.parse(res.updatedAt)) {
+              return prev;
+            }
+            return {
+              draft: payloadDraft,
+              unitPhotos: photos,
+              updatedAt: res.updatedAt,
+            };
+          });
+        }
+      }).catch(() => {
+        // Keep local draft safely; next edit or pause will retry
+      });
+    };
+
+    if (options?.immediate) {
+      push();
+    } else {
+      draftSyncTimerRef.current = window.setTimeout(push, 800);
+    }
+  }
 
   async function persistPhotos(next: UnitWalkaroundPhoto[]): Promise<boolean> {
     const seq = ++photoSaveSeqRef.current;
@@ -242,7 +504,11 @@ export function InspectionRunnerView({
   }
 
   function handleUnitPhotosChange(next: UnitWalkaroundPhoto[]): Promise<boolean> {
+    hasLocalEditsRef.current = true;
+    latestUnitPhotosRef.current = next;
     setUnitPhotos(next);
+    const stamped: InspectionDraft = { ...draft, updatedAt: new Date().toISOString() };
+    scheduleServerDraftSync(stamped, next);
     return persistPhotos(next);
   }
 
@@ -250,15 +516,19 @@ export function InspectionRunnerView({
     return persistPhotos(unitPhotos);
   }
 
-  function saveDraft(next: InspectionDraft) {
-    setDraftProgress({ currentItemId: next.currentItemId, confirmedItemIds: next.confirmedItemIds });
+  function saveDraft(next: InspectionDraft, options?: { syncNow?: boolean }) {
+    const stamped: InspectionDraft = { ...next, updatedAt: new Date().toISOString() };
+    hasLocalEditsRef.current = true;
+    setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds });
+    let savedLocally = false;
     try {
-      localStorage.setItem(draftKey, JSON.stringify(next));
-      return true;
+      localStorage.setItem(draftKey, JSON.stringify(stamped));
+      savedLocally = true;
     } catch {
       setBlockMessage("บันทึกฉบับร่างไม่สำเร็จ พื้นที่บนอุปกรณ์อาจเต็ม กรุณาอย่าเพิ่งปิดหน้านี้");
-      return false;
     }
+    scheduleServerDraftSync(stamped, latestUnitPhotosRef.current, { immediate: options?.syncNow });
+    return savedLocally;
   }
 
   function handleAnswerChange(itemId: number, answer: ItemAnswer, checks?: Record<string, DefectCheckChoice>) {
@@ -277,6 +547,13 @@ export function InspectionRunnerView({
   }
 
   function handleClearDraft() {
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+    dirtyServerDraftRef.current = null;
+    latestUnitPhotosRef.current = [];
+    setServerDraftState(null);
     setUserEdits({});
     setDefectChecksByItem({});
     setDraftProgress(emptyInspectionDraft());
@@ -289,13 +566,140 @@ export function InspectionRunnerView({
     } catch {
       // Ignore
     }
+    notifyDraftStorageSync();
+  }
+
+  async function handleMergeTemplateUpdate() {
+    if (!template || isSyncingTemplate) return;
+    setIsSyncingTemplate(true);
+    setTemplateSyncError(null);
+
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+    dirtyServerDraftRef.current = null;
+
+    try {
+      const res = await syncInspectionTemplateApi(id, {
+        mode: "merge",
+        currentVersionId: template.template.versionId,
+        draft,
+        unitPhotos: latestUnitPhotosRef.current,
+      });
+
+      if (res.status === "synced" && res.mode === "merge") {
+        const stampedUpdatedAt = res.draft.updatedAt ?? new Date().toISOString();
+        const syncedDraft: InspectionDraft = { ...res.draft, updatedAt: stampedUpdatedAt };
+        try {
+          localStorage.setItem(draftKey, JSON.stringify(syncedDraft));
+        } catch {
+          // Ignore localStorage quota errors; server already persisted the migrated draft
+        }
+        notifyDraftStorageSync();
+        hasLocalEditsRef.current = false;
+        setServerDraftState({
+          draft: syncedDraft,
+          unitPhotos: res.unitPhotos,
+          updatedAt: stampedUpdatedAt,
+        });
+        setUserEdits({});
+        setDefectChecksByItem({});
+        setDraftProgress({
+          currentItemId: syncedDraft.currentItemId,
+          confirmedItemIds: syncedDraft.confirmedItemIds,
+        });
+        setTemplate(res.template);
+        setCurrentIndex(res.nextCurrentIndex);
+        setTemplateUpdateStatus(null);
+        setTemplateSyncError(null);
+
+        const parts: string[] = [];
+        if (res.diff.addedDefectCount > 0) parts.push(`+${res.diff.addedDefectCount} จุดตรวจใหม่`);
+        if (res.diff.addedItemCount > 0) parts.push(`+${res.diff.addedItemCount} หัวข้อใหม่`);
+        const suffix = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+        const activeSeq = res.template.items[res.nextCurrentIndex]?.seq;
+        const otherReopened = res.reopenedStepSeqs.filter((seq) => seq !== activeSeq);
+        setTemplateSyncNotice({
+          message: `อัปเดตเป็น ${res.template.template.name} (v${res.template.template.versionNo}) เรียบร้อย · ผลที่ตรวจไว้เดิมยังอยู่ครบ${suffix}`,
+          reopenedStepSeqs: otherReopened,
+        });
+        triggerHaptic("tap");
+      } else if (res.status === "error") {
+        setTemplateSyncError(res.message);
+        if (res.httpStatus === 409) {
+          setTemplateCheckSeq((n) => n + 1);
+        }
+      }
+    } catch {
+      setTemplateSyncError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่ออัปเดตแบบตรวจได้ กรุณาลองอีกครั้ง");
+    } finally {
+      setIsSyncingTemplate(false);
+    }
+  }
+
+  async function handleResetTemplateUpdate() {
+    if (!template || isSyncingTemplate) return;
+    setIsSyncingTemplate(true);
+    setTemplateSyncError(null);
+
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+    dirtyServerDraftRef.current = null;
+
+    try {
+      const res = await syncInspectionTemplateApi(id, {
+        mode: "reset",
+        currentVersionId: template.template.versionId,
+      });
+
+      if (res.status === "synced" && res.mode === "reset") {
+        handleClearDraft();
+        hasLocalEditsRef.current = false;
+        setTemplate(res.template);
+        setStage("welcome");
+        setCurrentIndex(0);
+        setIsSummaryOpen(false);
+        setBlockMessage(null);
+        setTemplateUpdateStatus(null);
+        setTemplateSyncError(null);
+        setTemplateSyncNotice({
+          message: `เปลี่ยนเป็นเทมเพลต ${res.template.template.name} (v${res.template.template.versionNo}) เรียบร้อย พร้อมเริ่มตรวจใหม่`,
+        });
+        triggerHaptic("tap");
+        window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
+      } else if (res.status === "error") {
+        setTemplateSyncError(res.message);
+      }
+    } catch {
+      setTemplateSyncError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อเปลี่ยนเทมเพลตได้ กรุณาลองอีกครั้ง");
+    } finally {
+      setIsSyncingTemplate(false);
+    }
+  }
+
+  function exitToJobsList() {
+    if (onPauseOffline) { onPauseOffline(); return; }
+    router.push(inspection?.role === "QA" ? "/qa-queue" : "/jobs");
   }
 
   async function handlePauseInspection() {
-    if (!saveDraft(draft)) {
-      setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่อง");
-      return;
+    setCancelError(null);
+    setServerDraftSyncFailed(false);
+    const stamped: InspectionDraft = { ...draft, updatedAt: new Date().toISOString() };
+    hasLocalEditsRef.current = true;
+    setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds });
+
+    let savedLocally = false;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(stamped));
+      savedLocally = true;
+    } catch {
+      savedLocally = false;
     }
+
     if (unitPhotos.length > 0 && photoDraftState.status !== "saved") {
       const savedPhotos = await persistPhotos(unitPhotos);
       if (!savedPhotos) {
@@ -303,8 +707,57 @@ export function InspectionRunnerView({
         return;
       }
     }
-    if (onPauseOffline) { onPauseOffline(); return; }
-    router.push(inspection?.role === "QA" ? "/qa-queue" : "/jobs");
+
+    if (draftSyncTimerRef.current !== null) {
+      window.clearTimeout(draftSyncTimerRef.current);
+      draftSyncTimerRef.current = null;
+    }
+    dirtyServerDraftRef.current = null;
+
+    const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (serverSyncSupported && !onPauseOffline && !isOffline) {
+      setSavingDraft(true);
+      try {
+        const res = await saveInspectionDraftApi(id, {
+          draft: stamped,
+          unitPhotos,
+          updatedAt: stamped.updatedAt,
+        });
+        if (res.status === "saved") {
+          setServerDraftState({
+            draft: stamped,
+            unitPhotos,
+            updatedAt: res.updatedAt,
+          });
+          exitToJobsList();
+          return;
+        }
+        if (savedLocally) {
+          setServerDraftSyncFailed(true);
+          setCancelError("บันทึกร่างลงเครื่องนี้แล้ว แต่ยังซิงค์ขึ้นเซิร์ฟเวอร์ไม่ได้ (ยังเปิดต่อบนเครื่องอื่นไม่ได้)");
+          return;
+        }
+        setCancelError(res.message || "บันทึกร่างไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        return;
+      } catch {
+        if (savedLocally) {
+          setServerDraftSyncFailed(true);
+          setCancelError("บันทึกร่างลงเครื่องนี้แล้ว แต่ยังเชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (ยังเปิดต่อบนเครื่องอื่นไม่ได้)");
+          return;
+        }
+        setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่องและการเชื่อมต่อ");
+        return;
+      } finally {
+        setSavingDraft(false);
+      }
+    }
+
+    if (!savedLocally) {
+      setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่อง");
+      return;
+    }
+
+    exitToJobsList();
   }
 
   async function handleReleaseClaim() {
@@ -348,26 +801,42 @@ export function InspectionRunnerView({
         <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
-            disabled={cancelling}
+            disabled={cancelling || savingDraft}
             onClick={() => setConfirmCancel(false)}
-            className="h-10 rounded-xl border border-ti-600 px-3.5 text-xs text-ti-200 hover:border-ti-400"
+            className="h-10 rounded-xl border border-ti-600 px-3.5 text-xs text-ti-200 hover:border-ti-400 disabled:opacity-50"
           >
             ตรวจต่อ
           </button>
           <button
             type="button"
-            disabled={cancelling}
+            disabled={cancelling || savingDraft}
             onClick={() => void handlePauseInspection()}
-            className="h-10 rounded-xl bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-white shadow-sm"
+            className="h-10 rounded-xl bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-white shadow-sm disabled:opacity-60"
           >
-            บันทึกร่าง & กลับหน้ารวมงาน
+            {savingDraft
+              ? "กำลังบันทึกร่าง…"
+              : serverDraftSyncFailed
+                ? "ลองซิงค์ร่างอีกครั้ง"
+                : "บันทึกร่าง & กลับหน้ารวมงาน"}
           </button>
         </div>
+        {serverDraftSyncFailed && (
+          <div className="text-center">
+            <button
+              type="button"
+              disabled={cancelling || savingDraft}
+              onClick={exitToJobsList}
+              className="text-xs text-ti-300 hover:text-ti-100 underline underline-offset-2"
+            >
+              กลับหน้ารวมงานโดยเก็บเฉพาะเครื่องนี้
+            </button>
+          </div>
+        )}
         <div className="pt-2 border-t border-carbon-700/60 text-center">
           <button
             type="button"
             onClick={handleReleaseClaim}
-            disabled={cancelling}
+            disabled={cancelling || savingDraft}
             className="text-[11px] text-fail/80 hover:text-fail underline underline-offset-2"
           >
             {cancelling ? "กำลังคืนเครื่อง…" : "ยกเลิกและคืนเครื่องนี้เข้าใบงาน"}
@@ -392,6 +861,27 @@ export function InspectionRunnerView({
             กลับหน้ารวมงาน
           </Link>
         </div>
+      </div>
+    );
+  }
+
+  if (serverSyncSupported && !serverDraftLoaded) {
+    return (
+      <div className="mx-auto max-w-xl space-y-3 p-6 text-center" role="status">
+        <p>{serverDraftLoadError ?? "กำลังโหลดฉบับร่างและหัวข้อที่ตรวจค้างไว้…"}</p>
+        {serverDraftLoadError && (
+          <>
+            <button type="button" className="rounded-control border px-4 py-2" onClick={() => {
+              setServerDraftLoadError(null);
+              setDraftLoadAttempt((value) => value + 1);
+            }}>ลองโหลดฉบับร่างอีกครั้ง</button>
+            {Object.keys(savedState.answers).length > 0 && (
+              <button type="button" className="block w-full text-sm underline" onClick={() => setServerDraftLoaded(true)}>
+                ใช้ฉบับร่างบนเครื่องนี้ก่อน (อาจยังไม่ใช่ข้อมูลล่าสุด)
+              </button>
+            )}
+          </>
+        )}
       </div>
     );
   }
@@ -459,7 +949,7 @@ export function InspectionRunnerView({
       ...draft,
       currentItemId: isLast ? currentItem.id : items[nextIdx].id,
       confirmedItemIds: [...new Set([...draft.confirmedItemIds, currentItem.id])],
-    })) return;
+    }, { syncNow: true })) return;
     if (isLast) {
       if (offerUnitPhotos) {
         triggerHaptic("tap");
@@ -618,18 +1108,50 @@ export function InspectionRunnerView({
     : null;
   const canFinishCurrentDefectTopic = currentTopicAllChecked && !currentTopicBlockReason;
 
+  function goToIncompleteCheck() {
+    measureDisplayInteraction();
+    const panel = stepPanelRef.current;
+    const target = panel?.querySelector<HTMLElement>("[data-inspection-incomplete='true']") ?? panel;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start", behavior: noMotion ? "instant" : "smooth" });
+  }
+
+  const templateUpdateBanner = (
+    <TemplateUpdateBanner
+      updateStatus={templateUpdateStatus}
+      syncNotice={templateSyncNotice}
+      syncError={templateSyncError}
+      isSyncing={isSyncingTemplate}
+      answeredCount={answeredCount}
+      serialPump={inspection.serialPump}
+      onMergeUpdate={() => void handleMergeTemplateUpdate()}
+      onConfirmReset={() => void handleResetTemplateUpdate()}
+      onDismissNotice={() => setTemplateSyncNotice(null)}
+      onJumpToSeq={(seq) => {
+        const idx = items.findIndex((it) => it.seq === seq);
+        if (idx >= 0) {
+          setCurrentIndex(idx);
+          setStage("topic-check");
+          setTemplateSyncNotice(null);
+          window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
+        }
+      }}
+    />
+  );
+
   if (stage === "welcome") {
     return (
       <div style={{ animation: "none" }} className="min-w-0 w-full max-w-xl lg:max-w-none mx-auto flex flex-col min-h-[calc(100dvh-8.5rem)] p-3 sm:p-5 gap-4">
         <div className="rounded-3xl border border-carbon-700 bg-carbon-800 p-5 sm:p-7 space-y-5 shadow-sm">
           {leaveDialog}
+          {templateUpdateBanner}
           {/* Welcome Header */}
           <div className="space-y-2 text-center">
             <div className="inline-flex items-center gap-2 rounded-full border border-ember-500/40 bg-ember-500/10 px-3 py-1 text-xs font-semibold text-ember-400">
               <span>เริ่มการตรวจคุณภาพ</span>
               <span className="font-mono">· {template.template.role}</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold font-mono text-ti-50 tracking-tight">
+            <h1 className="wrap-anywhere text-2xl sm:text-3xl font-bold font-mono text-ti-50 tracking-tight">
               Serial {inspection.serialPump}
             </h1>
             <p className="text-sm font-medium text-ti-200">
@@ -723,7 +1245,7 @@ export function InspectionRunnerView({
 
   return (
     // A transformed page entrance would anchor fixed controls to the card instead of the viewport.
-    <div style={{ animation: "none" }} className="min-w-0 w-full max-w-2xl lg:max-w-none mx-auto flex flex-col min-h-[calc(100dvh-8.5rem)] p-2 sm:p-5 pb-[calc(13rem+env(safe-area-inset-bottom))] sm:pb-[calc(13rem+env(safe-area-inset-bottom))] gap-3">
+    <div style={{ animation: "none" }} className="min-w-0 w-full max-w-2xl lg:max-w-none mx-auto flex flex-col min-h-[calc(100dvh-8.5rem)] overflow-x-clip p-2 sm:p-5 pb-[calc(13rem+env(safe-area-inset-bottom))] sm:pb-[calc(13rem+env(safe-area-inset-bottom))] gap-3">
       <InspectionStepIsland
         items={items}
         answers={answers}
@@ -731,14 +1253,12 @@ export function InspectionRunnerView({
         maxUnlockedIndex={maxUnlocked}
         onSelectStep={handleSelectStep}
         onBlockedJump={(reason) => setBlockMessage(reason)}
-        onIncompleteClick={stage === "topic-check" && currentTopicCheckedCount > 0 && !canFinishCurrentDefectTopic ? () => {
-          const target = document.querySelector<HTMLElement>("[data-inspection-incomplete='true']")
-            ?? document.querySelector<HTMLElement>("#inspection-step-panel");
-          target?.scrollIntoView({ block: "start", behavior: noMotion ? "auto" : "smooth" });
-        } : undefined}
+        onIncompleteClick={stage === "topic-check" && currentTopicCheckedCount > 0 && !canFinishCurrentDefectTopic
+          ? goToIncompleteCheck
+          : undefined}
       />
       {/* Main Unified Inspection Card */}
-      <div className="rounded-3xl border border-carbon-700 bg-carbon-800 p-4 sm:p-6 space-y-3 shadow-sm">
+      <div className="min-w-0 w-full rounded-3xl border border-carbon-700 bg-carbon-800 p-3 sm:p-6 space-y-3 shadow-sm">
         {/* 1. Unified Work Order, Progress Counter & Serial Header */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs font-mono">
@@ -751,7 +1271,7 @@ export function InspectionRunnerView({
               สำเร็จ {answeredCount}/{total} ({percent}%)
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-mono text-ti-50 text-center tracking-tight">
+          <h1 className="wrap-anywhere text-2xl sm:text-3xl font-bold font-mono text-ti-50 text-center tracking-tight">
             Serial {inspection.serialPump}
           </h1>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-carbon-900">
@@ -761,6 +1281,9 @@ export function InspectionRunnerView({
             />
           </div>
         </div>
+
+        {/* Live Template / Defect Update Banner */}
+        {templateUpdateBanner}
 
         {/* Step Guard / Leave Block Alert Banner */}
         {blockMessage && (
@@ -856,6 +1379,8 @@ export function InspectionRunnerView({
           <div
             key={`check-${currentItem.id}`}
             id="inspection-step-panel"
+            ref={stepPanelRef}
+            tabIndex={-1}
             role="region"
             aria-label={`ขั้นตอนที่ ${activeIndex + 1}: ${currentItem.title}`}
             className={`motion-reduce:animate-none ${noMotion ? "" : slideDir === "next" ? "animate-slide-next" : "animate-slide-prev"}`}
@@ -1005,15 +1530,18 @@ export function InspectionRunnerView({
             </div>
             <button
               type="button"
-              disabled={!canFinishCurrentDefectTopic}
               aria-describedby="inspection-topic-hint"
-              onClick={handleNext}
-              className="inspection-topic-next app-primary-action flex min-h-12 w-full items-center justify-center gap-2 rounded-control bg-ember-500 px-4 py-3 text-sm font-bold hover:enabled:bg-ember-400 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500 sm:w-auto"
+              onClick={canFinishCurrentDefectTopic ? handleNext : goToIncompleteCheck}
+              className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-control px-4 py-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500 sm:w-auto ${
+                canFinishCurrentDefectTopic
+                  ? "app-primary-action bg-ember-500 hover:bg-ember-400"
+                  : "border border-ember-500/60 bg-ember-500/10 text-ember-500 hover:bg-ember-500/20"
+              }`}
             >
-              <span>{isLast
+              <span>{!canFinishCurrentDefectTopic ? "ไปข้อที่ยังไม่ครบ" : isLast
                 ? (offerUnitPhotos ? "ถัดไป · ถ่ายรูปรอบตัวเครื่อง" : "ดูสรุปผลการตรวจ")
                 : `ยืนยันและไปหัวข้อที่ ${items[activeIndex + 1]?.seq ?? currentItem.seq + 1}`}</span>
-              <span aria-hidden="true">→</span>
+              <span aria-hidden="true">{canFinishCurrentDefectTopic ? "→" : "↕"}</span>
             </button>
           </div>
         </InspectionTopicDock>

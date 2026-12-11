@@ -903,38 +903,68 @@ function Shell({
       <PageIsland
         back={{ href: "/home", label: "หน้าหลัก" }}
         title={title || defaultTitle}
-        expandIcon={isHead ? "filter" : undefined}
-        expandLabel="สลับมุมมองใบงาน"
+        statusBadge={
+          isHead
+            ? { label: viewingAll ? "ใบงานทั้งหมด" : "งานของฉัน", tone: viewingAll ? "info" : "neutral" }
+            : { label: side === "QA" ? "QA สุ่มตรวจ" : "QC ตรวจรับ", tone: side === "QA" ? "info" : "neutral" }
+        }
+        hideExpandButton
+        expandIcon="filter"
+        expandLabel="สลับมุมมองและลัดไปเมนูใบงาน"
         filterSummary={isHead ? (viewingAll ? "ทั้งหมด" : "ของฉัน") : undefined}
+        primaryAction={{
+          label: "สแกน QR",
+          shortLabel: "สแกน",
+          href: "/scan",
+          icon: "none",
+        }}
         expandedContent={
-          isHead ? (
-            <div className="flex items-center gap-2">
+          <div className="space-y-2.5 text-xs">
+            {isHead && (
+              <div className="flex items-center gap-2">
+                <Link
+                  href={baseUrl}
+                  onClick={() => collapse()}
+                  aria-current={viewingAll ? "page" : undefined}
+                  className={`flex-1 rounded-full px-3 py-1.5 text-center text-xs font-semibold transition-colors ${
+                    viewingAll
+                      ? "bg-ember-500 text-white"
+                      : "border border-carbon-700 bg-carbon-900/50 text-ti-200 hover:text-ti-50"
+                  }`}
+                >
+                  ใบงานทั้งหมด
+                </Link>
+                <Link
+                  href={`${baseUrl}?view=mine`}
+                  onClick={() => collapse()}
+                  aria-current={viewingAll ? undefined : "page"}
+                  className={`flex-1 rounded-full px-3 py-1.5 text-center text-xs font-semibold transition-colors ${
+                    !viewingAll
+                      ? "bg-ember-500 text-white"
+                      : "border border-carbon-700 bg-carbon-900/50 text-ti-200 hover:text-ti-50"
+                  }`}
+                >
+                  งานของฉัน
+                </Link>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
               <Link
-                href={baseUrl}
+                href="/history"
                 onClick={() => collapse()}
-                aria-current={viewingAll ? "page" : undefined}
-                className={`flex-1 rounded-full px-3 py-2 text-center text-xs font-semibold transition-colors ${
-                  viewingAll
-                    ? "bg-ember-500 text-white"
-                    : "border border-carbon-700 bg-carbon-900 text-ti-200 hover:text-ti-50"
-                }`}
+                className="rounded-full border border-carbon-700/70 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
               >
-                ใบงานทั้งหมด
+                ประวัติใบงาน →
               </Link>
               <Link
-                href={`${baseUrl}?view=mine`}
+                href="/alerts"
                 onClick={() => collapse()}
-                aria-current={viewingAll ? undefined : "page"}
-                className={`flex-1 rounded-full px-3 py-2 text-center text-xs font-semibold transition-colors ${
-                  !viewingAll
-                    ? "bg-ember-500 text-white"
-                    : "border border-carbon-700 bg-carbon-900 text-ti-200 hover:text-ti-50"
-                }`}
+                className="rounded-full border border-carbon-700/70 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
               >
-                งานของฉัน
+                แจ้งเตือน →
               </Link>
             </div>
-          ) : undefined
+          </div>
         }
       />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>

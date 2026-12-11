@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AppBack } from "@/components/ui/AppBack";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import {
   AUDIT_ACTION_GROUPS,
   auditActionLabel,
@@ -139,6 +140,7 @@ function AuditRowCard({ item }: { item: AuditLogItem }) {
 
 export function AuditLogView({ query }: { query: AuditQuery }) {
   const router = useRouter();
+  const { collapse } = useDynamicIslandActions();
   const { data, loading, error, reload } = useAuditLogs(query);
 
   const [q, setQ] = useState(query.q);
@@ -190,9 +192,74 @@ export function AuditLogView({ query }: { query: AuditQuery }) {
   }
 
   const hasFilters = Boolean(query.q || query.group || query.from || query.to);
+  const auditFilterCount =
+    (query.q ? 1 : 0) + (query.group ? 1 : 0) + (query.from ? 1 : 0) + (query.to ? 1 : 0);
+  const activeGroupLabel = query.group
+    ? AUDIT_ACTION_GROUPS.find((g) => g.value === query.group)?.label
+    : undefined;
 
   return (
     <div className="min-w-0 w-full space-y-5 p-4 sm:p-6 lg:p-8">
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title="Audit Log"
+        statusBadge={
+          activeGroupLabel
+            ? { label: activeGroupLabel, tone: "warning" }
+            : data
+              ? { label: `${data.total.toLocaleString("th-TH")} รายการ`, tone: "neutral" }
+              : undefined
+        }
+        hideExpandButton
+        activeFilterCount={auditFilterCount}
+        primaryAction={{
+          label: loading ? "กำลังโหลด…" : "รีเฟรช",
+          shortLabel: "รีเฟรช",
+          icon: "none",
+          onClick: reload,
+        }}
+        expandedContent={
+          <div className="space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {AUDIT_ACTION_GROUPS.map((g) => (
+                <button
+                  key={g.value || "all"}
+                  type="button"
+                  onClick={() => navigate({ q: q.trim(), group: g.value as AuditActionGroup, from, to, page: 1 })}
+                  className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    group === g.value
+                      ? "bg-ember-500 font-semibold text-white"
+                      : "border border-carbon-700/60 bg-carbon-900/45 text-ti-200 hover:bg-carbon-700/40"
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => scheduleQuery(e.target.value)}
+                placeholder="ค้นหารหัสพนักงาน, ชื่อ, Action, IP…"
+                className="h-9 min-w-0 flex-1 rounded-full border border-carbon-700 bg-carbon-900/70 px-3 text-xs text-ti-100 placeholder:text-ti-500"
+              />
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleReset();
+                    collapse();
+                  }}
+                  className="h-9 shrink-0 cursor-pointer rounded-full border border-carbon-700 px-3 text-[11px] font-medium text-ti-300 hover:border-ember-500/50 hover:text-ember-500"
+                >
+                  ล้างตัวกรอง
+                </button>
+              )}
+            </div>
+          </div>
+        }
+      />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
 
       <header className="space-y-2 border-b border-carbon-700/70 pb-4">

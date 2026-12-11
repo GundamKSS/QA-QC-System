@@ -10,7 +10,7 @@ import { AppBack } from "@/components/ui/AppBack";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useApiRead } from "@/lib/api/client";
 import { invalidateApiReads } from "@/lib/api/invalidate";
-import { ANIMATION_TYPE_LABELS, inferItemAnimationType } from "@/lib/inspections/rules";
+import { ANIMATION_TYPE_LABELS, getStepMeasurementConfig, inferItemAnimationType } from "@/lib/inspections/rules";
 import {
   ANIMATION_TYPES,
   type AnimationType,
@@ -843,6 +843,18 @@ function TemplateChecklistEditor({
           {items.map((item, idx) => {
             const isPreviewOpen = previewStepIdx === idx;
             const boundDefects = resolveDefectsForItem(item);
+            const autoMeasurement = getStepMeasurementConfig({
+              id: idx + 1,
+              seq: idx + 1,
+              topicCode: item.topicCode,
+              title: item.title,
+              inputType: item.inputType,
+              isRequired: item.isRequired,
+              photoRule: item.photoRule,
+              videoRule: item.videoRule,
+              animationType: item.animationType,
+              helpText: item.helpText,
+            });
             const defectsByCategory = new Map<string, typeof boundDefects>();
             for (const defect of boundDefects) {
               const category = defect.category?.trim() || "ไม่ระบุหมวดหมู่";
@@ -1010,7 +1022,45 @@ function TemplateChecklistEditor({
                     />
                   </div>
 
-                  <div className="sm:col-span-12 space-y-1">
+                  <div className="sm:col-span-12 space-y-2">
+                    {/* Measurement / Required Value Guidance & Toggle */}
+                    {item.inputType === "NUMBER" || item.inputType === "TEXT" ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs">
+                        <div className="space-y-0.5 min-w-0">
+                          <p className="font-semibold text-cyan-700 dark:text-cyan-300">
+                            {item.inputType === "NUMBER"
+                              ? "หัวข้อนี้แสดงช่องกรอกค่าตัวเลข (ใช้บันทึกค่าทุกเครื่อง)"
+                              : "หัวข้อนี้แสดงช่องกรอกข้อความ / หมายเหตุ"}
+                          </p>
+                          <p className="text-[11px] text-ti-300">
+                            ระบุชื่อค่าหรือหน่วยที่ต้องการในช่องคำแนะนำด้านล่าง (เช่น &quot;ค่าแรงดันตัด (bar)&quot; หรือ &quot;กระแสมอเตอร์ (A)&quot;)
+                          </p>
+                        </div>
+                        <label className={`inline-flex items-center gap-2 rounded-lg border border-carbon-600 bg-carbon-800 px-2.5 py-1.5 text-xs font-medium text-ti-100 shrink-0 ${canEdit ? "cursor-pointer" : "opacity-60"}`}>
+                          <input
+                            type="checkbox"
+                            disabled={!canEdit}
+                            checked={item.isRequired}
+                            onChange={(e) => handleUpdateItem(idx, { isRequired: e.target.checked })}
+                            className="size-3.5 accent-ember-500"
+                          />
+                          <span>บังคับกรอกค่าก่อนไปข้อถัดไป</span>
+                        </label>
+                      </div>
+                    ) : autoMeasurement ? (
+                      <div className="flex flex-wrap items-center gap-2 rounded-control border border-pass/40 bg-pass/10 px-3 py-2 text-[11px] text-ti-200">
+                        <span className="font-semibold text-pass">ช่องกรอกค่ามาตรฐานอัตโนมัติ:</span>
+                        <span>
+                          {autoMeasurement.fields.map((f) => `${f.label} (${f.unit})`).join(" · ")}
+                        </span>
+                        <span className="text-ti-400">(ไม่บังคับกรอก)</span>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-ti-400">
+                        ต้องการช่องกรอกค่าตัวเลขประจำหัวข้อนี้ทุกเครื่อง? เปลี่ยน &quot;รูปแบบการตอบผล&quot; เป็น <strong className="text-ti-200">กรอกค่าตัวเลข</strong> · หากต้องการกรอกค่าเฉพาะตอนพบปัญหา NG ให้กดปุ่มดินสอ (✎) ที่ Defect ด้านล่างแล้วติ๊ก <strong className="text-ti-200">ต้องใส่ค่า</strong>
+                      </p>
+                    )}
+
                     <input
                       type="text"
                       disabled={!canEdit}
@@ -1018,7 +1068,11 @@ function TemplateChecklistEditor({
                       onChange={(e) =>
                         handleUpdateItem(idx, { helpText: e.target.value })
                       }
-                      placeholder="คำแนะนำวิธีตรวจสำหรับขั้นตอนนี้ (เช่น ตรวจดูรอยถลอก รอยเชื่อม หรือระดับน้ำมันกึ่งกลางตาแมว)"
+                      placeholder={
+                        item.inputType === "NUMBER"
+                          ? "ระบุชื่อค่าและหน่วยที่ต้องการให้ผู้ตรวจกรอก (เช่น ค่าแรงดันตัด bar หรือ กระแสมอเตอร์ A)"
+                          : "คำแนะนำวิธีตรวจสำหรับขั้นตอนนี้ (เช่น ตรวจดูรอยถลอก รอยเชื่อม หรือระดับน้ำมันกึ่งกลางตาแมว)"
+                      }
                       className="h-9 w-full rounded-control border border-carbon-700 bg-carbon-900/60 px-3 text-xs text-ti-200 placeholder:text-ti-500"
                     />
                   </div>

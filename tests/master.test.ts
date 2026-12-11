@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defaultValues, displayValue, parseMasterForm } from "@/lib/master/form";
 import { MASTERS, masterBySlug, type MasterDef } from "@/lib/master/registry";
-import { buildCount, buildInsert, buildList, buildOptions, buildSetActive, buildUpdate, deriveDefectSeverity } from "@/lib/master/sql";
+import { updateMaster, type Db } from "@/lib/master/repo";
+import { ACTIVE_PLAN_STATUSES_SQL, buildCount, buildInsert, buildList, buildOptions, buildSetActive, buildSyncModelPlanTemplates, buildSyncUnstartedInspections, buildUpdate, deriveDefectSeverity } from "@/lib/master/sql";
 
 const brands = masterBySlug("brands")!;
 const models = masterBySlug("models")!;
@@ -248,5 +249,40 @@ describe("SQL builders", () => {
     const query = buildSetActive(brands, 7, false, "2");
     expect(query.text).toContain("SET is_active = @active, updated_at = SYSUTCDATETIME(), updated_by = @by");
     expect(query.text).not.toMatch(/DELETE/i);
+  });
+
+  it("builds queries to sync active plans and unstarted inspections when model templates change", () => {
+    const planQuery = buildSyncModelPlanTemplates(3);
+    expect(planQuery.text).toContain("FROM dbo.plans p");
+    expect(planQuery.text).toContain("JOIN dbo.models m ON m.id = p.model_id");
+    expect(planQuery.text).toContain("p.qc_template_version_id = qct.current_version_id");
+    expect(planQuery.text).toContain("p.qa_template_version_id = qat.current_version_id");
+    expect(planQuery.text).toContain(`p.status IN ${ACTIVE_PLAN_STATUSES_SQL}`);
+    expect(planQuery.text).toContain("'ASSIGNED'");
+    expect(planQuery.params).toEqual([{ name: "modelId", kind: "int", value: 3 }]);
+
+    const inspQuery = buildSyncUnstartedInspections(3);
+    expect(inspQuery.text).toContain("FROM dbo.unit_inspections ui");
+    expect(inspQuery.text).toContain("ui.status = 'IN_PROGRESS'");
+    expect(inspQuery.text).toContain("NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)");
+    expect(inspQuery.text).toContain("ui.draft_json IS NULL");
+    expect(inspQuery.text).toContain("NOT LIKE N'%inspectionDraft%'");
+    expect(inspQuery.params).toEqual([{ name: "modelId", kind: "int", value: 3 }]);
+  });
+
+  it("syncs active plans and unstarted inspections after updating a model via updateMaster, but not for other masters", async () => {
+    const run = vi.fn<Db["run"]>().mockResolvedValue([]);
+    const db: Db = { run };
+
+    await updateMaster(db, models, 3, { code: "MODEL01", brand_id: 1, origin: "IMPORTED", qc_template_id: 4, qa_template_id: 4 }, "1");
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(run.mock.calls[0]?.[0].text).toContain("UPDATE dbo.models SET");
+    expect(run.mock.calls[1]?.[0]).toEqual(buildSyncModelPlanTemplates(3));
+    expect(run.mock.calls[2]?.[0]).toEqual(buildSyncUnstartedInspections(3));
+
+    run.mockClear();
+    await updateMaster(db, brands, 7, { name: "PUMA", brand_group: "PUMA" }, "1");
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]?.[0].text).toContain("UPDATE dbo.brands SET");
   });
 });

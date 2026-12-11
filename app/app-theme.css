@@ -336,6 +336,7 @@
 .inspection-step-island[data-expanded="true"] .inspection-step-chevron { transform: rotate(180deg); }
 .inspection-step-expansion {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 0fr;
   opacity: 0;
   visibility: hidden;
@@ -355,45 +356,28 @@
   .inspection-step-island,
   .inspection-step-chevron,
   .inspection-step-expansion,
-  .app-island-anchor,
-  .app-dynamic-island,
   .app-island-chevron,
+  .app-island-back,
+  .app-island-primary,
   .app-island-expansion { transition: none; }
 }
 
-/* App-wide Dynamic Island: stays parked at y = 0, springs in on scroll and morphs per page. */
-.app-island-anchor {
-  top: max(.5rem, env(safe-area-inset-top));
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(-18px) scale(.88);
-  transition: transform 440ms cubic-bezier(.34,1.45,.64,1), opacity 220ms ease;
-}
-.app-island-anchor[data-visible="true"] {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-}
+/* Shared surface styles for DynamicIsland. */
 .app-dynamic-island {
+  --island-compact-width: 19rem;
   pointer-events: auto;
-  width: min(100%, 19rem);
+  interpolate-size: allow-keywords;
+  width: min(100%, var(--island-compact-width));
   max-width: 100%;
   /* 22px outer radius - 4px (p-1) padding = 18px inner radius (exact match for h-9 rounded-full pills). */
   border-radius: 22px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .75), 0 14px 36px -16px rgb(35 60 48 / .34);
-  transition:
-    width 520ms cubic-bezier(.34,1.48,.64,1),
-    border-radius 380ms ease,
-    border-color 320ms ease,
-    box-shadow 320ms ease,
-    background-color 320ms ease;
 }
 @supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
   .app-theme-sand .app-dynamic-island {
     background-color: rgb(255 255 255 / .22);
     background-image: linear-gradient(180deg, rgb(255 255 255 / .34), rgb(255 255 255 / .12));
     border-color: rgb(255 255 255 / .55);
-    -webkit-backdrop-filter: blur(14px) saturate(1.85) brightness(1.04);
-    backdrop-filter: blur(14px) saturate(1.85) brightness(1.04);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / .85),
       inset 0 -1px 0 rgb(38 60 46 / .08),
@@ -409,16 +393,48 @@
     border-color: rgb(255 255 255 / .65);
   }
 }
-.app-dynamic-island[data-rich="true"] {
-  width: min(100%, 27rem);
+html:not([data-display-mode="lite"]) .app-theme-sand .app-dynamic-island[data-rich="false"][data-notice-side="false"]:not([data-notice]) {
+  background-color: rgb(255 249 237 / .58) !important;
+  background-image: none;
 }
-.app-dynamic-island[data-filtered="true"][data-expanded="false"] {
-  width: min(100%, 31rem);
+.app-dynamic-island[data-rich="true"] {
+  --island-compact-width: 27rem;
+}
+.app-dynamic-island[data-filtered="true"] {
+  --island-compact-width: 31rem;
+}
+.app-dynamic-island[data-status="true"] {
+  --island-compact-width: 33rem;
+}
+.app-dynamic-island[data-status="true"][data-dual-action="true"] {
+  --island-compact-width: 37rem;
 }
 .app-dynamic-island[data-expanded="true"] {
   width: min(100%, 42rem);
   border-radius: 22px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .8), 0 22px 48px -18px rgb(35 60 48 / .42);
+}
+.app-dynamic-island .app-island-back,
+.app-dynamic-island .app-island-primary {
+  transition:
+    width 420ms cubic-bezier(.22,1,.36,1),
+    padding-inline 420ms cubic-bezier(.22,1,.36,1),
+    background-color 180ms ease,
+    color 180ms ease;
+}
+/* When expanding on desktop, grow the outer edge buttons outward in lockstep with the island width
+   so buttons fill edge-to-edge while keeping every control anchored under the cursor. */
+@media (min-width: 640px) {
+  .app-dynamic-island {
+    --island-side-grow: max(0rem, calc((42rem - var(--island-compact-width)) / 2));
+  }
+  .app-dynamic-island[data-expanded="true"][data-has-back="true"]:not([data-notice-side="true"]) .app-island-back {
+    width: calc(2.5rem + var(--island-side-grow));
+    background-color: rgb(63 89 52 / .06);
+  }
+  .app-dynamic-island[data-expanded="true"]:not([data-notice-side="true"]) .app-island-primary {
+    padding-inline: calc(0.875rem + var(--island-side-grow) / 2);
+  }
 }
 .app-theme-sand .app-dynamic-island .app-island-primary {
   border-radius: 9999px;
@@ -434,6 +450,7 @@
 }
 .app-island-expansion {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 0fr;
   opacity: 0;
   visibility: hidden;
@@ -446,31 +463,57 @@
   visibility: visible;
   transform: translateY(0);
 }
-/* Sideways-expanding spring wing for Live Activity notices (keeps normal bar intact). */
+/* Sideways-expanding wing for Live Activity notices (hugs content, caps at 80vw on desktop). */
 .app-island-side-wing {
   display: grid;
   grid-template-columns: 0fr;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-height: 2.25rem;
+  overflow: hidden;
   opacity: 0;
-  transform: translateX(-10px) scale(.9);
+  transform: translateX(-8px) scale(.97);
   transition:
-    grid-template-columns 500ms cubic-bezier(.34,1.46,.64,1),
-    opacity 220ms ease,
-    transform 460ms cubic-bezier(.34,1.46,.64,1);
-  will-change: grid-template-columns, opacity, transform;
+    grid-template-columns 380ms cubic-bezier(.22,1,.36,1),
+    max-height 300ms cubic-bezier(.22,1,.36,1),
+    opacity 180ms ease,
+    transform 340ms cubic-bezier(.22,1,.36,1);
+  will-change: grid-template-columns, max-height, opacity, transform;
 }
 .app-dynamic-island[data-notice-side="true"] .app-island-side-wing {
   grid-template-columns: 1fr;
+  max-height: 12rem;
   opacity: 1;
   transform: translateX(0) scale(1);
 }
-.app-dynamic-island[data-notice-side="true"] {
-  width: min(100%, 44rem);
+.app-island-side-notice {
+  width: max-content;
+  max-width: calc(100vw - 5.5rem);
 }
-.app-dynamic-island[data-notice-solo="true"] {
-  width: min(100%, 26rem);
+.app-dynamic-island[data-visible][data-notice-side="true"] {
+  width: fit-content;
+  min-width: min(100%, 19rem);
+  max-width: 100%;
 }
-.app-dynamic-island[data-notice-prominent="true"] {
-  width: min(100%, 38rem);
+.app-dynamic-island[data-visible][data-notice-solo="true"] {
+  width: fit-content;
+  min-width: min(100%, 18rem);
+  max-width: 100%;
+}
+.app-dynamic-island[data-visible][data-notice-prominent="true"] {
+  width: fit-content;
+  min-width: min(100%, 22rem);
+  max-width: 100%;
+}
+@media (min-width: 640px) {
+  .app-island-side-notice {
+    max-width: min(calc(80vw - 12rem), calc(100vw - 18rem));
+  }
+  .app-dynamic-island[data-visible][data-notice-side="true"],
+  .app-dynamic-island[data-visible][data-notice-solo="true"],
+  .app-dynamic-island[data-visible][data-notice-prominent="true"] {
+    max-width: min(100%, 80vw);
+  }
 }
 
 /* Live Activity Notice states: optical glass tint + high-contrast error state + auto-dismiss progress trace. */
@@ -531,14 +574,14 @@
 }
 .app-island-notice-progress {
   position: absolute;
-  left: 14px;
-  right: 14px;
+  left: 16px;
+  right: 16px;
   bottom: 0;
-  height: 2px;
+  height: 3px;
   border-radius: 9999px;
   transform-origin: left center;
   background-color: currentColor;
-  opacity: .35;
+  opacity: .45;
   animation: island-progress linear forwards;
   pointer-events: none;
 }
@@ -951,7 +994,7 @@
 }
 
 /* Central Display Mode overrides ("balanced" & "lite"):
-   - Both `balanced` (Auto hybrid) and `lite` cut all backdrop-filter blurs and fill glass surfaces with solid opaque colors.
+   - Balanced and lite simplify glass surfaces by default. DynamicIsland keeps a light blur in balanced mode.
    - `balanced` retains light elevation shadows and lightweight transitions/animations.
    - `lite` cuts all effects, animations, transitions, gradients, and shadows completely. */
 html[data-display-mode="lite"] *,
@@ -1047,6 +1090,18 @@ html[data-display-mode="lite"] .app-theme-sand {
   background-image: none;
 }
 
+html[data-display-mode="lite"] .app-theme-sand .home-welcome::before {
+  background-image: none;
+}
+
+html[data-display-mode="lite"] .app-theme-sand .home-welcome .app-metal-action {
+  background-color: var(--color-carbon-800);
+}
+
+html[data-display-mode="lite"] .auth-screen input:not([type="checkbox"]) {
+  background-color: #16281e;
+}
+
 html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island,
 html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-expanded="false"],
 html[data-display-mode="lite"] .app-theme-sand .app-dynamic-island[data-expanded="true"],
@@ -1094,8 +1149,13 @@ html[data-display-mode="lite"] .app-theme-sand :where(.app-panel, .master-table-
 }
 
 html[data-display-mode="lite"] .confirm-dialog::backdrop,
-html[data-display-mode="lite"] .master-form-dialog::backdrop {
-  background: rgb(21 39 31 / .62);
+html[data-display-mode="lite"] .master-form-dialog::backdrop,
+html[data-display-mode="lite"] .display-lag-dialog::backdrop {
+  background: #15271f;
+}
+
+html[data-display-mode="lite"] .fixed.inset-0[role="dialog"] {
+  background-color: #15271f !important;
 }
 
 html[data-display-mode="lite"] *,

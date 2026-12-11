@@ -11,7 +11,7 @@ import type {
   InspectionRole,
   TemplateRole,
 } from "@/lib/inspections/types";
-import { deriveDefectSeverity } from "@/lib/master/sql";
+import { ACTIVE_PLAN_STATUSES_SQL, deriveDefectSeverity } from "@/lib/master/sql";
 import {
   MASTER_CHECKLIST_POOL,
   defaultDispositionForDefect,
@@ -1099,18 +1099,40 @@ export async function assignModelChecklistTemplate(
          WHERE id = @modelId
       `);
 
+    const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
+    await pool
+      .request()
+      .input("modelId", sql.Int, input.modelId)
+      .input("versionId", sql.Int, currentVersionId)
+      .query(`
+        UPDATE dbo.plans
+           SET ${planVersionCol} = @versionId,
+               updated_at = SYSUTCDATETIME()
+         WHERE model_id = @modelId
+           AND status IN ${ACTIVE_PLAN_STATUSES_SQL}
+           AND ISNULL(${planVersionCol}, -1) <> ISNULL(@versionId, -1)
+      `);
+
     if (currentVersionId) {
-      const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
       await pool
         .request()
         .input("modelId", sql.Int, input.modelId)
+        .input("role", sql.VarChar(8), side)
         .input("versionId", sql.Int, currentVersionId)
         .query(`
-          UPDATE dbo.plans
-             SET ${planVersionCol} = @versionId,
-                 updated_at = SYSUTCDATETIME()
-           WHERE model_id = @modelId
-             AND status IN ('OPEN', 'IN_PROGRESS')
+          UPDATE ui
+             SET ui.template_version_id = @versionId,
+                 ui.updated_at = SYSUTCDATETIME()
+            FROM dbo.unit_inspections ui
+            JOIN dbo.plans p ON p.id = ui.plan_id
+           WHERE p.model_id = @modelId
+             AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+             AND ui.role = @role
+             AND ui.status = 'IN_PROGRESS'
+             AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
+             AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
+             AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+             AND ui.template_version_id <> @versionId
         `);
     }
   }
@@ -1193,7 +1215,7 @@ export async function switchChecklistTemplateVersion(
          WHERE id = @templateId
       `);
 
-    // 4. Update plans that are OPEN or IN_PROGRESS (for QC, QA, or both when role = BOTH)
+    // 4. Update active plans and unstarted IN_PROGRESS inspections (for QC, QA, or both when role = BOTH)
     const sides: InspectionRole[] = role === "BOTH" ? ["QC", "QA"] : [role];
     for (const side of sides) {
       const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
@@ -1208,7 +1230,27 @@ export async function switchChecklistTemplateVersion(
             FROM dbo.plans p
             JOIN dbo.models m ON m.id = p.model_id
            WHERE m.${modelTemplateCol} = @templateId
-             AND p.status IN ('OPEN', 'IN_PROGRESS')
+             AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+        `);
+      await new sql.Request(tx)
+        .input("templateId", sql.Int, input.templateId)
+        .input("role", sql.VarChar(8), side)
+        .input("versionId", sql.Int, input.versionId)
+        .query(`
+          UPDATE ui
+             SET ui.template_version_id = @versionId,
+                 ui.updated_at = SYSUTCDATETIME()
+            FROM dbo.unit_inspections ui
+            JOIN dbo.plans p ON p.id = ui.plan_id
+            JOIN dbo.models m ON m.id = p.model_id
+           WHERE m.${modelTemplateCol} = @templateId
+             AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+             AND ui.role = @role
+             AND ui.status = 'IN_PROGRESS'
+             AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
+             AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
+             AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+             AND ui.template_version_id <> @versionId
         `);
     }
 
@@ -1852,7 +1894,7 @@ export async function saveModelChecklist(
       }
     }
 
-    // 7. Update active plans of all models using this template (for QC, QA, or both when BOTH)
+    // 7. Update active plans and unstarted IN_PROGRESS inspections of all models using this template
     for (const side of sides) {
       const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
       const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
@@ -1866,7 +1908,27 @@ export async function saveModelChecklist(
             FROM dbo.plans p
             JOIN dbo.models m ON m.id = p.model_id
            WHERE m.${modelTemplateCol} = @templateId
-             AND p.status IN ('OPEN', 'IN_PROGRESS')
+             AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+        `);
+      await new sql.Request(tx)
+        .input("templateId", sql.Int, templateId)
+        .input("role", sql.VarChar(8), side)
+        .input("versionId", sql.Int, versionId)
+        .query(`
+          UPDATE ui
+             SET ui.template_version_id = @versionId,
+                 ui.updated_at = SYSUTCDATETIME()
+            FROM dbo.unit_inspections ui
+            JOIN dbo.plans p ON p.id = ui.plan_id
+            JOIN dbo.models m ON m.id = p.model_id
+           WHERE m.${modelTemplateCol} = @templateId
+             AND p.status IN ${ACTIVE_PLAN_STATUSES_SQL}
+             AND ui.role = @role
+             AND ui.status = 'IN_PROGRESS'
+             AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
+             AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
+             AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+             AND ui.template_version_id <> @versionId
         `);
     }
 

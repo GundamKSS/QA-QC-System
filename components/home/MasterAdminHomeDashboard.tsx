@@ -5,6 +5,7 @@ import { ChevronRightIcon } from "@/components/dom/Icons";
 import { LoadError } from "@/components/feedback/LoadError";
 import type { MasterCard } from "@/components/master/MasterIndex";
 import { useMasterCounts } from "@/components/master/useMasterCounts";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 
 const cardClass = "app-panel rounded-panel border border-carbon-700/80 bg-carbon-800";
 
@@ -19,6 +20,7 @@ type Props = {
  * to every master table and the checklist template configurator.
  */
 export function MasterAdminHomeDashboard({ canEdit, masters }: Props) {
+  const { collapse } = useDynamicIslandActions();
   const { data, loading, error, reload } = useMasterCounts();
 
   const counts = data?.counts ?? null;
@@ -39,6 +41,36 @@ export function MasterAdminHomeDashboard({ canEdit, masters }: Props) {
 
   return (
     <div className="space-y-6">
+      <PageIsland
+        back={null}
+        title="ข้อมูลหลักระบบ"
+        statusBadge={
+          counts
+            ? { label: `ใช้งาน ${totalActive.toLocaleString("th-TH")}/${totalAll.toLocaleString("th-TH")}`, tone: "info" }
+            : { label: `${masters.length} ตาราง`, tone: "neutral" }
+        }
+        hideExpandButton
+        primaryAction={{
+          label: "ข้อมูลหลัก",
+          shortLabel: "ข้อมูลหลัก",
+          href: "/master",
+          icon: "arrow",
+        }}
+        expandedContent={
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {masters.map((def) => (
+              <Link
+                key={def.slug}
+                href={`/master/${def.slug}`}
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-2.5 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                {def.label}
+              </Link>
+            ))}
+          </div>
+        }
+      />
       {error && <LoadError message={error} onRetry={reload} />}
 
       {/* ZONE 1: Master Data Overview KPIs */}

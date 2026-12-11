@@ -15,13 +15,23 @@ export type IslandPrimaryAction = {
   label: string;
   shortLabel?: string;
   href?: string;
+  download?: boolean;
   scroll?: boolean;
   onClick?: () => void;
   ariaHaspopup?: "dialog";
-  icon?: "plus" | "arrow";
+  icon?: "plus" | "arrow" | "print" | "mail" | "none";
 };
 
 export type IslandNoticeTone = "success" | "error" | "warning" | "info" | "loading";
+
+export type IslandStatusTone = "neutral" | "info" | "warning" | "success" | "danger";
+
+export type IslandStatusBadge = {
+  label: string;
+  tone?: IslandStatusTone;
+  pulse?: boolean;
+  title?: string;
+};
 
 export type IslandNoticeAction = {
   label: string;
@@ -65,6 +75,12 @@ export type PageIslandConfig = {
   title?: string;
   /** Optional compact badge/counter next to the title (e.g. "42 รายการ"). */
   countLabel?: string;
+  /** Optional status pill shown in the compact capsule (e.g. document workflow state). */
+  statusBadge?: IslandStatusBadge;
+  /** Expand automatically on desktop mouse hover when expandedContent is provided (default true). */
+  expandOnHover?: boolean;
+  /** Hide the dedicated expand toggle button (useful when hover-to-expand is primary). */
+  hideExpandButton?: boolean;
   /** Trigger button style for the expandable drawer. */
   expandIcon?: "search" | "filter";
   /** Accessible label for the expand toggle button. */
@@ -73,6 +89,8 @@ export type PageIslandConfig = {
   activeFilterCount?: number;
   /** Short summary shown when filters are active (e.g. `"PUMA"`). */
   filterSummary?: string;
+  /** Secondary quick action button shown next to primaryAction inside the compact pill. */
+  secondaryAction?: IslandPrimaryAction;
   /** Primary quick action button inside the compact pill (e.g. "+ เพิ่มรุ่น"). */
   primaryAction?: IslandPrimaryAction;
   /** Content rendered inside the expanded morphing overlay panel. */
@@ -110,13 +128,13 @@ export function defaultNoticeDuration(tone: IslandNoticeTone): number {
     case "loading":
       return 0;
     case "error":
-      return 5000;
+      return 6000;
     case "warning":
-      return 4500;
+      return 5000;
     case "success":
     case "info":
     default:
-      return 3200;
+      return 4500;
   }
 }
 

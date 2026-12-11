@@ -2,7 +2,7 @@ import "server-only";
 import { sql, getPool } from "@/lib/db/pool";
 import type { MasterValue, MasterValues } from "./form";
 import type { MasterDef, RefFilter } from "./registry";
-import { buildCount, buildCounts, buildGet, buildInsert, buildList, buildOptions, buildSetActive, buildUpdate, deriveDefectSeverity, type ListOptions, type Param, type Query } from "./sql";
+import { buildCount, buildCounts, buildGet, buildInsert, buildList, buildOptions, buildSetActive, buildSyncModelPlanTemplates, buildSyncUnstartedInspections, buildUpdate, deriveDefectSeverity, type ListOptions, type Param, type Query } from "./sql";
 
 type Record_ = Record<string, unknown>;
 
@@ -112,6 +112,9 @@ export async function updateMaster(db: Db, def: MasterDef, id: number, values: M
         { name: "id", kind: "int", value: id },
       ],
     });
+  } else if (def.table === "models") {
+    await db.run(buildSyncModelPlanTemplates(id));
+    await db.run(buildSyncUnstartedInspections(id));
   }
 }
 

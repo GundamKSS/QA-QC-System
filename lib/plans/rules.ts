@@ -42,7 +42,7 @@ export function parseQcSettingsRow(
     deadlineDays: Number.isInteger(days) && days > 0 ? days : DEFAULT_QC_DEADLINE_DAYS,
   };
 }
-export const MIN_ASSIGNEES = 2;
+export const MIN_ASSIGNEES = 1;
 export const MAX_ASSIGNEES = 50;
 const MAX_RUN_NO = 9999;
 const TIME_ZONE = "Asia/Bangkok";
@@ -432,11 +432,13 @@ export type AssigneeError =
   | "target_qty_incomplete";
 
 /**
- * UAT Slide 3 (confirmed): When a work order calls in exactly 1 unit (`calledQty === 1`),
- * 1 QC inspector is allowed (both PO and INVOICE). For 2+ units, at least 2 inspectors are required.
+ * Minimum QC inspectors required for a work order.
+ * User confirmed (Dec 2026 meeting): allow 1 inspector (or any count up to MAX_ASSIGNEES)
+ * regardless of calledQty — do not force 2 inspectors.
  */
-export function minAssigneesFor(calledQty: number | null | undefined): number {
-  return calledQty === 1 ? 1 : MIN_ASSIGNEES;
+export function minAssigneesFor(_calledQty?: number | null): number {
+  void _calledQty;
+  return MIN_ASSIGNEES;
 }
 
 /**
@@ -525,8 +527,8 @@ export function validateAssigneeTargets(
 }
 
 /**
- * docs/13 §1.4 & UAT Slide 3: slots 1–2 required by default (`minRequired = 2`), or slot 1 required when
- * `minRequired = 1` (single-unit call-in). Empty optional slots are dropped and the rest renumbered.
+ * At least 1 inspector (slot 1) is required by default (`minRequired = 1`).
+ * Empty optional slots are dropped and the rest renumbered.
  */
 export function assigneeSlots(
   userIds: readonly (string | null | undefined)[],

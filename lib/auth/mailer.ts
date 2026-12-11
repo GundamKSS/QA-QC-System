@@ -72,18 +72,179 @@ async function getGraphAccessToken(): Promise<string> {
   return cachedToken.accessToken;
 }
 
+export type GraphMailAttachment = {
+  name: string;
+  contentType: string;
+  contentBase64: string;
+};
+
+const GRAPH_INLINE_MAX_BYTES = 3 * 1024 * 1024; // 3 MB safe inline Graph JSON threshold
+const GRAPH_UPLOAD_CHUNK_BYTES = 3_932_160; // 3.75 MB (multiple of 320 KiB as required by Graph createUploadSession)
+const GRAPH_LARGE_TIMEOUT_MS = 60_000;
+
+async function sendGraphMailViaUploadSession(params: {
+  senderEmail: string;
+  token: string;
+  baseMessage: Record<string, unknown>;
+  attachments: readonly GraphMailAttachment[];
+}): Promise<void> {
+  const userBase = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(params.senderEmail)}`;
+
+  // 1. Create draft message
+  const draftRes = await fetch(`${userBase}/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${params.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(params.baseMessage),
+    signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+  });
+  const draftJson = (await draftRes.json().catch(() => null)) as {
+    id?: string;
+    error?: { code?: string };
+  } | null;
+  if (!draftRes.ok || !draftJson?.id) {
+    if (draftRes.status === 401) cachedToken = null;
+    const errCode = draftJson?.error?.code || `HTTP_${draftRes.status}`;
+    if (draftRes.status === 403 || errCode === "ErrorAccessDenied") {
+      throw new Error(
+        "M365 ไฟล์แนบใหญ่เกินลิมิต inline (~3 MB) และ M365 App ยังไม่มีสิทธิ์ Mail.ReadWrite สำหรับอัปโหลดไฟล์ใหญ่ — กรุณาลดจำนวนรายการ/นำรูปภาพออก หรือแจ้ง IT เพิ่มสิทธิ์ Mail.ReadWrite ใน Azure AD",
+      );
+    }
+    throw new Error(`M365 create draft failed (${errCode})`);
+  }
+  const messageId = draftJson.id;
+
+  // 2. Attach each file (inline if < 3 MB, uploadSession in 3.75 MB chunks if >= 3 MB)
+  for (const att of params.attachments) {
+    const rawBuf = Buffer.from(att.contentBase64, "base64");
+    if (rawBuf.length < GRAPH_INLINE_MAX_BYTES) {
+      const attRes = await fetch(`${userBase}/messages/${encodeURIComponent(messageId)}/attachments`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${params.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          "@odata.type": "#microsoft.graph.fileAttachment",
+          name: att.name,
+          contentType: att.contentType,
+          contentBytes: att.contentBase64,
+        }),
+        signal: AbortSignal.timeout(GRAPH_LARGE_TIMEOUT_MS),
+      });
+      if (!attRes.ok) {
+        throw new Error(`M365 attachment upload failed (HTTP_${attRes.status})`);
+      }
+    } else {
+      const sessionRes = await fetch(
+        `${userBase}/messages/${encodeURIComponent(messageId)}/attachments/createUploadSession`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${params.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            AttachmentItem: {
+              attachmentType: "file",
+              name: att.name,
+              size: rawBuf.length,
+              contentType: att.contentType,
+            },
+          }),
+          signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+        },
+      );
+      const sessionJson = (await sessionRes.json().catch(() => null)) as {
+        uploadUrl?: string;
+        error?: { code?: string };
+      } | null;
+      if (!sessionRes.ok || !sessionJson?.uploadUrl) {
+        throw new Error(
+          `M365 createUploadSession failed (${sessionJson?.error?.code || `HTTP_${sessionRes.status}`})`,
+        );
+      }
+
+      for (let start = 0; start < rawBuf.length; start += GRAPH_UPLOAD_CHUNK_BYTES) {
+        const end = Math.min(start + GRAPH_UPLOAD_CHUNK_BYTES, rawBuf.length);
+        const slice = rawBuf.subarray(start, end);
+        const putRes = await fetch(sessionJson.uploadUrl, {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Content-Length": String(slice.length),
+            "Content-Range": `bytes ${start}-${end - 1}/${rawBuf.length}`,
+          },
+          body: new Uint8Array(slice),
+          signal: AbortSignal.timeout(GRAPH_LARGE_TIMEOUT_MS),
+        });
+        if (!putRes.ok && putRes.status !== 200 && putRes.status !== 201 && putRes.status !== 202) {
+          throw new Error(`M365 chunk upload failed (HTTP_${putRes.status})`);
+        }
+      }
+    }
+  }
+
+  // 3. Send the draft message
+  const sendRes = await fetch(`${userBase}/messages/${encodeURIComponent(messageId)}/send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${params.token}` },
+    signal: AbortSignal.timeout(GRAPH_LARGE_TIMEOUT_MS),
+  });
+  if (!sendRes.ok) {
+    const errData = (await sendRes.json().catch(() => null)) as { error?: { code?: string } } | null;
+    throw new Error(`M365 send draft failed (${errData?.error?.code || `HTTP_${sendRes.status}`})`);
+  }
+}
+
 export async function sendGraphMail(params: {
-  to: string;
+  to: string | readonly string[];
+  cc?: readonly string[];
   subject: string;
   html: string;
+  attachments?: readonly GraphMailAttachment[];
+  saveToSentItems?: boolean;
 }): Promise<void> {
   const { senderEmail } = getM365Config();
   if (!senderEmail) {
     throw new Error("Missing M365_SENDER_EMAIL");
   }
 
+  const toList = (Array.isArray(params.to) ? params.to : [params.to])
+    .map((addr) => addr.trim())
+    .filter(Boolean);
+  if (toList.length === 0) {
+    throw new Error("Missing email recipient");
+  }
+  const ccList = (params.cc ?? []).map((addr) => addr.trim()).filter(Boolean);
+
   const token = await getGraphAccessToken();
+  const baseMessage: Record<string, unknown> = {
+    subject: params.subject,
+    body: {
+      contentType: "HTML",
+      content: params.html,
+    },
+    toRecipients: toList.map((address) => ({ emailAddress: { address } })),
+  };
+  if (ccList.length > 0) {
+    baseMessage.ccRecipients = ccList.map((address) => ({ emailAddress: { address } }));
+  }
+
   const sendUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(senderEmail)}/sendMail`;
+  const message: Record<string, unknown> = { ...baseMessage };
+  const hasAttachments = Boolean(params.attachments && params.attachments.length > 0);
+  if (params.attachments && params.attachments.length > 0) {
+    message.attachments = params.attachments.map((att) => ({
+      "@odata.type": "#microsoft.graph.fileAttachment",
+      name: att.name,
+      contentType: att.contentType,
+      contentBytes: att.contentBase64,
+    }));
+  }
+
   const res = await fetch(sendUrl, {
     method: "POST",
     headers: {
@@ -91,21 +252,10 @@ export async function sendGraphMail(params: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      message: {
-        subject: params.subject,
-        body: {
-          contentType: "HTML",
-          content: params.html,
-        },
-        toRecipients: [
-          {
-            emailAddress: { address: params.to },
-          },
-        ],
-      },
-      saveToSentItems: false,
+      message,
+      saveToSentItems: params.saveToSentItems ?? false,
     }),
-    signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+    signal: AbortSignal.timeout(hasAttachments ? GRAPH_LARGE_TIMEOUT_MS : GRAPH_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -116,6 +266,23 @@ export async function sendGraphMail(params: {
     if (res.status === 401) {
       cachedToken = null;
     }
+
+    // Only fall back to Draft + UploadSession if inline /sendMail rejected due to payload size (> ~3-4 MB)
+    const isTooLarge =
+      res.status === 413 ||
+      code === "RequestBodyTooLarge" ||
+      code === "ErrorMessageSizeExceeded" ||
+      code === "MessageSizeExceeded";
+    if (isTooLarge && params.attachments && params.attachments.length > 0) {
+      await sendGraphMailViaUploadSession({
+        senderEmail,
+        token,
+        baseMessage,
+        attachments: params.attachments,
+      });
+      return;
+    }
+
     throw new Error(`M365 sendMail failed (${code})`);
   }
 }

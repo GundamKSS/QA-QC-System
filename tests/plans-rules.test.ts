@@ -285,8 +285,9 @@ describe("assigneeSlots (docs/13 §1.4)", () => {
   });
 
   it("rejects missing, duplicate or too many people", () => {
-    expect(assigneeSlots(["7"])).toEqual({ ok: false, error: "first_two_required" });
-    expect(assigneeSlots(["", "9", "12"])).toEqual({ ok: false, error: "first_two_required" });
+    expect(assigneeSlots([])).toEqual({ ok: false, error: "first_required" });
+    expect(assigneeSlots(["", "9", "12"])).toEqual({ ok: false, error: "first_required" });
+    expect(assigneeSlots(["7"])).toEqual({ ok: true, assignees: [{ slot: 1, userId: "7" }] });
     expect(assigneeSlots(["7", "7"])).toEqual({ ok: false, error: "duplicate" });
     expect(assigneeSlots(Array.from({ length: 51 }, (_, i) => String(i + 1)))).toEqual({ ok: false, error: "too_many" });
   });
@@ -438,25 +439,25 @@ describe("planStatusLabel (docs/03 §2.1, history timeline)", () => {
   });
 });
 
-describe("minAssigneesFor & single-inspector slot rule (UAT Slide 3)", () => {
-  it("requires 1 inspector only when calledQty === 1, and 2 otherwise", () => {
+describe("minAssigneesFor & single-inspector slot rule", () => {
+  it("allows 1 inspector regardless of calledQty", () => {
     expect(minAssigneesFor(1)).toBe(1);
-    expect(minAssigneesFor(2)).toBe(2);
-    expect(minAssigneesFor(50)).toBe(2);
-    expect(minAssigneesFor(null)).toBe(2);
-    expect(minAssigneesFor(undefined)).toBe(2);
+    expect(minAssigneesFor(2)).toBe(1);
+    expect(minAssigneesFor(50)).toBe(1);
+    expect(minAssigneesFor(null)).toBe(1);
+    expect(minAssigneesFor(undefined)).toBe(1);
   });
 
-  it("validates 1-inspector slots when minRequired = 1", () => {
-    expect(assigneeSlots(["7", "", ""], 1)).toEqual({
+  it("validates 1-inspector slots by default and rejects empty slot 1", () => {
+    expect(assigneeSlots(["7", "", ""])).toEqual({
       ok: true,
       assignees: [{ slot: 1, userId: "7" }],
     });
-    expect(assigneeSlots(["", "7"], 1)).toEqual({
+    expect(assigneeSlots(["", "7"])).toEqual({
       ok: false,
       error: "first_required",
     });
-    expect(assigneeSlots(["7", "7"], 1)).toEqual({
+    expect(assigneeSlots(["7", "7"])).toEqual({
       ok: false,
       error: "duplicate",
     });

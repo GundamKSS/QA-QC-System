@@ -95,6 +95,13 @@ export async function PUT(
     if (saved.kind === "not_found") {
       return apiError(404, PLAN_NOT_FOUND, { at });
     }
+    if (saved.kind === "locked") {
+      return apiError(
+        409,
+        `รายงานแผน ${saved.planNo} อนุมัติและล็อกแล้ว — ต้องให้ QA Head กดเปิดรายงานใหม่พร้อมเหตุผลก่อนจึงจะแก้ไขได้`,
+        { at },
+      );
+    }
 
     audit(
       {

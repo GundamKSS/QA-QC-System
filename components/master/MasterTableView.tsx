@@ -110,7 +110,14 @@ function MasterTableList({ def, canEdit, canEditChecklist, values }: Props) {
       <PageIsland
         back={{ href: "/master", label: "ข้อมูลหลัก" }}
         title={def.label}
-        countLabel={data ? `${data.total.toLocaleString("th-TH")} รายการ` : undefined}
+        statusBadge={
+          activeFilterCount > 0
+            ? { label: filterSummary || `กรอง ${activeFilterCount}`, tone: "warning" }
+            : data
+              ? { label: `${data.total.toLocaleString("th-TH")} รายการ`, tone: "neutral" }
+              : undefined
+        }
+        hideExpandButton
         expandIcon="search"
         expandLabel={`ค้นหาและกรอง${def.singular}`}
         activeFilterCount={activeFilterCount}

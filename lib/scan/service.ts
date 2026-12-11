@@ -1,10 +1,19 @@
 import "server-only";
 
+import { canAccessPage } from "@/lib/auth/page-access";
 import type { SessionUser } from "@/lib/auth/types";
 import { loadJobs, type JobItem } from "@/lib/plans/jobs";
 import { parsePumpQr, type PumpQr } from "@/lib/plans/qr";
 import { OPEN_WORK_ORDER_STATUSES } from "@/lib/plans/rules";
+import { getPlanStore } from "@/lib/plans/runtime";
+import { lookupReceiptDoc } from "@/lib/plans/service";
 import { isJobCompletedForUser } from "./rules";
+
+export type ExistingScanPlan = {
+  id: number;
+  planNo: string;
+  modelCode: string;
+};
 
 export type ScanLookupResult =
   | {
@@ -13,6 +22,8 @@ export type ScanLookupResult =
       parsed: PumpQr;
       matchedJob: JobItem | null;
       completedNote?: string | null;
+      existingPlan?: ExistingScanPlan | null;
+      canOpenPlan: boolean;
       availableJobs: JobItem[];
     }
   | {
@@ -21,6 +32,7 @@ export type ScanLookupResult =
       serial: string;
       matchedJob: null;
       completedNote?: string | null;
+      canOpenPlan: boolean;
       availableJobs: JobItem[];
     };
 
@@ -34,7 +46,7 @@ export type ScanLookupResult =
  */
 export async function lookupScan(user: SessionUser, rawCode: string): Promise<ScanLookupResult> {
   const code = rawCode.trim();
-  const isDevUser = user.id === "2" || user.employeeCode === "DEV" || user.employeeCode === "TRW0002";
+  const canOpenPlan = canAccessPage(user.roles, "plan-open", user.programRole);
   const hasQa = user.roles.includes("QA_INSPECTOR") || user.roles.includes("QA_HEAD");
   const hasQc = user.roles.includes("QC_INSPECTOR") || user.roles.includes("QC_HEAD");
   const side: "QA" | "QC" | undefined = hasQa && !hasQc ? "QA" : hasQc && !hasQa ? "QC" : undefined;
@@ -44,35 +56,20 @@ export async function lookupScan(user: SessionUser, rawCode: string): Promise<Sc
 
   // Filter open jobs that this user is assigned to AND has NOT completed yet
   const isAssignedToUser = (job: JobItem) =>
-    !isDevUser &&
     (job.assignees.length === 0 || (me ? job.assignees.some((p) => String(p.userId) === String(me)) : false));
 
-  const openJobs = isDevUser
-    ? []
-    : jobsPayload.jobs.filter(
-        (j) =>
-          OPEN_WORK_ORDER_STATUSES.includes(j.status) &&
-          !isJobCompletedForUser(j, me) &&
-          isAssignedToUser(j),
-      );
+  const openJobs = jobsPayload.jobs.filter(
+    (job) =>
+      OPEN_WORK_ORDER_STATUSES.includes(job.status) &&
+      !isJobCompletedForUser(job, me) &&
+      isAssignedToUser(job),
+  );
 
   const qrResult = parsePumpQr(code);
   if (qrResult.ok) {
     const parsed = qrResult.data;
     const woNorm = parsed.woNo.toLowerCase().trim();
     const modelNorm = parsed.modelCode.toLowerCase().trim();
-
-    // If Dev user, show parsed details but do not allow claim
-    if (isDevUser) {
-      return {
-        kind: "INTERNAL_PUMP",
-        rawCode: code,
-        parsed,
-        matchedJob: null,
-        completedNote: "ผู้ใช้ Dev มีสิทธิ์เข้าดูข้อมูลเท่านั้น — การตรวจเครื่องต้องทำโดยผู้รับผิดชอบที่ได้รับมอบหมาย",
-        availableJobs: [],
-      };
-    }
 
     const cleanWo = woNorm.replace(/^wo/i, "");
     const isMatchingJob = (job: JobItem) => {
@@ -104,12 +101,31 @@ export async function lookupScan(user: SessionUser, rawCode: string): Promise<Sc
       ? `คุณตรวจครบตามยอดที่ได้รับมอบหมายในใบงาน ${completedJob.woNo} แล้ว (${completedJob.modelCode})`
       : null;
 
+    // For plan-open roles (QC Head / Admin), check whether a plan already exists for this WO + Model
+    // when no active/completed work order was found, so /scan can link to it or offer 1-click plan creation.
+    let existingPlan: ExistingScanPlan | null = null;
+    if (!matched && !completedJob && canOpenPlan) {
+      try {
+        const docLookup = await lookupReceiptDoc(getPlanStore(), { docType: "PO", docNo: parsed.woNo });
+        if (docLookup.kind === "found") {
+          const planMatch = docLookup.plans.find((plan) => plan.modelCode.toLowerCase().trim() === modelNorm);
+          if (planMatch) {
+            existingPlan = { id: planMatch.id, planNo: planMatch.planNo, modelCode: planMatch.modelCode };
+          }
+        }
+      } catch {
+        existingPlan = null;
+      }
+    }
+
     return {
       kind: "INTERNAL_PUMP",
       rawCode: code,
       parsed,
       matchedJob: matched ?? null,
       completedNote,
+      existingPlan,
+      canOpenPlan,
       availableJobs: openJobs,
     };
   }
@@ -122,6 +138,7 @@ export async function lookupScan(user: SessionUser, rawCode: string): Promise<Sc
     rawCode: code,
     serial: cleanSerial,
     matchedJob: null,
+    canOpenPlan,
     availableJobs: openJobs,
   };
 }

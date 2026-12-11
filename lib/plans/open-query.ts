@@ -10,6 +10,12 @@ export function parseOpenedId(query: OpenPlanQuery): number | null {
   return /^\d{1,12}$/.test(one(query.opened)) ? Number(one(query.opened)) : null;
 }
 
+/** Raw sticker QR forwarded from `/scan` (`?qr=...`) so `/plans/new` can prefill without re-scanning. */
+export function parseScanQr(query: OpenPlanQuery): string | null {
+  const raw = one(query.qr).trim();
+  return raw ? raw.slice(0, 512) : null;
+}
+
 /**
  * "เปิด Model ถัดไปใน Invoice นี้" (K4) comes back with the document filled in
  * (?docType=&vendorId=&docNo=). `hasDocType` tells whether the address named the type: when it didn't, the form

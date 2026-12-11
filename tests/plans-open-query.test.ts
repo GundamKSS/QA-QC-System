@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseOpenedId, parseOpenPlanPrefill } from "@/lib/plans/open-query";
+import { parseOpenedId, parseOpenPlanPrefill, parseScanQr } from "@/lib/plans/open-query";
 
 describe("parseOpenedId", () => {
   it("reads the plan that was just opened", () => {
@@ -39,5 +39,19 @@ describe("parseOpenPlanPrefill", () => {
 
   it("takes the first of a repeated name", () => {
     expect(parseOpenPlanPrefill({ docNo: ["A", "B"] }).prefill.docNo).toBe("A");
+  });
+});
+
+describe("parseScanQr", () => {
+  it("reads and trims a forwarded sticker QR string", () => {
+    const raw = "AIRCOMP|FG|WC:WAS-408|MODEL:XM-2525|FIC:1|Date:2569/11/30|WO1079/69|SN69/00194";
+    expect(parseScanQr({ qr: `  ${raw}  ` })).toBe(raw);
+    expect(parseScanQr({ qr: [raw, "other"] })).toBe(raw);
+  });
+
+  it("returns null when absent or blank, and caps overly long values", () => {
+    expect(parseScanQr({})).toBeNull();
+    expect(parseScanQr({ qr: "   " })).toBeNull();
+    expect(parseScanQr({ qr: "x".repeat(700) })).toHaveLength(512);
   });
 });

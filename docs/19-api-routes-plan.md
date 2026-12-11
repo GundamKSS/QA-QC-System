@@ -39,7 +39,7 @@
 | 5 | `POST /api/plans/[id]/work-orders` (201) · `PUT …/work-orders/[woId]/assignees` · `POST …/[woId]/cancel` | `openWorkOrderAction`, `setWorkOrderAssigneesAction`, `cancelWorkOrderAction` | ✅ (ลบ `plans/actions.ts` ทั้งไฟล์แล้ว) |
 | 6 | `POST /api/auth/login` · `POST /api/auth/logout` (ย้ายจาก `/auth/logout`) | `login`, route ออกจากระบบเดิม | ✅ เลือกทาง A (รอ hydrate) — ดู §6 · ลบ `login/actions.ts` แล้ว: **ไม่เหลือ Server Action ในโปรเจกต์** |
 | ตรวจเครื่อง | `POST /api/inspections/claim` · `GET /api/inspections/template` | จองตามโควตาในธุรกรรมเดียว ตรวจบัญชีเดิมเมื่อส่งคิวออฟไลน์ และใช้เวอร์ชันที่ตรึงไว้เมื่อระบุ inspectionId | ✅ |
-| ผลตรวจ | `POST /api/inspections/[id]/cancel` · `…/[id]/submit` | คืนเครื่องซ้ำได้โดยผู้จองเดิม และบันทึกผลตามผู้จอง แผน ใบงาน และฝั่งตรวจของรายการ | ✅ |
+| ผลตรวจ | `POST /api/inspections/[id]/cancel` · `…/[id]/submit` · `GET/PUT …/[id]/draft` · `GET …/[id]/template-status` · `POST …/[id]/sync-template` | คืนเครื่องซ้ำได้โดยผู้จองเดิม บันทึกร่างข้ามอุปกรณ์ แจ้งเตือนเมื่อ Head QC อัปเดต defect ในเทมเพลตเดิม (ย้ายคำตอบอัตโนมัติ) หรือเปลี่ยนเทมเพลตใหม่ (ยืนยันเริ่มใหม่) และบันทึกผลตามผู้จอง แผน ใบงาน และฝั่งตรวจของรายการ | ✅ |
 | รายงานผลตรวจ | `GET /api/plans/[id]/report` | `?section=overview` ส่งข้อมูลแผน ยอด QC/QA และสรุปข้อบกพร่อง · `?section=details` ส่งประวัติรายเครื่อง หลักฐาน และการลงนาม · ค่าเริ่มต้นส่งรายงานฉบับเต็ม | ✅ |
 | 7 | เก็บกวาด: README/docs/คอมเมนต์ให้ตรงกับของจริง, ตรวจลิงก์เอกสาร, ตรวจรวมสุดท้าย (§8) | | ✅ |
 

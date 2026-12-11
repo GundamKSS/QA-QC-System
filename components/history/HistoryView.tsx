@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import { dateText } from "@/components/plans/PlanBits";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import type { HistoryItem, HistoryPayload } from "@/lib/plans/history";
 import { HISTORY_KINDS, HISTORY_PAGE_SIZE, HISTORY_RANGES, historyHref, type HistoryValues } from "@/lib/plans/history-query";
 import { WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS } from "@/lib/plans/rules";
@@ -85,9 +86,88 @@ function Row({ job, me, href }: { job: HistoryItem; me: string | null; href: str
 }
 
 function Shell({ isHead, values, total, dimmed, children }: { isHead: boolean; values: HistoryValues; total?: number; dimmed: boolean; children: ReactNode }) {
+  const { collapse } = useDynamicIslandActions();
   const pill = (active: boolean) => `rounded-control px-3 py-2 ${active ? "bg-carbon-700 text-ti-50" : "text-ti-400 hover:text-ti-200"}`;
+  const islandFilterCount =
+    (values.kind !== "all" ? 1 : 0) +
+    (values.range !== "30" ? 1 : 0) +
+    (isHead && values.mine ? 1 : 0);
+
   return (
     <div className="min-w-0 w-full space-y-5 p-4 sm:p-6">
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title="ประวัติใบงาน"
+        statusBadge={
+          total !== undefined
+            ? { label: `${total.toLocaleString("th-TH")} รายการ · ${HISTORY_RANGES[values.range]}`, tone: "neutral" }
+            : { label: HISTORY_RANGES[values.range], tone: "neutral" }
+        }
+        hideExpandButton
+        activeFilterCount={islandFilterCount}
+        primaryAction={{
+          label: "งานของฉัน",
+          shortLabel: "ใบงาน",
+          href: "/jobs",
+          icon: "arrow",
+        }}
+        expandedContent={
+          <div className="space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(Object.keys(HISTORY_KINDS) as (keyof typeof HISTORY_KINDS)[]).map((kind) => (
+                <Link
+                  key={kind}
+                  href={historyHref(values, { kind, page: 1 })}
+                  onClick={collapse}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    values.kind === kind
+                      ? "bg-ember-500 font-semibold text-white"
+                      : "border border-carbon-700/60 bg-carbon-900/45 text-ti-200 hover:bg-carbon-700/40"
+                  }`}
+                >
+                  {HISTORY_KINDS[kind]}
+                </Link>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-carbon-700/40 pt-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {(Object.keys(HISTORY_RANGES) as (keyof typeof HISTORY_RANGES)[]).map((range) => (
+                  <Link
+                    key={range}
+                    href={historyHref(values, { range, page: 1 })}
+                    onClick={collapse}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      values.range === range
+                        ? "bg-carbon-700 font-semibold text-ti-50"
+                        : "text-ti-300 hover:bg-carbon-700/35"
+                    }`}
+                  >
+                    {HISTORY_RANGES[range]}
+                  </Link>
+                ))}
+              </div>
+              {isHead && (
+                <div className="flex items-center gap-1">
+                  <Link
+                    href={historyHref(values, { mine: false, page: 1 })}
+                    onClick={collapse}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${!values.mine ? "bg-cyan-600 font-semibold text-white" : "text-ti-300 hover:bg-carbon-700/35"}`}
+                  >
+                    ทั้งหมด
+                  </Link>
+                  <Link
+                    href={historyHref(values, { mine: true, page: 1 })}
+                    onClick={collapse}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${values.mine ? "bg-cyan-600 font-semibold text-white" : "text-ti-300 hover:bg-carbon-700/35"}`}
+                  >
+                    ของฉัน
+                  </Link>
+                </div>
+              )}
+            </div>
+          </div>
+        }
+      />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
       <header className="space-y-1">
         <h1 className="text-2xl text-ti-50">ประวัติ{total !== undefined && <span className={`ml-2 font-mono text-base text-ti-400 transition-opacity ${dimmed ? "opacity-60" : ""}`}>({total})</span>}</h1>

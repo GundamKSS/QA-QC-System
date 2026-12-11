@@ -1,5 +1,8 @@
 import "server-only";
+import { reworkFixDescription } from "@/lib/inspections/rework";
+import { completeCorrectionFlags, parseReturnedForCorrection } from "@/lib/reports/workflow-rules";
 import { getPool, sql } from "./pool";
+import { parseStoredInspectionDraft, type StoredInspectionDraft } from "@/lib/inspections/draft";
 import {
   type ActiveClaim,
   type ClaimOutcome,
@@ -10,7 +13,10 @@ import {
   type NewClaimInput,
   type StoredInspection,
   type SubmitInspectionOutcome,
+  type SyncInspectionTemplateInput,
 } from "@/lib/inspections/store";
+import type { TemplateVersionSummary } from "@/lib/inspections/template-sync";
+import { ACTIVE_PLAN_STATUSES_SQL } from "@/lib/master/sql";
 import type {
   BrandGroup,
   BrandSeverity,
@@ -34,6 +40,52 @@ import type {
 } from "@/lib/inspections/types";
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseFlagsObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function extractDraftFromFlags(raw: string | null | undefined): StoredInspectionDraft | null {
+  const flags = parseFlagsObject(raw);
+  return parseStoredInspectionDraft(flags.__draft);
+}
+
+function mergeDraftIntoFlags(
+  raw: string | null | undefined,
+  payload: StoredInspectionDraft,
+): string {
+  const flags = parseFlagsObject(raw);
+  return JSON.stringify({
+    ...flags,
+    __draft: payload,
+    __draftUpdatedAt: payload.updatedAt,
+  });
+}
+
+function stripDraftFromFlags(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const flags = parseFlagsObject(raw);
+  if (!("__draft" in flags) && !("__draftUpdatedAt" in flags)) return raw;
+  const next = { ...flags };
+  delete next.__draft;
+  delete next.__draftUpdatedAt;
+  return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
+}
+
+async function hasDraftColumns(conn: InspectionConnection): Promise<boolean> {
+  const check = await conn.request().query(`
+    SELECT COL_LENGTH(N'dbo.unit_inspections', N'draft_json') AS has_draft_json
+  `);
+  return check.recordset[0]?.has_draft_json != null;
+}
 
 async function insertUnitPhotos(
   transaction: sql.Transaction,
@@ -622,17 +674,338 @@ export function createSqlInspectionStore(): InspectionStore {
     async cancelClaim(inspectionId: string, inspectorId: string): Promise<boolean> {
       if (!GUID.test(inspectionId)) return false;
       const pool = await getPool();
+      const draftCol = await hasDraftColumns(pool);
+      const existing = await pool
+        .request()
+        .input("id", sql.UniqueIdentifier, inspectionId)
+        .input("inspectorId", sql.BigInt, Number(inspectorId))
+        .query<{ flags: string | null }>(`
+          SELECT flags
+            FROM dbo.unit_inspections
+           WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+        `);
+      if (existing.recordset.length === 0) return false;
+
+      const cleanedFlags = stripDraftFromFlags(existing.recordset[0].flags);
+      const req = pool
+        .request()
+        .input("id", sql.UniqueIdentifier, inspectionId)
+        .input("inspectorId", sql.BigInt, Number(inspectorId))
+        .input("flags", sql.NVarChar(sql.MAX), cleanedFlags);
+
+      const res = await req.query(
+        draftCol
+          ? `
+              UPDATE dbo.unit_inspections
+                 SET status = 'CANCELLED',
+                     draft_json = NULL,
+                     draft_updated_at = NULL,
+                     flags = @flags,
+                     updated_at = SYSUTCDATETIME()
+               WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+            `
+          : `
+              UPDATE dbo.unit_inspections
+                 SET status = 'CANCELLED',
+                     flags = @flags,
+                     updated_at = SYSUTCDATETIME()
+               WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+            `,
+      );
+
+      return res.rowsAffected[0] > 0;
+    },
+
+    async saveDraft(
+      inspectionId: string,
+      inspectorId: string,
+      payload: StoredInspectionDraft,
+    ): Promise<boolean> {
+      if (!GUID.test(inspectionId)) return false;
+      const pool = await getPool();
+      const draftCol = await hasDraftColumns(pool);
+      const serialized = JSON.stringify(payload);
+
+      if (draftCol) {
+        const res = await pool
+          .request()
+          .input("id", sql.UniqueIdentifier, inspectionId)
+          .input("inspectorId", sql.BigInt, Number(inspectorId))
+          .input("draftJson", sql.NVarChar(sql.MAX), serialized)
+          .query(`
+            UPDATE dbo.unit_inspections
+               SET draft_json = @draftJson,
+                   draft_updated_at = SYSUTCDATETIME(),
+                   updated_at = SYSUTCDATETIME(),
+                   updated_by = @inspectorId
+             WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+          `);
+        return res.rowsAffected[0] > 0;
+      }
+
+      const existing = await pool
+        .request()
+        .input("id", sql.UniqueIdentifier, inspectionId)
+        .input("inspectorId", sql.BigInt, Number(inspectorId))
+        .query<{ flags: string | null }>(`
+          SELECT flags
+            FROM dbo.unit_inspections
+           WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+        `);
+      if (existing.recordset.length === 0) return false;
+
+      const mergedFlags = mergeDraftIntoFlags(existing.recordset[0].flags, payload);
       const res = await pool
         .request()
         .input("id", sql.UniqueIdentifier, inspectionId)
         .input("inspectorId", sql.BigInt, Number(inspectorId))
+        .input("flags", sql.NVarChar(sql.MAX), mergedFlags)
         .query(`
           UPDATE dbo.unit_inspections
-             SET status = 'CANCELLED', updated_at = SYSUTCDATETIME()
+             SET flags = @flags,
+                 updated_at = SYSUTCDATETIME(),
+                 updated_by = @inspectorId
            WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
         `);
-
       return res.rowsAffected[0] > 0;
+    },
+
+    async getDraft(
+      inspectionId: string,
+      inspectorId: string,
+    ): Promise<StoredInspectionDraft | null> {
+      if (!GUID.test(inspectionId)) return null;
+      const pool = await getPool();
+      const draftCol = await hasDraftColumns(pool);
+
+      const res = await pool
+        .request()
+        .input("id", sql.UniqueIdentifier, inspectionId)
+        .input("inspectorId", sql.BigInt, Number(inspectorId))
+        .query<{ draft_json?: string | null; flags: string | null }>(
+          draftCol
+            ? `
+                SELECT draft_json, flags
+                  FROM dbo.unit_inspections
+                 WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+              `
+            : `
+                SELECT flags
+                  FROM dbo.unit_inspections
+                 WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+              `,
+        );
+
+      if (res.recordset.length === 0) return null;
+      const row = res.recordset[0];
+      const fromCol = draftCol ? parseStoredInspectionDraft(row.draft_json) : null;
+      return fromCol ?? extractDraftFromFlags(row.flags);
+    },
+
+    async getLatestTemplateVersion(
+      planId: number,
+      role: InspectionRole,
+    ): Promise<TemplateVersionSummary | null> {
+      const pool = await getPool();
+      const res = await pool
+        .request()
+        .input("planId", sql.BigInt, planId)
+        .input("role", sql.VarChar(8), role)
+        .query<{
+          template_id: number;
+          template_code: string;
+          template_name: string;
+          version_id: number;
+          version_no: number;
+          published_at: Date | null;
+          published_by_name: string | null;
+        }>(`
+          SELECT TOP (1)
+                 t.id AS template_id,
+                 t.code AS template_code,
+                 t.name AS template_name,
+                 v.id AS version_id,
+                 v.version_no,
+                 v.published_at,
+                 COALESCE(pub.full_name, pub.employee_code) AS published_by_name
+            FROM dbo.plans p
+            JOIN dbo.models m ON m.id = p.model_id
+            LEFT JOIN dbo.pump_types pt ON pt.id = m.pump_type_id
+            CROSS APPLY (
+              SELECT CASE WHEN @role = 'QC' THEN m.qc_template_id ELSE m.qa_template_id END AS model_tpl_id,
+                     CASE WHEN @role = 'QC' THEN p.qc_template_version_id ELSE p.qa_template_version_id END AS plan_ver_id
+            ) cfg
+            JOIN dbo.checklist_templates t
+              ON (cfg.model_tpl_id IS NOT NULL AND t.id = cfg.model_tpl_id)
+              OR (cfg.model_tpl_id IS NULL AND (
+                   t.role IN (@role, 'BOTH')
+                   OR EXISTS (SELECT 1 FROM dbo.template_versions pv WHERE pv.id = cfg.plan_ver_id AND pv.template_id = t.id)
+                 ))
+            JOIN dbo.template_versions v
+              ON v.template_id = t.id
+             AND (
+               (cfg.model_tpl_id IS NOT NULL AND (v.id = t.current_version_id OR v.status = 'PUBLISHED'))
+               OR (cfg.model_tpl_id IS NULL AND (v.id = cfg.plan_ver_id OR v.status = 'PUBLISHED'))
+             )
+            LEFT JOIN dbo.users pub ON pub.id = v.published_by
+           WHERE p.id = @planId
+             AND (
+               (cfg.model_tpl_id IS NOT NULL AND t.id = cfg.model_tpl_id)
+               OR (cfg.model_tpl_id IS NULL AND (
+                    v.id = cfg.plan_ver_id
+                    OR (t.role IN (@role, 'BOTH') AND (
+                         (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
+                         OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
+                       ))
+                    OR (t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%')
+                  ))
+             )
+           ORDER BY
+             CASE
+               WHEN cfg.model_tpl_id IS NOT NULL AND v.id = t.current_version_id THEN 0
+               WHEN cfg.model_tpl_id IS NOT NULL AND t.id = cfg.model_tpl_id THEN 1
+               WHEN v.id = cfg.plan_ver_id THEN 2
+               WHEN t.role IN (@role, 'BOTH') AND (
+                    (pt.code IS NOT NULL AND t.code IN (CONCAT(@role, '-', pt.code), CONCAT(@role, '_', pt.code)))
+                    OR (pt.name IS NOT NULL AND t.code IN (CONCAT(@role, '-', UPPER(pt.name)), CONCAT(@role, '_', UPPER(pt.name)), CONCAT(@role, '-', REPLACE(UPPER(pt.name), '-', '_')), CONCAT(@role, '_', REPLACE(UPPER(pt.name), '-', '_'))))
+                  ) THEN 3
+               WHEN t.role IN (@role, 'BOTH') AND t.code NOT LIKE 'MDL-%' THEN 4
+               ELSE 5
+             END,
+             v.version_no DESC,
+             v.id DESC
+        `);
+
+      const row = res.recordset[0];
+      if (!row) return null;
+      return {
+        templateId: Number(row.template_id),
+        templateCode: String(row.template_code),
+        templateName: String(row.template_name),
+        versionId: Number(row.version_id),
+        versionNo: Number(row.version_no),
+        publishedAt: row.published_at ? new Date(row.published_at).toISOString() : null,
+        publishedByName: row.published_by_name ? String(row.published_by_name) : null,
+      };
+    },
+
+    async syncInspectionTemplate(input: SyncInspectionTemplateInput): Promise<boolean> {
+      if (!GUID.test(input.inspectionId)) return false;
+      const pool = await getPool();
+      const tx = new sql.Transaction(pool);
+      await tx.begin();
+
+      try {
+        const draftCol = await hasDraftColumns(tx);
+        const existingRes = await new sql.Request(tx)
+          .input("id", sql.UniqueIdentifier, input.inspectionId)
+          .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+          .query<{ plan_id: number; role: InspectionRole; flags: string | null }>(`
+            SELECT plan_id, role, flags
+              FROM dbo.unit_inspections WITH (UPDLOCK, HOLDLOCK)
+             WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+          `);
+
+        if (existingRes.recordset.length === 0) {
+          await tx.rollback();
+          return false;
+        }
+        const existing = existingRes.recordset[0];
+
+        if (input.clearDraft) {
+          const cleanedFlags = stripDraftFromFlags(existing.flags);
+          const req = new sql.Request(tx)
+            .input("id", sql.UniqueIdentifier, input.inspectionId)
+            .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+            .input("versionId", sql.Int, input.targetVersionId)
+            .input("flags", sql.NVarChar(sql.MAX), cleanedFlags);
+          await req.query(
+            draftCol
+              ? `
+                UPDATE dbo.unit_inspections
+                   SET template_version_id = @versionId,
+                       draft_json = NULL,
+                       draft_updated_at = NULL,
+                       flags = @flags,
+                       updated_at = SYSUTCDATETIME(),
+                       updated_by = @inspectorId
+                 WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+              `
+              : `
+                UPDATE dbo.unit_inspections
+                   SET template_version_id = @versionId,
+                       flags = @flags,
+                       updated_at = SYSUTCDATETIME(),
+                       updated_by = @inspectorId
+                 WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+              `,
+          );
+        } else if (input.draft) {
+          const serialized = JSON.stringify(input.draft);
+          if (draftCol) {
+            await new sql.Request(tx)
+              .input("id", sql.UniqueIdentifier, input.inspectionId)
+              .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+              .input("versionId", sql.Int, input.targetVersionId)
+              .input("draftJson", sql.NVarChar(sql.MAX), serialized)
+              .query(`
+                UPDATE dbo.unit_inspections
+                   SET template_version_id = @versionId,
+                       draft_json = @draftJson,
+                       draft_updated_at = SYSUTCDATETIME(),
+                       updated_at = SYSUTCDATETIME(),
+                       updated_by = @inspectorId
+                 WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+              `);
+          } else {
+            const mergedFlags = mergeDraftIntoFlags(existing.flags, input.draft);
+            await new sql.Request(tx)
+              .input("id", sql.UniqueIdentifier, input.inspectionId)
+              .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+              .input("versionId", sql.Int, input.targetVersionId)
+              .input("flags", sql.NVarChar(sql.MAX), mergedFlags)
+              .query(`
+                UPDATE dbo.unit_inspections
+                   SET template_version_id = @versionId,
+                       flags = @flags,
+                       updated_at = SYSUTCDATETIME(),
+                       updated_by = @inspectorId
+                 WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+              `);
+          }
+        } else {
+          await new sql.Request(tx)
+            .input("id", sql.UniqueIdentifier, input.inspectionId)
+            .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+            .input("versionId", sql.Int, input.targetVersionId)
+            .query(`
+              UPDATE dbo.unit_inspections
+                 SET template_version_id = @versionId,
+                     updated_at = SYSUTCDATETIME(),
+                     updated_by = @inspectorId
+               WHERE id = @id AND inspector_id = @inspectorId AND status = 'IN_PROGRESS'
+            `);
+        }
+
+        const planVersionCol = existing.role === "QA" ? "qa_template_version_id" : "qc_template_version_id";
+        await new sql.Request(tx)
+          .input("planId", sql.BigInt, existing.plan_id)
+          .input("versionId", sql.Int, input.targetVersionId)
+          .query(`
+            UPDATE dbo.plans
+               SET ${planVersionCol} = @versionId,
+                   updated_at = SYSUTCDATETIME()
+             WHERE id = @planId
+               AND status IN ${ACTIVE_PLAN_STATUSES_SQL}
+               AND ISNULL(${planVersionCol}, -1) <> @versionId
+          `);
+
+        await tx.commit();
+        return true;
+      } catch (error) {
+        await tx.rollback();
+        throw error;
+      }
     },
 
     async submitResult(input: CompletedInspectionInput): Promise<SubmitInspectionOutcome> {
@@ -655,7 +1028,7 @@ export function createSqlInspectionStore(): InspectionStore {
           .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
           .input("role", sql.VarChar(8), input.role)
           .query(`
-            SELECT id, status, serial_pump, inspection_no
+            SELECT id, status, result, serial_pump, inspection_no, flags
               FROM dbo.unit_inspections WITH (UPDLOCK, ROWLOCK)
              WHERE id = @id AND inspector_id = @owner AND plan_id = @planId
                AND work_order_id = @workOrderId AND role = @role
@@ -671,24 +1044,54 @@ export function createSqlInspectionStore(): InspectionStore {
           return { kind: "not_in_progress", message: "รายการตรวจนี้ไม่ได้อยู่ในสถานะกำลังตรวจ" };
         }
 
-        // 2. Update unit_inspections
+        const draftCol = await hasDraftColumns(transaction);
+        const correctionMeta = parseReturnedForCorrection(current.flags);
+        const cleanedFlags = correctionMeta
+          ? completeCorrectionFlags(current.flags, {
+              correctedAt: new Date().toISOString(),
+              correctedBy: input.inspectorId,
+              previousResult: current.result ? String(current.result) : null,
+              newResult: input.result,
+            })
+          : stripDraftFromFlags(current.flags);
+
+        // 2. Update unit_inspections (and clear saved cross-device draft)
         await new sql.Request(transaction)
           .input("id", sql.UniqueIdentifier, input.inspectionId)
           .input("result", sql.VarChar(16), input.result)
           .input("action", sql.VarChar(10), input.action)
           .input("suggestedAction", sql.VarChar(10), input.suggestedAction)
+          .input("flags", sql.NVarChar(sql.MAX), cleanedFlags)
           .input("inspectorId", sql.BigInt, Number(input.inspectorId))
-          .query(`
-            UPDATE dbo.unit_inspections
-               SET status = 'COMPLETED',
-                   submitted_at = SYSUTCDATETIME(),
-                   result = @result,
-                   action = @action,
-                   suggested_action = @suggestedAction,
-                   updated_at = SYSUTCDATETIME(),
-                   updated_by = @inspectorId
-             WHERE id = @id
-          `);
+          .query(
+            draftCol
+              ? `
+                  UPDATE dbo.unit_inspections
+                     SET status = 'COMPLETED',
+                         submitted_at = SYSUTCDATETIME(),
+                         result = @result,
+                         action = @action,
+                         suggested_action = @suggestedAction,
+                         draft_json = NULL,
+                         draft_updated_at = NULL,
+                         flags = @flags,
+                         updated_at = SYSUTCDATETIME(),
+                         updated_by = @inspectorId
+                   WHERE id = @id
+                `
+              : `
+                  UPDATE dbo.unit_inspections
+                     SET status = 'COMPLETED',
+                         submitted_at = SYSUTCDATETIME(),
+                         result = @result,
+                         action = @action,
+                         suggested_action = @suggestedAction,
+                         flags = @flags,
+                         updated_at = SYSUTCDATETIME(),
+                         updated_by = @inspectorId
+                   WHERE id = @id
+                `,
+          );
 
         // Check if measured_value column exists on dbo.item_defect_results (migration 031)
         const mvColCheck = await new sql.Request(transaction).query(`
@@ -696,29 +1099,106 @@ export function createSqlInspectionStore(): InspectionStore {
         `);
         const hasMeasuredValueCol = mvColCheck.recordset[0]?.has_mv != null;
 
-        // 3. Insert item_results & item_defect_results & media
+        // 3. Upsert item_results & item_defect_results & media (in-place update on correction preserves all media per BR-06a)
+        const existingMediaKeysByItem = new Map<string, Set<string>>();
+        if (correctionMeta) {
+          const existingMediaRes = await new sql.Request(transaction)
+            .input("unitInspectionId", sql.UniqueIdentifier, input.inspectionId)
+            .query<{ item_result_id: string; storage_key: string }>(`
+              SELECT CAST(m.owner_id AS VARCHAR(36)) AS item_result_id, m.storage_key
+                FROM dbo.media m
+                JOIN dbo.item_results ir ON ir.id = m.owner_id
+               WHERE ir.unit_inspection_id = @unitInspectionId
+                 AND m.owner_type = 'INSPECTION_ITEM'
+                 AND m.status = 'ACTIVE'
+            `);
+          for (const row of existingMediaRes.recordset) {
+            const key = String(row.item_result_id).toLowerCase();
+            let set = existingMediaKeysByItem.get(key);
+            if (!set) {
+              set = new Set();
+              existingMediaKeysByItem.set(key, set);
+            }
+            set.add(String(row.storage_key));
+          }
+        }
+
         for (const [itemIdStr, answer] of Object.entries(input.answers)) {
           const itemId = Number(itemIdStr);
           if (!answer.status && !answer.value) continue;
 
-          const itemResultRes = await new sql.Request(transaction)
-            .input("unitInspectionId", sql.UniqueIdentifier, input.inspectionId)
-            .input("itemId", sql.Int, itemId)
-            .input("status", sql.VarChar(10), answer.status ?? "NORMAL")
-            .input("value", sql.NVarChar(500), answer.value ?? null)
-            .input("remark", sql.NVarChar(500), answer.remark ?? null)
-            .input("inspectorId", sql.BigInt, Number(input.inspectorId))
-            .query(`
-              INSERT INTO dbo.item_results (
-                unit_inspection_id, item_id, status, value, remark, created_by, updated_by
-              )
-              OUTPUT INSERTED.id
-              VALUES (
-                @unitInspectionId, @itemId, @status, @value, @remark, @inspectorId, @inspectorId
-              )
-            `);
+          let itemResultId: string;
+          if (correctionMeta) {
+            const existingItemRes = await new sql.Request(transaction)
+              .input("unitInspectionId", sql.UniqueIdentifier, input.inspectionId)
+              .input("itemId", sql.Int, itemId)
+              .input("status", sql.VarChar(10), answer.status ?? "NORMAL")
+              .input("value", sql.NVarChar(500), answer.value ?? null)
+              .input("remark", sql.NVarChar(500), answer.remark ?? null)
+              .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+              .query<{ id: string }>(`
+                UPDATE dbo.item_results
+                   SET status = @status,
+                       value = @value,
+                       remark = @remark,
+                       updated_at = SYSUTCDATETIME(),
+                       updated_by = @inspectorId
+                OUTPUT CAST(INSERTED.id AS VARCHAR(36)) AS id
+                 WHERE unit_inspection_id = @unitInspectionId AND item_id = @itemId
+              `);
+            if (existingItemRes.recordset.length > 0) {
+              itemResultId = String(existingItemRes.recordset[0].id);
+              // Detach defect link on preserved media before replacing defect rows (never delete photos — BR-06a)
+              await new sql.Request(transaction)
+                .input("itemResultId", sql.UniqueIdentifier, itemResultId)
+                .query(`
+                  UPDATE dbo.media
+                     SET item_defect_result_id = NULL
+                   WHERE owner_type = 'INSPECTION_ITEM' AND owner_id = @itemResultId;
 
-          const itemResultId = itemResultRes.recordset[0].id;
+                  DELETE FROM dbo.item_defect_results
+                   WHERE item_result_id = @itemResultId;
+                `);
+            } else {
+              const insertedRes = await new sql.Request(transaction)
+                .input("unitInspectionId", sql.UniqueIdentifier, input.inspectionId)
+                .input("itemId", sql.Int, itemId)
+                .input("status", sql.VarChar(10), answer.status ?? "NORMAL")
+                .input("value", sql.NVarChar(500), answer.value ?? null)
+                .input("remark", sql.NVarChar(500), answer.remark ?? null)
+                .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+                .query<{ id: string }>(`
+                  INSERT INTO dbo.item_results (
+                    unit_inspection_id, item_id, status, value, remark, created_by, updated_by
+                  )
+                  OUTPUT CAST(INSERTED.id AS VARCHAR(36)) AS id
+                  VALUES (
+                    @unitInspectionId, @itemId, @status, @value, @remark, @inspectorId, @inspectorId
+                  )
+                `);
+              itemResultId = String(insertedRes.recordset[0].id);
+            }
+          } else {
+            const itemResultRes = await new sql.Request(transaction)
+              .input("unitInspectionId", sql.UniqueIdentifier, input.inspectionId)
+              .input("itemId", sql.Int, itemId)
+              .input("status", sql.VarChar(10), answer.status ?? "NORMAL")
+              .input("value", sql.NVarChar(500), answer.value ?? null)
+              .input("remark", sql.NVarChar(500), answer.remark ?? null)
+              .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+              .query(`
+                INSERT INTO dbo.item_results (
+                  unit_inspection_id, item_id, status, value, remark, created_by, updated_by
+                )
+                OUTPUT INSERTED.id
+                VALUES (
+                  @unitInspectionId, @itemId, @status, @value, @remark, @inspectorId, @inspectorId
+                )
+              `);
+            itemResultId = String(itemResultRes.recordset[0].id);
+          }
+
+          const knownMediaKeys = existingMediaKeysByItem.get(itemResultId.toLowerCase());
 
           // Defects
           if (answer.defects && answer.defects.length > 0) {
@@ -795,10 +1275,11 @@ export function createSqlInspectionStore(): InspectionStore {
 
               const itemDefectResultId = idrInsert.recordset[0]?.id;
 
-              // Insert photos attached directly to this defect ID and part
+              // Insert photos attached directly to this defect ID and part (skip already-saved URIs on correction)
               if (d.photos && d.photos.length > 0) {
                 for (const ph of d.photos) {
                   const photoUri = ph.uri || (ph as unknown as { url?: string }).url || "";
+                  if (knownMediaKeys?.has(photoUri)) continue;
                   await new sql.Request(transaction)
                     .input("ownerId", sql.UniqueIdentifier, itemResultId)
                     .input("storageKey", sql.NVarChar(sql.MAX), photoUri)
@@ -847,6 +1328,7 @@ export function createSqlInspectionStore(): InspectionStore {
               }
 
               const photoUri = ph.uri || (ph as unknown as { url?: string }).url || "";
+              if (knownMediaKeys?.has(photoUri)) continue;
               await new sql.Request(transaction)
                 .input("ownerId", sql.UniqueIdentifier, itemResultId)
                 .input("storageKey", sql.NVarChar(sql.MAX), photoUri)
@@ -868,7 +1350,7 @@ export function createSqlInspectionStore(): InspectionStore {
           }
 
           // Video
-          if (answer.video) {
+          if (answer.video && !knownMediaKeys?.has(answer.video.uri)) {
             await new sql.Request(transaction)
               .input("ownerId", sql.UniqueIdentifier, itemResultId)
               .input("storageKey", sql.NVarChar(sql.MAX), answer.video.uri)
@@ -884,11 +1366,64 @@ export function createSqlInspectionStore(): InspectionStore {
           }
         }
 
-        await insertUnitPhotos(transaction, input.inspectionId, input.unitPhotos, input.inspectorId);
+        if (!correctionMeta) {
+          await insertUnitPhotos(transaction, input.inspectionId, input.unitPhotos, input.inspectorId);
+        }
 
         // 4. Update work_orders.qty_done (for QC) or QA work_order + plan status (for QA)
+        // On correction re-submit (FR-RPT-05 Mode ข), do NOT double-increment qty_done / qc_done_total!
         let woRow: { qty_done: number; qty_need: number };
-        if (input.role === "QA") {
+        if (correctionMeta) {
+          const woRes = await new sql.Request(transaction)
+            .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
+            .query<{ qty_done: number; qty_need: number }>(`
+              SELECT qty_done, qty_need FROM dbo.work_orders WHERE id = @workOrderId
+            `);
+          woRow = woRes.recordset[0] ?? { qty_done: 1, qty_need: 1 };
+
+          // If zero returned-for-correction units remain open on this plan, restore the plan to its pre-return review status
+          const remainingReturnsRes = await new sql.Request(transaction)
+            .input("planId", sql.BigInt, input.planId)
+            .query<{ cnt: number }>(`
+              SELECT COUNT(*) AS cnt
+                FROM dbo.unit_inspections
+               WHERE plan_id = @planId
+                 AND status = 'IN_PROGRESS'
+                 AND flags LIKE N'%"returnedForCorrection"%'
+            `);
+          const remainingReturns = Number(remainingReturnsRes.recordset[0]?.cnt ?? 0);
+          if (remainingReturns === 0) {
+            const restoreStatus = ["QC_REVIEW", "QA_PENDING", "QA_IN_PROGRESS", "REPORT_REVIEW"].includes(
+              correctionMeta.previousPlanStatus,
+            )
+              ? correctionMeta.previousPlanStatus
+              : "REPORT_REVIEW";
+            const restoreReason = `ผู้ตรวจแก้ไขเครื่อง ${current.serial_pump} เรียบร้อย (ครั้งที่ ${correctionMeta.revisionNo}) — ส่งกลับรอตรวจทาน`.slice(
+              0,
+              400,
+            );
+            await new sql.Request(transaction)
+              .input("planId", sql.BigInt, input.planId)
+              .input("restoreStatus", sql.VarChar(16), restoreStatus)
+              .input("inspectorId", sql.BigInt, Number(input.inspectorId))
+              .input("reason", sql.NVarChar(400), restoreReason)
+              .query(`
+                DECLARE @cur VARCHAR(16);
+                SELECT @cur = status FROM dbo.plans WHERE id = @planId;
+                IF @cur IS NOT NULL AND @cur <> @restoreStatus AND @cur NOT IN ('COMPLETED', 'CANCELLED')
+                BEGIN
+                  UPDATE dbo.plans
+                     SET status = @restoreStatus,
+                         updated_at = SYSUTCDATETIME(),
+                         updated_by = @inspectorId
+                   WHERE id = @planId;
+
+                  INSERT INTO dbo.plan_status_history (plan_id, from_status, to_status, by_user_id, reason)
+                  VALUES (@planId, @cur, @restoreStatus, @inspectorId, @reason);
+                END
+              `);
+          }
+        } else if (input.role === "QA") {
           const updateQaWoRes = await new sql.Request(transaction)
             .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
             .query<{ qty_done: number; qty_need: number }>(`
@@ -1422,7 +1957,7 @@ export function createSqlInspectionStore(): InspectionStore {
                 .input("defectId", sql.Int, Number(fix.defectId))
                 .input("disposition", sql.VarChar(10), "REWORK")
                 .input("severity", sql.VarChar(8), "MAJOR")
-                .input("fixNote", sql.NVarChar(500), fix.fixNote ?? fix.fixMethod)
+                .input("fixNote", sql.NVarChar(500), reworkFixDescription(fix))
                 .input("inspectorId", sql.BigInt, Number(inspectorId))
                 .query(`
                   INSERT INTO dbo.item_defect_results (
@@ -1464,6 +1999,7 @@ export function createSqlInspectionStore(): InspectionStore {
           if (ans.photos && ans.photos.length > 0) {
             for (const ph of ans.photos) {
               const photoUri = ph.uri || (ph as unknown as { url?: string }).url || "";
+              if (!photoUri) continue;
               await new sql.Request(transaction)
                 .input("ownerId", sql.UniqueIdentifier, itemResultId)
                 .input("storageKey", sql.NVarChar(sql.MAX), photoUri)

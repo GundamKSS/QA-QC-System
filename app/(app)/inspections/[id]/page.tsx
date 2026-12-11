@@ -2,6 +2,8 @@ import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { InspectionRunnerView } from "@/components/inspections/InspectionRunnerView";
 import { requirePageAccess } from "@/lib/auth/dal";
+import { actorIdOf } from "@/lib/inspections/api";
+import type { StoredInspectionDraft } from "@/lib/inspections/draft";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 
 export const metadata = { title: "การตรวจรับเครื่อง (Checklist Runner)" };
@@ -34,11 +36,18 @@ async function InspectionRunnerContent({
 
   let inspection = null;
   let template = null;
+  let initialServerDraft: StoredInspectionDraft | null = null;
   try {
     const store = getInspectionStore();
     inspection = await store.findInspection(id);
     if (inspection) {
       template = await store.getTemplate(inspection.planId, inspection.role, inspection.templateVersionId);
+      if (inspection.status === "IN_PROGRESS") {
+        const actorId = await actorIdOf(user);
+        if (actorId && inspection.inspectorId === actorId) {
+          initialServerDraft = (await store.getDraft?.(id, actorId)) ?? null;
+        }
+      }
     }
   } catch {
     // Keep an existing claim so the runner can retry loading its checklist.
@@ -50,6 +59,7 @@ async function InspectionRunnerContent({
       id={id}
       initialInspection={inspection}
       initialTemplate={template}
+      initialServerDraft={initialServerDraft}
       inspectorName={user.fullName || user.employeeCode}
     />
   );

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { confirmedDraftIndex, emptyInspectionDraft, parseInspectionDraft, resumeDraftIndex } from "@/lib/inspections/draft";
+import {
+  confirmedDraftIndex,
+  emptyInspectionDraft,
+  isInspectionDraftEmpty,
+  parseInspectionDraft,
+  parseStoredInspectionDraft,
+  pickLatestInspectionDraft,
+  resumeDraftIndex,
+} from "@/lib/inspections/draft";
 import type { InspectionItem, ItemAnswer } from "@/lib/inspections/types";
 
 const items: InspectionItem[] = [11, 22, 33].map((id, index) => ({
@@ -56,5 +64,61 @@ describe("inspection draft resume", () => {
 
   it.each(["broken", "[]", "null", '{"version":2,"answers":null,"checksByItem":[]}'])("opens safely with damaged draft %s", (raw) => {
     expect(parseInspectionDraft(raw)).toEqual(emptyInspectionDraft());
+  });
+
+  it("picks server draft when opening on a new device with empty localStorage (phone -> PC)", () => {
+    const local = emptyInspectionDraft();
+    const server = {
+      ...emptyInspectionDraft(),
+      currentItemId: 33,
+      confirmedItemIds: [11, 22],
+      answers: { 11: { status: "NORMAL" as const }, 22: { status: "NORMAL" as const } },
+      updatedAt: "2026-12-08T10:00:00.000Z",
+    };
+    expect(isInspectionDraftEmpty(local)).toBe(true);
+    expect(isInspectionDraftEmpty(server)).toBe(false);
+    expect(pickLatestInspectionDraft(local, server)).toEqual(server);
+    expect(resumeDraftIndex(items, pickLatestInspectionDraft(local, server))).toBe(2);
+  });
+
+  it("picks whichever draft has the newer updatedAt timestamp across devices", () => {
+    const olderPhone = {
+      ...emptyInspectionDraft(),
+      currentItemId: 22,
+      confirmedItemIds: [11],
+      answers: { 11: { status: "NORMAL" as const } },
+      updatedAt: "2026-12-08T10:00:00.000Z",
+    };
+    const newerPc = {
+      ...emptyInspectionDraft(),
+      currentItemId: 33,
+      confirmedItemIds: [11, 22],
+      answers: { 11: { status: "NORMAL" as const }, 22: { status: "NORMAL" as const } },
+      updatedAt: "2026-12-08T10:05:00.000Z",
+    };
+    expect(pickLatestInspectionDraft(olderPhone, newerPc)).toEqual(newerPc);
+    expect(pickLatestInspectionDraft(newerPc, olderPhone)).toEqual(newerPc);
+  });
+
+  it("parses stored draft envelopes including unitPhotos and updatedAt", () => {
+    const raw = JSON.stringify({
+      draft: {
+        version: 2,
+        currentItemId: 22,
+        confirmedItemIds: [11],
+        answers: { 11: { status: "NORMAL" } },
+        checksByItem: { 11: { "id:1": "PASS" } },
+      },
+      unitPhotos: [
+        { slot: "FRONT", label: "ด้านหน้า", uri: "data:image/jpeg;base64,abc", timestamp: "2026-12-08T10:00:00.000Z" },
+      ],
+      updatedAt: "2026-12-08T10:01:00.000Z",
+    });
+    const parsed = parseStoredInspectionDraft(raw);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.updatedAt).toBe("2026-12-08T10:01:00.000Z");
+    expect(parsed?.draft.confirmedItemIds).toEqual([11]);
+    expect(parsed?.unitPhotos).toHaveLength(1);
+    expect(parsed?.unitPhotos?.[0].slot).toBe("FRONT");
   });
 });

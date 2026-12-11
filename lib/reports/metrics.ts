@@ -119,3 +119,42 @@ export function parseDefectSummaryPayload(
 
   return { ok: true, items };
 }
+
+/** SLA target (calendar days) for approving an open inspection report (docs/02 FR-RPT-08). */
+export const REPORT_SLA_DAYS = 7;
+
+export type ReportSlaState = "done" | "overdue" | "warning" | "ok";
+
+export function isUnapprovedReportStatus(status: string): boolean {
+  return status !== "COMPLETED" && status !== "CANCELLED";
+}
+
+export function getReportSlaState(status: string, ageDays: number): ReportSlaState {
+  if (!isUnapprovedReportStatus(status)) return "done";
+  const days = Number.isFinite(ageDays) ? Math.max(0, Math.trunc(ageDays)) : 0;
+  if (days > REPORT_SLA_DAYS) return "overdue";
+  if (days >= REPORT_SLA_DAYS - 2) return "warning";
+  return "ok";
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Validates a YYYY-MM-DD query parameter for report date filtering; returns undefined if empty/invalid. */
+export function parseReportDateParam(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!ISO_DATE_RE.test(trimmed)) return undefined;
+  const [y, m, d] = trimmed.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return undefined;
+  return trimmed;
+}
+
+/** Parses a positive integer query parameter (vendorId, modelId, pumpTypeId); returns undefined if empty/invalid. */
+export function parseReportIdParam(raw: string | null | undefined): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d{1,9}$/.test(trimmed)) return undefined;
+  const n = Number(trimmed);
+  return Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}

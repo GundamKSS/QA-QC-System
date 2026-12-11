@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { canHoverExpandIsland } from "@/components/shell/DynamicIsland";
 import { createIslandStore, defaultNoticeDuration } from "@/components/shell/DynamicIslandProvider";
+import {
+  getReportWorkflowIslandBadge,
+  reportWorkflowStage,
+} from "@/components/reports/ReportIslandPanel";
 import {
   getBackTarget,
   isIslandSuppressedRoute,
@@ -53,10 +58,10 @@ describe("Dynamic Island route metadata & scroll hysteresis", () => {
 
   it("uses sensible auto-dismiss durations for live activity notice tones", () => {
     expect(defaultNoticeDuration("loading")).toBe(0);
-    expect(defaultNoticeDuration("success")).toBe(3200);
-    expect(defaultNoticeDuration("info")).toBe(3200);
-    expect(defaultNoticeDuration("warning")).toBe(4500);
-    expect(defaultNoticeDuration("error")).toBe(5000);
+    expect(defaultNoticeDuration("success")).toBe(4500);
+    expect(defaultNoticeDuration("info")).toBe(4500);
+    expect(defaultNoticeDuration("warning")).toBe(5000);
+    expect(defaultNoticeDuration("error")).toBe(6000);
   });
 
   it("supports prominent persistent error notices with action links and clean dismissal", () => {
@@ -85,5 +90,52 @@ describe("Dynamic Island route metadata & scroll hysteresis", () => {
 
     store.dismissNotice("open-plan-duplicate");
     expect(store.getSnapshot().notice).toBeNull();
+  });
+
+  it("enables hover-to-expand only for desktop mouse pointers when visible and unobstructed", () => {
+    const base = {
+      pointerType: "mouse",
+      hasExpandable: true,
+      expandOnHover: true,
+      visible: true,
+      hasNotice: false,
+      isSoloNotice: false,
+    };
+    expect(canHoverExpandIsland(base)).toBe(true);
+    expect(canHoverExpandIsland({ ...base, pointerType: "touch" })).toBe(false);
+    expect(canHoverExpandIsland({ ...base, pointerType: "pen" })).toBe(false);
+    expect(canHoverExpandIsland({ ...base, hasExpandable: false })).toBe(false);
+    expect(canHoverExpandIsland({ ...base, expandOnHover: false })).toBe(false);
+    expect(canHoverExpandIsland({ ...base, visible: false })).toBe(false);
+    expect(canHoverExpandIsland({ ...base, hasNotice: true })).toBe(false);
+    expect(canHoverExpandIsland({ ...base, isSoloNotice: true })).toBe(false);
+  });
+
+  it("maps report workflow statuses and pending counts to compact Dynamic Island badges", () => {
+    expect(reportWorkflowStage("QC_IN_PROGRESS")).toBe(0);
+    expect(reportWorkflowStage("QC_REVIEW")).toBe(1);
+    expect(reportWorkflowStage("QA_IN_PROGRESS")).toBe(2);
+    expect(reportWorkflowStage("REPORT_REVIEW")).toBe(3);
+    expect(reportWorkflowStage("COMPLETED")).toBe(4);
+
+    expect(getReportWorkflowIslandBadge("COMPLETED")).toMatchObject({
+      label: "อนุมัติ & ล็อกแล้ว",
+      tone: "success",
+    });
+    expect(getReportWorkflowIslandBadge("REPORT_REVIEW")).toMatchObject({
+      label: "รออนุมัติ Report",
+      tone: "warning",
+      pulse: true,
+    });
+    expect(getReportWorkflowIslandBadge("QA_IN_PROGRESS", 2, 1)).toMatchObject({
+      label: "ตีกลับแก้ 2",
+      tone: "danger",
+      pulse: true,
+    });
+    expect(getReportWorkflowIslandBadge("QA_IN_PROGRESS", 0, 3)).toMatchObject({
+      label: "QA · Rework 3",
+      tone: "warning",
+      pulse: true,
+    });
   });
 });

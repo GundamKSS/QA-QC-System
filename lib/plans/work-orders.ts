@@ -98,7 +98,7 @@ export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput,
 
 export type SetAssigneesOutcome = SetAssigneesResult | { kind: "invalid"; error: AssigneeError };
 
-/** W4: change the people of an open work order (1+ when calledQty === 1, else 2+). */
+/** W4: change the people of an open work order (1+ inspectors). */
 export async function setWorkOrderAssignees(
   store: PlanStore,
   input: { workOrderId: string; assignees: readonly (string | null)[]; assigneeTargets?: readonly (number | null)[]; totalQty?: number | null },

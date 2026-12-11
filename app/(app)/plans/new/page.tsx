@@ -2,7 +2,7 @@ import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { OpenPlanView } from "@/components/plans/OpenPlanView";
 import { requirePageAccess } from "@/lib/auth/dal";
-import { parseOpenedId, parseOpenPlanPrefill, type OpenPlanQuery } from "@/lib/plans/open-query";
+import { parseOpenedId, parseOpenPlanPrefill, parseScanQr, type OpenPlanQuery } from "@/lib/plans/open-query";
 
 export const metadata = { title: "เปิดแผนตรวจ" };
 
@@ -18,5 +18,5 @@ export default function NewPlanPage({ searchParams }: { searchParams: Promise<Op
 async function NewPlan({ searchParams }: { searchParams: Promise<OpenPlanQuery> }) {
   await requirePageAccess("plan-open", "/plans/new");
   const query = await searchParams;
-  return <OpenPlanView openedId={parseOpenedId(query)} {...parseOpenPlanPrefill(query)} />;
+  return <OpenPlanView openedId={parseOpenedId(query)} initialQr={parseScanQr(query)} {...parseOpenPlanPrefill(query)} />;
 }

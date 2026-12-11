@@ -62,7 +62,7 @@ describe("inspections service", () => {
     expect(quota?.activeClaims).toHaveLength(0);
   });
 
-  it("handles unit claim, live quota deduction, and resume", async () => {
+  it("lets Dev claim and resume a unit with normal quota and ownership rules", async () => {
     const store = createMemoryInspectionStore();
     store.seedTemplate(100, "QC", sampleItems);
     store.seedWorkOrder({
@@ -73,7 +73,7 @@ describe("inspections service", () => {
       qtyDone: 0,
     });
 
-    const ctxA = { actorId: "USER-A", actorName: "Inspector A" };
+    const ctxA = { actorId: "2", actorName: "dev gundam" };
     const ctxB = { actorId: "USER-B", actorName: "Inspector B" };
 
     // 1. Inspector A claims unit 1
@@ -90,6 +90,7 @@ describe("inspections service", () => {
     if (claim1.kind === "claimed") {
       expect(claim1.quota.remaining).toBe(1); // 2 need - 0 done - 1 claimed = 1 remaining
       expect(claim1.quota.activeClaims).toHaveLength(1);
+      expect(claim1.inspection.inspectorId).toBe(ctxA.actorId);
       expect(claim1.inspection.serialPump).toBe("SN-2611-001");
     }
 
@@ -117,7 +118,7 @@ describe("inspections service", () => {
     );
     expect(collision.kind).toBe("claimed_by_other");
     if (collision.kind === "claimed_by_other") {
-      expect(collision.inspectorName).toBe("Inspector A");
+      expect(collision.inspectorName).toBe(ctxA.actorName);
     }
 
     // 4. Inspector B claims unit 2 -> remaining becomes 0

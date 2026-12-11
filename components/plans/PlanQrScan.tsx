@@ -31,8 +31,9 @@ export function PlanQrScan({ models, onFill }: Props) {
     onFill(fill);
     notify({
       tone: fill.warnings.length ? "warning" : "success",
+      durationMs: 5000,
       message: fill.warnings.join(" · ") || `อ่าน QR แล้ว · ${parsed.data.woNo}`,
-      detail: `${parsed.data.modelCode} · แผนก ${parsed.data.department} · ล็อต ${parsed.data.lotQty} เครื่อง · ${dateText(parsed.data.productionDate)}`,
+      detail: `${parsed.data.modelCode} · แผนก ${parsed.data.department} · ${parsed.data.lotQty !== null ? `ล็อต ${parsed.data.lotQty} เครื่อง` : "กรอกจำนวนล็อตเอง"} · ${dateText(parsed.data.productionDate)}`,
     });
   }
 

@@ -42,7 +42,14 @@ export function PlanList({ canOpen, values }: Props) {
       <PageIsland
         back={{ href: "/home", label: "หน้าหลัก" }}
         title="รายการแผนตรวจ"
-        countLabel={data ? `${data.total.toLocaleString("th-TH")} แผน` : undefined}
+        statusBadge={
+          totalFilters > 0
+            ? { label: values.q || statusLabel || `กรอง ${totalFilters}`, tone: "warning" }
+            : data
+              ? { label: `${data.total.toLocaleString("th-TH")} แผน`, tone: "neutral" }
+              : undefined
+        }
+        hideExpandButton
         expandIcon="search"
         expandLabel="ค้นหาและกรองแผนตรวจ"
         activeFilterCount={totalFilters}

@@ -6,6 +6,7 @@ import { dbConfigured } from "@/lib/db/config";
 import { getPool } from "@/lib/db/pool";
 import { getPlanStore } from "@/lib/plans/runtime";
 import { QA_HEAD_WORKSPACE_HREF } from "@/lib/plans/qa-links";
+import { computeCorrectionOverdue, parseReturnedForCorrection } from "@/lib/reports/workflow-rules";
 import type { PlanStore } from "@/lib/plans/store";
 import { loadNotificationReads, type NotificationReadStore } from "./read-store";
 import type { NotificationSnapshot, WorkNotification } from "./types";
@@ -70,13 +71,33 @@ async function loadHandoverNotifications(user: SessionUser): Promise<WorkNotific
       JOIN dbo.models m ON m.id = p.model_id
       LEFT JOIN dbo.users acc ON acc.id = p.qa_accepted_by
       LEFT JOIN dbo.users conf ON conf.id = p.qa_confirmed_by
-      WHERE p.status IN ('QA_PENDING', 'QA_IN_PROGRESS')
+      WHERE p.status IN ('QA_PENDING', 'QA_IN_PROGRESS', 'REPORT_REVIEW')
          OR (p.status = 'COMPLETED' AND p.qa_confirmed_at >= DATEADD(day, -3, SYSUTCDATETIME()))
       ORDER BY p.updated_at DESC
     `);
 
     const items: WorkNotification[] = [];
     for (const r of res.recordset) {
+      if (isQaHead && r.status === "REPORT_REVIEW") {
+        const at = new Date().toISOString();
+        items.push({
+          id: `report-review:pending:${r.plan_id}`,
+          workOrderId: `${r.plan_no}-RPT`,
+          kind: "qa_handover",
+          status: "IN_PROGRESS",
+          title: "มีรายงานรอตรวจทานและอนุมัติ",
+          body: `แผน ${r.plan_no} (${r.model_code}) · เข้าสู่ขั้นตอนรออนุมัติ Report แล้ว`,
+          href: `/plans/${r.plan_id}/report`,
+          createdAt: at,
+          woNo: `${r.plan_no}-RPT`,
+          modelCode: r.model_code,
+          calledDate: at.slice(0, 10),
+          qtyNeed: 0,
+          qtyDone: 0,
+          type: "QA",
+        });
+      }
+
       if (isQaHead && r.status === "QA_PENDING") {
         const at = r.submitted_at ? new Date(r.submitted_at).toISOString() : new Date().toISOString();
         items.push({
@@ -163,6 +184,73 @@ async function loadHandoverNotifications(user: SessionUser): Promise<WorkNotific
   }
 }
 
+async function loadReturnedCorrectionNotifications(actorId: string): Promise<WorkNotification[]> {
+  if (!dbConfigured() || !/^\d+$/.test(actorId)) return [];
+  try {
+    const pool = await getPool();
+    const res = await pool
+      .request()
+      .input("inspectorId", Number(actorId))
+      .query<{
+        id: string;
+        plan_id: number;
+        plan_no: string;
+        model_code: string;
+        role: string;
+        serial_pump: string;
+        flags: string | null;
+      }>(`
+        SELECT TOP (20)
+          CAST(ui.id AS VARCHAR(36)) AS id,
+          ui.plan_id,
+          p.plan_no,
+          m.code AS model_code,
+          ui.role,
+          ui.serial_pump,
+          ui.flags
+        FROM dbo.unit_inspections ui
+        JOIN dbo.plans p ON p.id = ui.plan_id
+        JOIN dbo.models m ON m.id = p.model_id
+        WHERE ui.inspector_id = @inspectorId
+          AND ui.status = 'IN_PROGRESS'
+          AND ui.flags LIKE N'%"returnedForCorrection"%'
+        ORDER BY ui.updated_at DESC
+      `);
+
+    const now = new Date();
+    const items: WorkNotification[] = [];
+    for (const row of res.recordset) {
+      const meta = parseReturnedForCorrection(row.flags);
+      if (!meta) continue;
+      const overdue = computeCorrectionOverdue(meta.dueAt, now);
+      const dueLabel = overdue.isOverdue
+        ? `เลยกำหนดแล้ว ${overdue.overdueHours} ชม.`
+        : `กำหนดส่งภายใน ${Math.max(1, overdue.remainingHours)} ชม.`;
+      items.push({
+        id: `report-return:${row.id}:rev${meta.revisionNo}`,
+        workOrderId: row.id,
+        kind: "returned",
+        status: "RETURNED",
+        title: overdue.isOverdue
+          ? `เลยกำหนดแก้ไขเครื่อง ${row.serial_pump}`
+          : `หัวหน้าตีกลับเครื่อง ${row.serial_pump} ให้แก้ไข`,
+        body: `${row.plan_no} (${row.model_code}) · ${meta.reason} · ${dueLabel}`,
+        href: `/inspections/${row.id}`,
+        createdAt: meta.returnedAt,
+        woNo: `${row.plan_no} · ${row.serial_pump}`,
+        modelCode: row.model_code,
+        calledDate: meta.dueAt.slice(0, 10),
+        qtyNeed: 1,
+        qtyDone: 0,
+        type: row.role === "QA" ? "QA" : "QC",
+      });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 /** The caller supplies the verified session user; identity is never accepted from a request parameter. */
 export async function getWorkNotifications(user: SessionUser, dependencies?: NotificationDependencies): Promise<NotificationSnapshot> {
   const empty = { userId: user.id, items: [], total: 0 };
@@ -189,8 +277,11 @@ export async function getWorkNotifications(user: SessionUser, dependencies?: Not
   }
 
   if (!dependencies) {
-    const handovers = await loadHandoverNotifications(user);
-    items.push(...handovers);
+    const [handovers, returnedCorrections] = await Promise.all([
+      loadHandoverNotifications(user),
+      loadReturnedCorrectionNotifications(actorId),
+    ]);
+    items.push(...returnedCorrections, ...handovers);
   }
 
   const readLoader = dependencies ? dependencies.readStore?.load : loadNotificationReads;

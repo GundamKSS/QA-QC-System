@@ -110,8 +110,8 @@ describe("openWorkOrder (FR-JOB-00/01, BR-02)", () => {
 
   it("checks the form before touching the plan", async () => {
     const store = await lot500();
-    expect(await openWorkOrder(store, callIn(null, { calledDate: "", assignees: ["11"] }), actor)).toEqual({
-      kind: "invalid", errors: { calledQty: "required", calledDate: "required", assignees: "first_two_required" },
+    expect(await openWorkOrder(store, callIn(null, { calledDate: "", assignees: [] }), actor)).toEqual({
+      kind: "invalid", errors: { calledQty: "required", calledDate: "required", assignees: "first_required" },
     });
     expect(await openWorkOrder(store, callIn(Number.NaN, { calledDate: "2026-10-21", assignees: ["11", "11"] }), actor)).toEqual({
       kind: "invalid", errors: { calledQty: "invalid_qty", assignees: "duplicate" },
@@ -169,14 +169,11 @@ describe("openWorkOrder (FR-JOB-00/01, BR-02)", () => {
 });
 
 describe("assignees and cancel (W4)", () => {
-  it("allows 1 QC inspector when calledQty === 1 on both INVOICE and PO work orders, and requires 2+ when calledQty >= 2 (UAT Slide 3)", async () => {
+  it("allows 1 QC inspector for any calledQty (single unit or larger call-in)", async () => {
     const store = await lot500();
-    // WO #1 calls 50 (>= 2): 1 inspector is refused
-    expect(await openWorkOrder(store, callIn(50, { assignees: ["11"] }), actor)).toEqual({
-      kind: "invalid",
-      errors: { assignees: "first_two_required" },
-    });
-    await openWorkOrder(store, callIn(50), actor);
+    // WO #1 calls 50 units: 1 inspector is accepted
+    const largerWo = await openWorkOrder(store, callIn(50, { assignees: ["11"] }), actor);
+    expect(largerWo).toMatchObject({ kind: "opened", type: "QC", need: 50, assigneeIds: ["11"] });
 
     // WO #2 calls 1 unit: 1 inspector is accepted!
     const singleWo = await openWorkOrder(store, callIn(1, { assignees: ["11"] }), actor);
@@ -192,13 +189,16 @@ describe("assignees and cancel (W4)", () => {
     });
   });
 
-  it("changes people while open, keeping 2–5", async () => {
+  it("changes people while open, requiring at least 1 inspector", async () => {
     const store = await lot500();
     const opened = await openWorkOrder(store, callIn(100), actor);
     if (opened.kind !== "opened") throw new Error("not opened");
-    expect(await setWorkOrderAssignees(store, { workOrderId: opened.id, assignees: ["13"] }, actor)).toEqual({ kind: "invalid", error: "first_two_required" });
-    expect(await setWorkOrderAssignees(store, { workOrderId: opened.id, assignees: ["13", "11"] }, actor)).toEqual({
+    expect(await setWorkOrderAssignees(store, { workOrderId: opened.id, assignees: [] }, actor)).toEqual({ kind: "invalid", error: "first_required" });
+    expect(await setWorkOrderAssignees(store, { workOrderId: opened.id, assignees: ["13"] }, actor)).toEqual({
       kind: "saved", planId: 1, woNo: "QP-2610-0001-1", before: ["11", "12"],
+    });
+    expect(await setWorkOrderAssignees(store, { workOrderId: opened.id, assignees: ["13", "11"] }, actor)).toEqual({
+      kind: "saved", planId: 1, woNo: "QP-2610-0001-1", before: ["13"],
     });
     expect((await store.getWorkOrder(opened.id))?.assignees.map((person) => person.userId)).toEqual(["13", "11"]);
     expect(await setWorkOrderAssignees(store, { workOrderId: "nope", assignees: ["13", "11"] }, actor)).toEqual({ kind: "not_found" });

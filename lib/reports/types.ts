@@ -22,6 +22,8 @@ export type ReportDefectItem = {
   dispositionApplied: string;
   discoveredByRole: "QC" | "QA";
   fixMethod: string | null;
+  /** Auto-pulled repair notes recorded by QC during Rework for this defect (before any manual summary override). */
+  reworkFixMethod?: string | null;
   recommendation: string | null;
   materialCost: number | null;
   partsCost: number | null;
@@ -73,6 +75,17 @@ export type ReportUnitPhoto = {
   inspectorName: string;
 };
 
+export type ReportUnitCorrectionStatus = {
+  reason: string;
+  returnedBy: string;
+  returnedAt: string;
+  dueAt: string;
+  isOverdue: boolean;
+  overdueHours: number;
+  remainingHours: number;
+  revisionNo: number;
+};
+
 export type ReportUnitItem = {
   id: string;
   serialPump: string;
@@ -82,10 +95,31 @@ export type ReportUnitItem = {
   cycleNo: number;
   roundNo: number;
   result: string;
+  status?: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   failureDecision: string | null;
   inspectorName: string;
   completedAt: string | null;
   defectsList: string | null;
+  fixNotes?: string | null;
+  correctionStatus?: ReportUnitCorrectionStatus | null;
+  revisionCount?: number;
+};
+
+export type ReportWorkflowEvent = {
+  id: number;
+  fromStatus: string | null;
+  toStatus: string;
+  at: string;
+  actorName: string;
+  employeeCode: string;
+  reason: string | null;
+};
+
+export type ReportWorkflowState = {
+  isLocked: boolean;
+  pendingReturnCount: number;
+  pendingReworkCount: number;
+  history: ReportWorkflowEvent[];
 };
 
 export type InspectionReportOverview = {
@@ -138,6 +172,7 @@ export type InspectionReportDetails = {
   unitPhotos?: ReportUnitPhoto[];
   inspectedUnits: ReportUnitItem[];
   approvals: ReportApproval[];
+  workflow?: ReportWorkflowState;
 };
 
 export type InspectionReportData = InspectionReportOverview & InspectionReportDetails & {
@@ -149,9 +184,12 @@ export type ReportsListItem = {
   planNo: string;
   docNo: string;
   docType: string;
+  vendorId: number | null;
   vendorName: string | null;
+  modelId: number;
   modelCode: string;
   brandName: string;
+  pumpTypeId: number | null;
   pumpType: string | null;
   lotQty: number;
   qcDoneTotal: number;
@@ -163,6 +201,13 @@ export type ReportsListItem = {
   qcCompletedAt: string | null;
   defectsCount: number;
   ageDays: number;
+  matchedSerials?: string[];
+};
+
+export type ReportsFilterOptions = {
+  vendors: { id: number; name: string }[];
+  models: { id: number; code: string; brandName: string }[];
+  pumpTypes: { id: number; name: string }[];
 };
 
 export type ReportsListResponse = {
@@ -173,5 +218,7 @@ export type ReportsListResponse = {
     completed: number;
     qaPending: number;
     qcInProgress: number;
+    overdue: number;
   };
+  options?: ReportsFilterOptions;
 };

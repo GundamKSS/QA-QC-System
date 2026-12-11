@@ -1,5 +1,5 @@
-import { isItemDone } from "@/lib/inspections/rules";
-import type { InspectionItem, ItemAnswer } from "@/lib/inspections/types";
+import { isItemDone, normalizeUnitPhotos } from "@/lib/inspections/rules";
+import type { InspectionItem, ItemAnswer, UnitWalkaroundPhoto } from "@/lib/inspections/types";
 
 export type DraftCheckChoice = "PASS" | "NG" | "NA";
 export type InspectionDraft = {
@@ -8,6 +8,13 @@ export type InspectionDraft = {
   checksByItem: Record<number, Record<string, DraftCheckChoice>>;
   currentItemId: number | null;
   confirmedItemIds: number[];
+  updatedAt?: string;
+};
+
+export type StoredInspectionDraft = {
+  draft: InspectionDraft;
+  unitPhotos?: UnitWalkaroundPhoto[];
+  updatedAt: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -16,6 +23,16 @@ function record(value: unknown): value is Record<string, unknown> {
 
 export function emptyInspectionDraft(): InspectionDraft {
   return { version: 2, answers: {}, checksByItem: {}, currentItemId: null, confirmedItemIds: [] };
+}
+
+export function isInspectionDraftEmpty(draft: InspectionDraft | null | undefined): boolean {
+  if (!draft) return true;
+  return (
+    Object.keys(draft.answers).length === 0 &&
+    Object.keys(draft.checksByItem).length === 0 &&
+    draft.confirmedItemIds.length === 0 &&
+    draft.currentItemId == null
+  );
 }
 
 /** Keep legacy answers, but never infer a user's explicit confirmation from completion. */
@@ -44,10 +61,90 @@ export function parseInspectionDraft(raw: string): InspectionDraft {
         }
       }
     }
+    if (typeof parsed.updatedAt === "string" && parsed.updatedAt.trim() && !Number.isNaN(Date.parse(parsed.updatedAt))) {
+      draft.updatedAt = parsed.updatedAt;
+    }
   } catch {
     // A damaged draft must not prevent opening the inspection.
   }
   return draft;
+}
+
+/** Parse and sanitize a server-persisted draft envelope ({ draft, unitPhotos, updatedAt }). */
+export function parseStoredInspectionDraft(raw: unknown): StoredInspectionDraft | null {
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!record(parsed)) return null;
+
+  const draftSource = record(parsed.draft) ? parsed.draft : parsed.version === 2 ? parsed : null;
+  if (!draftSource) return null;
+
+  const draft = parseInspectionDraft(JSON.stringify(draftSource));
+  const unitPhotos = normalizeUnitPhotos(parsed.unitPhotos);
+  const rawUpdatedAt =
+    typeof parsed.updatedAt === "string" && !Number.isNaN(Date.parse(parsed.updatedAt))
+      ? parsed.updatedAt
+      : draft.updatedAt && !Number.isNaN(Date.parse(draft.updatedAt))
+        ? draft.updatedAt
+        : new Date().toISOString();
+
+  if (isInspectionDraftEmpty(draft) && unitPhotos.length === 0) {
+    return null;
+  }
+
+  return {
+    draft: { ...draft, updatedAt: rawUpdatedAt },
+    unitPhotos,
+    updatedAt: rawUpdatedAt,
+  };
+}
+
+/**
+ * Pick the most recent / complete draft between local device storage and the server draft.
+ * Enables seamless cross-device resume (e.g. phone -> PC) without overwriting newer offline edits.
+ */
+export function pickLatestInspectionDraft(
+  local: InspectionDraft,
+  server: InspectionDraft | null | undefined,
+): InspectionDraft {
+  if (!server || isInspectionDraftEmpty(server)) return local;
+  if (isInspectionDraftEmpty(local)) return server;
+
+  const localTime = local.updatedAt ? Date.parse(local.updatedAt) : Number.NaN;
+  const serverTime = server.updatedAt ? Date.parse(server.updatedAt) : Number.NaN;
+  const hasLocalTime = !Number.isNaN(localTime);
+  const hasServerTime = !Number.isNaN(serverTime);
+
+  if (hasLocalTime && hasServerTime) {
+    return serverTime >= localTime ? server : local;
+  }
+  if (hasServerTime && !hasLocalTime) {
+    const serverConfirmed = server.confirmedItemIds.length;
+    const localConfirmed = local.confirmedItemIds.length;
+    const serverAnswers = Object.keys(server.answers).length;
+    const localAnswers = Object.keys(local.answers).length;
+    if (serverConfirmed >= localConfirmed && serverAnswers >= localAnswers) {
+      return server;
+    }
+    return local;
+  }
+  if (hasLocalTime && !hasServerTime) {
+    return local;
+  }
+
+  if (server.confirmedItemIds.length !== local.confirmedItemIds.length) {
+    return server.confirmedItemIds.length > local.confirmedItemIds.length ? server : local;
+  }
+  if (Object.keys(server.answers).length !== Object.keys(local.answers).length) {
+    return Object.keys(server.answers).length > Object.keys(local.answers).length ? server : local;
+  }
+  return server;
 }
 
 export function confirmedDraftIndex(items: readonly InspectionItem[], draft: InspectionDraft): number {

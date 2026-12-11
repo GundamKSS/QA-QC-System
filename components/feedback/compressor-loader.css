@@ -48,9 +48,13 @@ html[data-display-mode="lite"] .compressor-loader-glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-html[data-display-mode="balanced"] .compressor-loader-centered::backdrop,
-html[data-display-mode="lite"] .compressor-loader-centered::backdrop {
+html[data-display-mode="balanced"] .compressor-loader-centered::backdrop {
   background: rgb(21 39 31 / .35);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-display-mode="lite"] .compressor-loader-centered::backdrop {
+  background: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }

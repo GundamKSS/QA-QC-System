@@ -6,7 +6,16 @@ import {
   rotateAssigneeTargets,
   splitAssigneeTargets,
   stepAssigneeTarget,
+  teamMax,
+  workloadOf,
+  type WorkloadLevel,
 } from "@/lib/plans/rules";
+
+const WORKLOAD_TONE: Record<WorkloadLevel, { text: string; bar: string }> = {
+  LOW: { text: "text-pass", bar: "bg-pass/30 border-r-2 border-pass" },
+  MID: { text: "text-ember-400", bar: "bg-ember-500/30 border-r-2 border-ember-500" },
+  HIGH: { text: "text-fail", bar: "bg-fail/30 border-r-2 border-fail" },
+};
 import type { Inspector } from "@/lib/plans/store";
 import type { QaQueueItem } from "@/lib/qa/queue";
 
@@ -73,11 +82,20 @@ export function AssignQaInspectorsModal({
       ? Math.min(MAX_QA_ASSIGNEES, Math.max(1, totalNeed))
       : MAX_QA_ASSIGNEES;
 
+  const maxOpenUnits = useMemo(() => {
+    const counts = inspectors.map((p) => p.openUnits ?? 0);
+    return Math.max(teamMax(counts), 1);
+  }, [inspectors]);
+
   const filteredInspectors = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return inspectors;
-    return inspectors.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q),
+    const list = !q
+      ? inspectors
+      : inspectors.filter(
+          (p) => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q),
+        );
+    return [...list].sort(
+      (a, b) => (a.openUnits ?? 0) - (b.openUnits ?? 0) || a.openWorkOrders - b.openWorkOrders || a.name.localeCompare(b.name),
     );
   }, [inspectors, query]);
 
@@ -426,14 +444,37 @@ export function AssignQaInspectorsModal({
                       >
                         {selected ? slotIdx + 1 : "+"}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-sm text-ti-50">{person.name}</p>
-                        <p className="font-mono text-[11px] text-ti-400">
-                          {person.code}
-                          {person.openWorkOrders > 0 || (person.openUnits ?? 0) > 0
-                            ? ` · ค้าง ${person.openWorkOrders} ใบ (${person.openUnits ?? 0} เครื่อง)`
-                            : ""}
-                        </p>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="truncate font-medium text-sm text-ti-50">{person.name}</p>
+                          <span className="shrink-0 font-mono text-[11px] text-ti-400">{person.code}</span>
+                        </div>
+                        {(() => {
+                          const openUnits = person.openUnits ?? 0;
+                          const gauge = workloadOf(openUnits, maxOpenUnits, { mode: "max" });
+                          const pct = Math.min(100, Math.max(0, gauge.percent));
+                          const tone = WORKLOAD_TONE[gauge.level];
+                          return (
+                            <div
+                              role="meter"
+                              aria-label={`ภาระงานค้างของ ${person.name}`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={pct}
+                              className="relative flex min-h-6 w-full items-center overflow-hidden rounded-inset border border-carbon-700 bg-carbon-900/90 text-[10.5px]"
+                            >
+                              <div className={`absolute inset-y-0 left-0 transition-all duration-300 ${tone.bar}`} style={{ width: `${pct}%` }} />
+                              <div className="relative z-10 flex w-full items-center justify-between gap-2 px-2 py-0.5 font-medium text-ti-100">
+                                <span className="truncate">
+                                  ค้าง {person.openWorkOrders} ใบ · {openUnits.toLocaleString("th-TH")} เครื่อง
+                                </span>
+                                <span className={`shrink-0 font-mono font-semibold ${tone.text}`}>
+                                  {pct === 0 ? "ว่าง" : `${pct}%`}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </button>
 

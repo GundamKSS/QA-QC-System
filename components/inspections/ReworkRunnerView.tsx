@@ -737,17 +737,32 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
                           })}
                         </div>
 
-                        {fix.fixMethod === "อื่นๆ" && (
+                        <div className="space-y-1 pt-0.5">
+                          <label className="block text-[11px] font-medium text-ti-300">
+                            รายละเอียดวิธีแก้ไขที่ทำจริง
+                            {fix.fixMethod === "อื่นๆ" ? (
+                              <span className="ml-1 text-fail">*</span>
+                            ) : (
+                              <span className="ml-1 font-normal text-ti-400">
+                                (พิมพ์ระบุเพิ่มเติมได้ — ระบบจะดึงไปแสดงใน Report ของเครื่องนี้)
+                              </span>
+                            )}
+                          </label>
                           <input
                             type="text"
+                            maxLength={500}
                             value={fix.fixNote ?? ""}
                             onChange={(e) =>
                               handleFixNoteChange(item.id, defect.defectId, e.target.value)
                             }
-                            placeholder="ระบุวิธีแก้ไขเพิ่มเติม..."
+                            placeholder={
+                              fix.fixMethod === "อื่นๆ"
+                                ? "ระบุวิธีแก้ไขที่ทำจริง (จำเป็น)..."
+                                : "เช่น โป๊วสีฝาข้าง, หยอดกาวขันน็อตใหม่, เปลี่ยนซีลหัวปั๊ม..."
+                            }
                             className="w-full h-9 rounded-control border border-carbon-600 bg-carbon-950 px-3 text-xs text-ti-100 placeholder:text-ti-500 focus:border-ember-500 focus:outline-none"
                           />
-                        )}
+                        </div>
                       </div>
                     );
                   })}

@@ -1,3 +1,5 @@
+import type { StoredInspectionDraft } from "./draft";
+import type { TemplateVersionSummary } from "./template-sync";
 import type {
   EntryMode,
   FailedItemFinding,
@@ -78,13 +80,25 @@ export type SubmitInspectionOutcome =
   | { kind: "not_found"; message: string }
   | { kind: "not_in_progress"; message: string };
 
+export type SyncInspectionTemplateInput = {
+  inspectionId: string;
+  inspectorId: string;
+  targetVersionId: number;
+  draft: StoredInspectionDraft | null;
+  clearDraft?: boolean;
+};
+
 export interface InspectionStore {
   getTemplate(planId: number, role: InspectionRole, versionId?: number): Promise<InspectionTemplateData | null>;
+  getLatestTemplateVersion?(planId: number, role: InspectionRole): Promise<TemplateVersionSummary | null>;
+  syncInspectionTemplate?(input: SyncInspectionTemplateInput): Promise<boolean>;
   getActiveClaims(workOrderId: string): Promise<ActiveClaim[]>;
   getQuota(workOrderId: string): Promise<InspectionQuota | null>;
   findInspection(id: string): Promise<StoredInspection | null>;
   claimUnit(input: NewClaimInput): Promise<ClaimOutcome>;
   cancelClaim(inspectionId: string, inspectorId: string): Promise<boolean>;
+  saveDraft?(inspectionId: string, inspectorId: string, payload: StoredInspectionDraft): Promise<boolean>;
+  getDraft?(inspectionId: string, inspectorId: string): Promise<StoredInspectionDraft | null>;
   submitResult(input: CompletedInspectionInput): Promise<SubmitInspectionOutcome>;
   getPendingReworks(inspectorId?: string | null): Promise<PendingReworkItem[]>;
   getReworkDetails(inspectionId: string): Promise<ReworkDetails | null>;
@@ -275,6 +289,7 @@ export type MemoryInspectionStore = InspectionStore & {
 /** In-memory inspection store for development, demonstration, and tests. */
 export function createMemoryInspectionStore(): MemoryInspectionStore {
   const inspections = new Map<string, StoredInspection>();
+  const drafts = new Map<string, StoredInspectionDraft>();
   // Work order status: id -> { qtyNeed, qtyDone }
   const workOrders = new Map<string, { qtyNeed: number; qtyDone: number }>();
   const versions = new Map<string, InspectionTemplateData>();
@@ -479,6 +494,59 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       if (item.inspectorId !== inspectorId) return false;
 
       item.status = "CANCELLED";
+      drafts.delete(inspectionId);
+      return true;
+    },
+
+    async saveDraft(
+      inspectionId: string,
+      inspectorId: string,
+      payload: StoredInspectionDraft,
+    ): Promise<boolean> {
+      const item = inspections.get(inspectionId);
+      if (!item || item.status !== "IN_PROGRESS") return false;
+      if (item.inspectorId !== inspectorId) return false;
+      drafts.set(inspectionId, payload);
+      return true;
+    },
+
+    async getDraft(
+      inspectionId: string,
+      inspectorId: string,
+    ): Promise<StoredInspectionDraft | null> {
+      const item = inspections.get(inspectionId);
+      if (!item || item.status !== "IN_PROGRESS") return null;
+      if (item.inspectorId !== inspectorId) return null;
+      return drafts.get(inspectionId) ?? null;
+    },
+
+    async getLatestTemplateVersion(
+      planId: number,
+      role: InspectionRole,
+    ): Promise<TemplateVersionSummary | null> {
+      const tpl = await this.getTemplate(planId, role);
+      if (!tpl) return null;
+      return {
+        templateId: tpl.template.id,
+        templateCode: tpl.template.code,
+        templateName: tpl.template.name,
+        versionId: tpl.template.versionId,
+        versionNo: tpl.template.versionNo,
+        publishedAt: null,
+        publishedByName: null,
+      };
+    },
+
+    async syncInspectionTemplate(input: SyncInspectionTemplateInput): Promise<boolean> {
+      const item = inspections.get(input.inspectionId);
+      if (!item || item.status !== "IN_PROGRESS") return false;
+      if (item.inspectorId !== input.inspectorId) return false;
+      item.templateVersionId = input.targetVersionId;
+      if (input.clearDraft) {
+        drafts.delete(input.inspectionId);
+      } else if (input.draft) {
+        drafts.set(input.inspectionId, input.draft);
+      }
       return true;
     },
 
@@ -499,6 +567,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       item.suggestedAction = input.suggestedAction;
       item.answers = input.answers;
       item.unitPhotos = input.unitPhotos ?? [];
+      drafts.delete(input.inspectionId);
 
       const wo = workOrders.get(input.workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
       wo.qtyDone += 1;

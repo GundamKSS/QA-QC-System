@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronRightIcon, JobsIcon, PlansIcon, SearchIcon, WarningIcon } from "@/components/dom/Icons";
 import { LoadError } from "@/components/feedback/LoadError";
 import { ChecklistBadge, Deadline, ProgressBadge, planProgress, QcBar } from "@/components/plans/PlanBits";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { ShellLink } from "@/components/shell/ShellLink";
 import type { HomeDashboardPayload } from "@/lib/plans/home";
 import { HOME_RECENT_LIMIT } from "@/lib/plans/home-query";
@@ -27,19 +28,89 @@ type Props = {
  * they are separate top-level pieces, as before, because `.home-enter` staggers its direct children.
  */
 export function HomeDashboard({ query, seesPlans }: Props) {
+  const { collapse } = useDynamicIslandActions();
   const { data, loading, error, reload } = useHomeDashboard(query);
   if (!data && error) return <LoadError message={error} onRetry={reload} />;
 
+  const summary = data?.summary;
   const dimmed = loading && data !== null ? "opacity-60" : "";
   return (
     <>
+      <PageIsland
+        back={null}
+        title="ภาพรวมงานตรวจ"
+        statusBadge={
+          summary
+            ? summary.overdue > 0
+              ? { label: `เลยกำหนด ${summary.overdue}`, tone: "danger", pulse: true }
+              : summary.deadlineSoon > 0
+                ? { label: `ใกล้ครบกำหนด ${summary.deadlineSoon}`, tone: "warning", pulse: true }
+                : { label: `เปิดอยู่ ${summary.live} แผน`, tone: "info" }
+            : undefined
+        }
+        hideExpandButton
+        primaryAction={
+          seesPlans
+            ? { label: "เปิดแผน", shortLabel: "เปิดแผน", href: "/plans/new", icon: "plus" }
+            : { label: "ใบงาน", shortLabel: "ใบงาน", href: "/jobs", icon: "arrow" }
+        }
+        expandedContent={
+          <div className="space-y-2.5 text-xs">
+            {summary && (
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-ti-300">
+                <span>เปิดอยู่ <strong className="font-mono text-ti-100">{summary.live}</strong></span>
+                <span>·</span>
+                <span>QC <strong className="font-mono text-ti-100">{summary.qcDone}/{summary.qcRequired}</strong></span>
+                {summary.waitingGoods > 0 && (
+                  <>
+                    <span>·</span>
+                    <span className="text-amber-700">รอของ {summary.waitingGoods}</span>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {seesPlans && (
+                <ShellLink
+                  href="/plans"
+                  onClick={collapse}
+                  className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+                >
+                  รายการแผน →
+                </ShellLink>
+              )}
+              <ShellLink
+                href="/reports"
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                รายงานผลตรวจ →
+              </ShellLink>
+              <ShellLink
+                href="/qa-queue"
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                คิวสุ่ม QA →
+              </ShellLink>
+              <ShellLink
+                href="/jobs"
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                ใบงาน →
+              </ShellLink>
+            </div>
+          </div>
+        }
+      />
       {error && <LoadError message={error} onRetry={reload} />}
       <div
         aria-busy={loading}
         {...(data ? {} : { role: "status", "aria-label": "กำลังโหลดภาพรวม" })}
         className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 transition-opacity ${dimmed}`}
       >
-        {data ? <Kpis summary={data.summary} /> : <KpiPlaceholders />}
+        {data ? <Kpis summary={data.summary} seesPlans={seesPlans} /> : <KpiPlaceholders />}
       </div>
 
       {seesPlans && (
@@ -52,11 +123,13 @@ export function HomeDashboard({ query, seesPlans }: Props) {
   );
 }
 
-function Kpis({ summary }: { summary: HomeDashboardPayload["summary"] }) {
+function Kpis({ summary, seesPlans }: { summary: HomeDashboardPayload["summary"]; seesPlans: boolean }) {
   const progress = summary.qcRequired ? Math.min(100, Math.round((summary.qcDone / summary.qcRequired) * 100)) : 0;
+  const plansHref = seesPlans ? "/plans" : undefined;
+  const deadlineHref = seesPlans ? "/plans?sort=deadline" : undefined;
   return (
     <>
-      <Kpi label="แผนตรวจที่เปิดอยู่" icon={<PlansIcon className="size-4.5" />} iconTone="text-ember-400">
+      <Kpi href={plansHref} label="แผนตรวจที่เปิดอยู่" icon={<PlansIcon className="size-4.5" />} iconTone="text-ember-400">
         <div className="flex items-baseline gap-2">
           <span className="font-mono text-3xl font-semibold text-ti-50">{summary.live}</span>
           <span className="text-xs text-ti-400">แผนงาน</span>
@@ -64,7 +137,7 @@ function Kpis({ summary }: { summary: HomeDashboardPayload["summary"] }) {
         <p className="text-xs text-ti-400 mt-1">ยังไม่เริ่มตรวจ {summary.notStarted} · เสร็จแล้ว {summary.completed}</p>
       </Kpi>
 
-      <Kpi label="ความคืบหน้า QC (แผนที่เปิดอยู่)" icon={<JobsIcon className="size-4.5" />} iconTone="text-ti-200">
+      <Kpi href={plansHref} label="ความคืบหน้า QC (แผนที่เปิดอยู่)" icon={<JobsIcon className="size-4.5" />} iconTone="text-ti-200">
         <div className="flex items-baseline gap-2">
           <span className="font-mono text-3xl font-semibold text-ti-50">{summary.qcDone}</span>
           <span className="text-xs text-ti-400">/ {summary.qcRequired} เครื่อง ({progress}%)</span>
@@ -72,7 +145,7 @@ function Kpis({ summary }: { summary: HomeDashboardPayload["summary"] }) {
         <QcBar done={summary.qcDone} required={summary.qcRequired} className="mt-2 w-full" />
       </Kpi>
 
-      <Kpi label="ใกล้ครบกำหนด 90 วัน" icon={<WarningIcon className="size-4.5" />} iconTone="text-ember-400">
+      <Kpi href={deadlineHref} label="ใกล้ครบกำหนด 90 วัน" icon={<WarningIcon className="size-4.5" />} iconTone="text-ember-400">
         <div className="flex items-baseline gap-2">
           <span className={`font-mono text-3xl font-semibold ${summary.deadlineSoon ? "text-ember-400" : "text-ti-50"}`}>{summary.deadlineSoon}</span>
           <span className="text-xs text-ti-400">แผน</span>
@@ -80,7 +153,7 @@ function Kpis({ summary }: { summary: HomeDashboardPayload["summary"] }) {
         <p className="text-xs text-ti-400 mt-1">Invoice ที่เหลือไม่เกิน {DEADLINE_SOON_DAYS} วัน</p>
       </Kpi>
 
-      <Kpi label="เลยกำหนด / รอของ" icon={<WarningIcon className="size-4.5" />} iconTone="text-fail">
+      <Kpi href={deadlineHref} label="เลยกำหนด / รอของ" icon={<WarningIcon className="size-4.5" />} iconTone="text-fail">
         <div className="flex items-baseline gap-2">
           <span className={`font-mono text-3xl font-semibold ${summary.overdue ? "text-fail" : "text-ti-50"}`}>{summary.overdue}</span>
           <span className="text-xs text-ti-400">แผนเลยกำหนด</span>
@@ -91,15 +164,25 @@ function Kpis({ summary }: { summary: HomeDashboardPayload["summary"] }) {
   );
 }
 
-function Kpi({ label, icon, iconTone, children }: { label: string; icon: ReactNode; iconTone: string; children: ReactNode }) {
-  return (
-    <div className={`${cardClass} home-kpi p-4.5 space-y-3`}>
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-ti-400 font-medium">{label}</span>
-        <div className={`size-8 rounded-control bg-carbon-700 border border-carbon-600 grid place-items-center ${iconTone}`}>{icon}</div>
+function Kpi({ href, label, icon, iconTone, children }: { href?: string; label: string; icon: ReactNode; iconTone: string; children: ReactNode }) {
+  const className = `${cardClass} home-kpi p-4.5 space-y-3`;
+  const content = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 flex-1 text-xs text-ti-400 font-medium">{label}</span>
+        <div aria-hidden="true" className={`size-8 shrink-0 rounded-control bg-carbon-700 border border-carbon-600 grid place-items-center ${iconTone}`}>{icon}</div>
+        {href && <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-ember-400" />}
       </div>
       <div>{children}</div>
-    </div>
+    </>
+  );
+
+  if (!href) return <div className={className}>{content}</div>;
+
+  return (
+    <ShellLink href={href} className={`${className} block touch-manipulation transition-colors hover:border-ember-500/70 active:bg-carbon-700/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember-500`}>
+      {content}
+    </ShellLink>
   );
 }
 

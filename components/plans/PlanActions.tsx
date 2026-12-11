@@ -23,7 +23,7 @@ export function CancelPlanButton({ planId, planNo }: { planId: number; planNo: s
       <button
         type="button"
         onClick={() => dialogRef.current?.showModal()}
-        className="h-11 rounded-control border border-fail/60 px-4 text-sm text-fail hover:bg-fail/10"
+        className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-control border border-fail/55 bg-carbon-800 px-3 text-xs font-medium text-fail hover:bg-fail/10 transition-colors cursor-pointer"
       >
         ยกเลิกแผน
       </button>
@@ -241,12 +241,13 @@ export function EditPlanButton({
       <button
         type="button"
         onClick={openModal}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-carbon-700 bg-carbon-800 px-3 py-1.5 text-xs font-medium text-ti-200 hover:border-ember-500/50 hover:bg-carbon-700 hover:text-ti-50 transition-colors cursor-pointer"
+        className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border border-carbon-700 bg-carbon-800 px-3 text-xs font-medium text-ti-200 hover:border-ember-500/50 hover:bg-carbon-700 hover:text-ti-50 transition-colors cursor-pointer"
       >
-        <svg className="h-4 w-4 text-ember-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg className="h-3.5 w-3.5 shrink-0 text-ember-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
         </svg>
-        <span>แก้ไขข้อมูลแผน</span>
+        <span className="sm:hidden">แก้ไขแผน</span>
+        <span className="hidden sm:inline">แก้ไขข้อมูลแผน</span>
       </button>
 
       <dialog

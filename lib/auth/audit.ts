@@ -4,7 +4,7 @@ import { dbConfigured } from "@/lib/db/config";
 import { toAuditRow } from "@/lib/db/audit-row";
 import { insertAuditRow } from "@/lib/db/audit-log";
 
-type AuditAction =
+export type AuditAction =
   | "login.success"
   | "login.failure"
   /** The failure that engaged the lock (logged right after its `login.failure`). */
@@ -32,6 +32,14 @@ type AuditAction =
   | "plan.edit"
   | "plan.submit_to_qa"
   | "report.defect_summary"
+  | "report.export_excel"
+  | "reports.export_excel"
+  | "report.qc_review"
+  | "report.submit_review"
+  | "report.approve"
+  | "report.reopen"
+  | "report.return_unit"
+  | "report.send_email"
   | "qa.set_aql_level"
   | "qa.accept_plan"
   | "qa.assign_inspectors"
@@ -46,6 +54,7 @@ type AuditAction =
   | "unit_inspection.cancel_claim"
   | "unit_inspection.submit"
   | "unit_inspection.rework"
+  | "unit_inspection.template_sync"
   | "user.create"
   | "user.update"
   | "user.roles_change"

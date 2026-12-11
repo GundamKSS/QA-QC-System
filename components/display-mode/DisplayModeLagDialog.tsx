@@ -5,8 +5,6 @@ import {
   DISPLAY_MODE_COPY,
   DISPLAY_MODE_OPTIONS,
   type DisplayPreference,
-  type LagPromptReason,
-  type LagPromptRecommendation,
 } from "@/lib/display-mode/rules";
 import {
   dismissDisplayLagPrompt,
@@ -25,39 +23,9 @@ const CHOICE_LABELS: Record<DisplayPreference, string> = {
   full: DISPLAY_MODE_COPY.lagPromptChoiceFullLabel,
 };
 
-function promptCopy(
-  reason: LagPromptReason | null,
-  recommended: LagPromptRecommendation,
-): { title: string; description: string } {
-  if (reason === "hardware-spec") {
-    return recommended === "auto"
-      ? {
-          title: DISPLAY_MODE_COPY.hardwareAutoTitle,
-          description: DISPLAY_MODE_COPY.hardwareAutoDescription,
-        }
-      : {
-          title: DISPLAY_MODE_COPY.hardwareLiteTitle,
-          description: DISPLAY_MODE_COPY.hardwareLiteDescription,
-        };
-  }
-  return recommended === "auto"
-    ? {
-        title: DISPLAY_MODE_COPY.lagAutoTitle,
-        description: DISPLAY_MODE_COPY.lagAutoDescription,
-      }
-    : {
-        title: DISPLAY_MODE_COPY.lagLiteTitle,
-        description: DISPLAY_MODE_COPY.lagLiteDescription,
-      };
-}
-
-/**
- * Lightweight native `<dialog>` shown on first visit for low/mid-spec devices or when
- * runtime stutter is detected while running in default `"full"` display mode, letting
- * the user choose how this device should render for the current and future visits.
- */
+/** Ask the user before changing the full display mode in response to lag. */
 export function DisplayModeLagDialog() {
-  const { lagPromptOpen, lagPromptReason, lagPromptRecommended } = useDisplayMode();
+  const { lagPromptOpen } = useDisplayMode();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const recommendedBtnRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -82,9 +50,7 @@ export function DisplayModeLagDialog() {
 
   if (!lagPromptOpen) return null;
 
-  const { title, description } = promptCopy(lagPromptReason, lagPromptRecommended);
-  const orderedChoices: readonly DisplayPreference[] =
-    lagPromptRecommended === "auto" ? ["auto", "lite", "full"] : ["lite", "auto", "full"];
+  const orderedChoices: readonly DisplayPreference[] = ["auto", "lite", "full"];
 
   return (
     <dialog
@@ -126,17 +92,17 @@ export function DisplayModeLagDialog() {
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <h2 id={titleId} className="text-base font-semibold leading-snug text-ti-50">
-            {title}
+            {DISPLAY_MODE_COPY.lagAutoTitle}
           </h2>
           <p id={descId} className="text-xs leading-relaxed text-ti-300">
-            {description}
+            {DISPLAY_MODE_COPY.lagAutoDescription}
           </p>
         </div>
       </div>
 
       <div className="space-y-2 px-5 pb-4">
         {orderedChoices.map((choiceValue) => {
-          const isRecommended = choiceValue === lagPromptRecommended;
+          const isRecommended = choiceValue === "auto";
           return (
             <button
               key={choiceValue}

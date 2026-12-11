@@ -313,7 +313,12 @@ export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) 
           <PageIsland
             back={{ href: "/home", label: "หน้าหลัก" }}
             title="คิวสุ่มตรวจ QA"
-            countLabel={`${filteredQueue.length} รายการ`}
+            statusBadge={
+              data.missingAqlCount > 0
+                ? { label: `ไม่มี AQL ${data.missingAqlCount}`, tone: "danger", pulse: true }
+                : { label: `${filteredQueue.length} รายการ`, tone: "info" }
+            }
+            hideExpandButton
             expandIcon="filter"
             expandLabel="กรองสถานะคิวงาน QA"
             activeFilterCount={activeFilter === "all" ? 0 : 1}
@@ -322,6 +327,12 @@ export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) 
                 ? undefined
                 : chips.find((chip) => chip.key === activeFilter)?.label
             }
+            primaryAction={{
+              label: "รายงาน",
+              shortLabel: "รายงาน",
+              href: "/reports",
+              icon: "arrow",
+            }}
             expandedContent={
               <div className="flex flex-wrap gap-1.5">
                 {chips.map((chip) => {

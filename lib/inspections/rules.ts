@@ -130,7 +130,7 @@ export function evalUnitResult(
   const failedItems: { item: InspectionItem; answer: ItemAnswer }[] = [];
 
   for (const item of items) {
-    if (item.inputType !== "PASS_FAIL") continue;
+    if (item.inputType === "DISPLAY") continue;
     const answer = answers[item.id];
     if (answer?.status === "FAIL") {
       failedItems.push({ item, answer });
@@ -355,7 +355,13 @@ export function formatMeasurementSummaryBadge(
   const config = getStepMeasurementConfig(item);
   if (!config) {
     if (rawValue && rawValue.trim()) {
-      return `${rawValue.trim()}${item.inputType === "NUMBER" ? " bar" : ""}`;
+      const trimmed = rawValue.trim();
+      if (item.inputType !== "NUMBER") return trimmed;
+      const hint = `${item.title} ${item.helpText ?? ""}`;
+      if (/แรงดัน|pressure|\bbar\b/i.test(hint)) return `${trimmed} bar`;
+      if (/กระแส|แอมป์|\bamp\b|\bol\b/i.test(hint)) return `${trimmed} A`;
+      if (/สายพาน|ความตึง|\bbelt\b|\bmm\b/i.test(hint)) return `${trimmed} mm`;
+      return trimmed;
     }
     return null;
   }
@@ -396,62 +402,61 @@ export function missingEvidenceForItem(
   const missing: string[] = [];
   if (!answer || !answer.status) return missing;
 
-  if (item.inputType === "PASS_FAIL") {
-    if (answer.status === "FAIL") {
-      const defects = answer.defects ?? [];
-      const photos = answer.photos ?? [];
+  if (item.inputType === "DISPLAY") return missing;
 
-      if (defects.length === 0) {
-        missing.push("เลือกอาการอย่างน้อย 1 อาการ");
-      }
+  if (answer.status === "FAIL") {
+    const defects = answer.defects ?? [];
+    const photos = answer.photos ?? [];
 
-      // Check mandatory photo evidence for defects
-      if (defects.length > 0) {
-        const defectsWithoutPhotos = defects.filter((d) => {
-          const hasDirectPhoto = Boolean(d.photos && d.photos.length > 0);
-          const hasLinkedPhoto = photos.some(
-            (p) => p.defectId === d.defectId && (!d.part || !p.part || p.part === d.part),
-          );
-          // Legacy backward compatibility: unlinked photo pool if total photos >= defects
-          const hasLegacyPhoto = photos.some((p) => !p.defectId);
-          return !hasDirectPhoto && !hasLinkedPhoto && !hasLegacyPhoto;
-        });
+    if (defects.length === 0) {
+      missing.push("เลือกอาการอย่างน้อย 1 อาการ");
+    }
 
-        if (defectsWithoutPhotos.length > 0) {
-          if (defectsWithoutPhotos.length === 1) {
-            const d = defectsWithoutPhotos[0];
-            missing.push(`ถ่ายรูปหลักฐานอย่างน้อย 1 รูป (จุดที่พบ: ${d.nameTh}${d.part ? ` - ${d.part}` : ""})`);
-          } else {
-            missing.push(`ถ่ายรูปหลักฐานอย่างน้อย 1 รูปสำหรับแต่ละจุด (ยังขาด ${defectsWithoutPhotos.length} จุด)`);
-          }
-        }
-      } else if (photos.length === 0) {
-        missing.push("ถ่ายรูปหลักฐานอย่างน้อย 1 รูป");
-      }
+    // Check mandatory photo evidence for defects
+    if (defects.length > 0) {
+      const defectsWithoutPhotos = defects.filter((d) => {
+        const hasDirectPhoto = Boolean(d.photos && d.photos.length > 0);
+        const hasLinkedPhoto = photos.some(
+          (p) => p.defectId === d.defectId && (!d.part || !p.part || p.part === d.part),
+        );
+        // Legacy backward compatibility: unlinked photo pool if total photos >= defects
+        const hasLegacyPhoto = photos.some((p) => !p.defectId);
+        return !hasDirectPhoto && !hasLinkedPhoto && !hasLegacyPhoto;
+      });
 
-      const defectsMissingValue = defects.filter(
-        (d) => d.requiresValue && !d.measuredValue?.trim(),
-      );
-      if (defectsMissingValue.length > 0) {
-        if (defectsMissingValue.length === 1) {
-          const d = defectsMissingValue[0];
-          missing.push(`กรอกค่าที่วัดได้ (${d.nameTh}${d.valueHint ? ` — ${d.valueHint}` : ""})`);
+      if (defectsWithoutPhotos.length > 0) {
+        if (defectsWithoutPhotos.length === 1) {
+          const d = defectsWithoutPhotos[0];
+          missing.push(`ถ่ายรูปหลักฐานอย่างน้อย 1 รูป (จุดที่พบ: ${d.nameTh}${d.part ? ` - ${d.part}` : ""})`);
         } else {
-          missing.push(`กรอกค่าที่วัดได้ให้ครบ (ยังขาด ${defectsMissingValue.length} อาการ)`);
+          missing.push(`ถ่ายรูปหลักฐานอย่างน้อย 1 รูปสำหรับแต่ละจุด (ยังขาด ${defectsWithoutPhotos.length} จุด)`);
         }
       }
+    } else if (photos.length === 0) {
+      missing.push("ถ่ายรูปหลักฐานอย่างน้อย 1 รูป");
+    }
 
-      const videoRequired =
-        item.videoRule === "ALWAYS" ||
-        item.videoRule === "ON_FAIL" ||
-        defects.some((d) => d.requiresVideo);
-
-      if (videoRequired && !answer.video) {
-        missing.push("ถ่ายวิดีโอสั้น ≤ 20 วินาที");
+    const defectsMissingValue = defects.filter(
+      (d) => d.requiresValue && !d.measuredValue?.trim(),
+    );
+    if (defectsMissingValue.length > 0) {
+      if (defectsMissingValue.length === 1) {
+        const d = defectsMissingValue[0];
+        missing.push(`กรอกค่าที่วัดได้ (${d.nameTh}${d.valueHint ? ` — ${d.valueHint}` : ""})`);
+      } else {
+        missing.push(`กรอกค่าที่วัดได้ให้ครบ (ยังขาด ${defectsMissingValue.length} อาการ)`);
       }
     }
-    // When status === "NORMAL" (Pass), no photo, video, or remark is required.
-  } else {
+
+    const videoRequired =
+      item.videoRule === "ALWAYS" ||
+      item.videoRule === "ON_FAIL" ||
+      defects.some((d) => d.requiresVideo);
+
+    if (videoRequired && !answer.video) {
+      missing.push("ถ่ายวิดีโอสั้น ≤ 20 วินาที");
+    }
+  } else if (item.inputType !== "PASS_FAIL" && answer.status !== "NA") {
     if (item.photoRule === "ALWAYS" && (answer.photos ?? []).length === 0) {
       missing.push("ถ่ายรูปหลักฐานอย่างน้อย 1 รูป (หัวข้อนี้บังคับถ่ายรูปทุกครั้ง)");
     }
@@ -459,6 +464,7 @@ export function missingEvidenceForItem(
       missing.push("ถ่ายวิดีโอสั้น ≤ 20 วินาที (หัวข้อนี้บังคับวิดีโอทุกครั้ง)");
     }
   }
+  // When status === "NORMAL" (Pass) on PASS_FAIL or status === "NA", no photo, video, or remark is required.
 
   return missing;
 }
@@ -497,17 +503,21 @@ export function isItemDone(item: InspectionItem, answer?: ItemAnswer | null): bo
   }
 
   if (item.inputType === "NUMBER") {
+    if (answer?.status === "NA") return true;
     const val = answer?.value?.trim();
     const hasValidValue = Boolean(val && val.length > 0 && !Number.isNaN(Number(val)));
     if (item.isRequired && !hasValidValue) return false;
+    if (missingEvidenceForItem(item, answer).length > 0) return false;
     if (item.photoRule === "ALWAYS" && (answer?.photos ?? []).length === 0) return false;
     if (item.videoRule === "ALWAYS" && !answer?.video) return false;
     return true;
   }
 
   if (item.inputType === "TEXT") {
+    if (answer?.status === "NA") return true;
     const hasValue = Boolean(answer?.value && answer.value.trim().length > 0);
     if (item.isRequired && !hasValue) return false;
+    if (missingEvidenceForItem(item, answer).length > 0) return false;
     if (item.photoRule === "ALWAYS" && (answer?.photos ?? []).length === 0) return false;
     if (item.videoRule === "ALWAYS" && !answer?.video) return false;
     return true;
@@ -535,7 +545,7 @@ export function leaveBlockReason(
   item: InspectionItem,
   answer?: ItemAnswer | null,
 ): string | null {
-  if (item.inputType !== "PASS_FAIL" || answer?.status !== "FAIL") return null;
+  if (item.inputType === "DISPLAY" || answer?.status !== "FAIL") return null;
   const missing = missingEvidenceForItem(item, answer);
   if (missing.length === 0) return null;
   return `หัวข้อ ${item.seq}: ${missing.join(" และ ")} ก่อนไปหัวข้ออื่น`;

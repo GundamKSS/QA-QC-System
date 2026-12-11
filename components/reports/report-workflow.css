@@ -1,0 +1,67 @@
+.report-workflow-step {
+  position: relative;
+  overflow: hidden;
+  min-height: 3.25rem;
+}
+
+.report-workflow-current-marker {
+  position: relative;
+  margin: 0 3px;
+}
+
+.report-workflow-current-marker::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 2px solid color-mix(in srgb, var(--color-ember-500) 20%, transparent);
+  border-top-color: var(--color-ember-500);
+  border-right-color: var(--color-ember-500);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: report-workflow-orbit 3s linear infinite;
+}
+
+@keyframes report-workflow-orbit {
+  to { transform: rotate(360deg); }
+}
+
+.report-workflow-track {
+  position: absolute;
+  inset: auto 0.75rem 0.25rem;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  pointer-events: none;
+}
+
+.report-workflow-track::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, currentColor, transparent);
+  opacity: 0.8;
+  /* A quiet directional cue stays within the actual current stage. */
+  animation: report-workflow-flow 3.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes report-workflow-flow {
+  0% { transform: translateX(-100%); opacity: 0; }
+  15% { opacity: 0.8; }
+  75% { opacity: 0.8; }
+  90%, 100% { transform: translateX(350%); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .report-workflow-current-marker::after {
+    animation: none;
+  }
+
+  .report-workflow-track::after {
+    animation: none;
+    transform: translateX(75%);
+    opacity: 0.55;
+  }
+}

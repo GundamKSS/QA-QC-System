@@ -23,6 +23,8 @@ import { EvidenceCapture } from "./EvidenceCapture";
 
 export type DefectCheckChoice = "PASS" | "NG" | "NA";
 
+const QUICK_NUMBER_PRESETS = ["7.5", "8.0", "8.5", "9.0", "10.0", "12.0"] as const;
+
 export function defectRowKey(defect: SelectedDefect, index?: number): string {
   if (defect.itemDefectId != null) return `id:${defect.itemDefectId}`;
   return `d:${defect.defectId}::${defect.part ?? ""}::${index ?? ""}`;
@@ -82,11 +84,33 @@ export function TopicDefectChecklist({
     [availableDefects, checks],
   );
 
+  const isAllNa = answer.status === "NA";
+  const trimmedValue = answer.value?.trim() ?? "";
+  const isMissingRequiredNumber =
+    !measurementConfig &&
+    item.inputType === "NUMBER" &&
+    item.isRequired &&
+    !isAllNa &&
+    (!trimmedValue || Number.isNaN(Number(trimmedValue)));
+  const isMissingRequiredText =
+    !measurementConfig &&
+    item.inputType === "TEXT" &&
+    item.isRequired &&
+    !isAllNa &&
+    !trimmedValue;
+  const needsTopicMediaCapture =
+    item.inputType !== "PASS_FAIL" &&
+    !isAllNa &&
+    (item.photoRule === "ALWAYS" || item.videoRule === "ALWAYS");
+  const missingTopicMedia = (item.photoRule === "ALWAYS" && !answer.photos?.length) ||
+    (item.videoRule === "ALWAYS" && !answer.video);
+
   function deriveAnswer(
     nextChecks: Record<string, DefectCheckChoice>,
     nextDefects: SelectedDefect[],
     nextVideo: InspectionVideo | null | undefined = answer.video,
     nextValue: string | null | undefined = answer.value,
+    nextPhotos: InspectionPhoto[] | undefined = answer.photos,
   ): ItemAnswer {
     const allChecked = availableDefects.every((d, idx) => Boolean(nextChecks[defectRowKey(d, idx)]));
     const anyNg = nextDefects.length > 0;
@@ -108,7 +132,7 @@ export function TopicDefectChecklist({
       status: nextStatus,
       value: nextValue ?? null,
       defects: nextDefects,
-      photos: syncDefectPhotos(nextDefects, answer.photos ?? []),
+      photos: syncDefectPhotos(nextDefects, nextPhotos ?? []),
       video: nextVideo ?? null,
     };
   }
@@ -159,6 +183,17 @@ export function TopicDefectChecklist({
     const nextMap = { ...measurementValues, [fieldKey]: fieldValue };
     const formatted = formatStepMeasurements(measurementConfig, nextMap);
     const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, formatted);
+    onChecksChange(checks, nextAnswer);
+  }
+
+  function handleDirectValueChange(rawValue: string) {
+    const nextValue = rawValue.length > 0 ? rawValue : null;
+    const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, nextValue);
+    onChecksChange(checks, nextAnswer);
+  }
+
+  function handleTopicPhotosChange(nextPhotos: InspectionPhoto[]) {
+    const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, answer.value, nextPhotos);
     onChecksChange(checks, nextAnswer);
   }
 
@@ -299,6 +334,134 @@ export function TopicDefectChecklist({
         </div>
       )}
 
+      {/* Direct NUMBER Input when template item is configured as NUMBER alongside defects */}
+      {!measurementConfig && item.inputType === "NUMBER" && (
+        <div
+          data-inspection-incomplete={isMissingRequiredNumber ? "true" : undefined}
+          tabIndex={isMissingRequiredNumber ? -1 : undefined}
+          className={`scroll-mt-16 rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+            isMissingRequiredNumber
+              ? "border-ember-500/70 bg-ember-500/5"
+              : "border-carbon-600/80 bg-carbon-900/60"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor={`topic-num-${item.id}`}
+              className="text-xs font-semibold text-ti-100 block"
+            >
+              ค่าที่วัดได้ ({item.title})
+              {item.isRequired && !isAllNa ? (
+                <span className="ml-1 text-fail">*</span>
+              ) : (
+                <span className="ml-1.5 font-normal text-ti-400">(ไม่บังคับ)</span>
+              )}
+            </label>
+            {isMissingRequiredNumber && (
+              <span className="text-[11px] font-medium text-ember-400">
+                กรุณากรอกค่าตัวเลขก่อนยืนยันหัวข้อนี้
+              </span>
+            )}
+            {isAllNa && (
+              <span className="text-[11px] text-ti-400">
+                ไม่บังคับกรอกค่า เนื่องจากทุกรายการเป็น N/A
+              </span>
+            )}
+          </div>
+          {isPressureStep && (
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_NUMBER_PRESETS.map((preset) => {
+                const active = (answer.value ?? "").trim() === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic("tap");
+                      handleDirectValueChange(active ? "" : preset);
+                    }}
+                    className={`min-h-10 rounded-control border px-3 font-mono text-xs sm:text-sm transition-colors cursor-pointer ${
+                      active
+                        ? "border-ember-500 bg-ember-500 text-white font-bold"
+                        : "border-carbon-600 bg-carbon-800 text-ti-200 hover:border-carbon-500"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <input
+            id={`topic-num-${item.id}`}
+            type="number"
+            required={item.isRequired && !isAllNa}
+            aria-invalid={isMissingRequiredNumber || undefined}
+            inputMode="decimal"
+            step="any"
+            value={answer.value ?? ""}
+            onChange={(e) => handleDirectValueChange(e.target.value)}
+            placeholder={item.helpText?.trim() || "กรอกค่าตัวเลข เช่น 8.0"}
+            className="h-11 w-full min-w-0 rounded-xl border border-carbon-600 bg-carbon-800 px-3.5 font-mono text-base text-ti-50 placeholder:text-ti-500 focus:outline-none focus:ring-2 focus:ring-ember-500"
+          />
+        </div>
+      )}
+
+      {/* Direct TEXT Input when template item is configured as TEXT alongside defects */}
+      {!measurementConfig && item.inputType === "TEXT" && (
+        <div
+          data-inspection-incomplete={isMissingRequiredText ? "true" : undefined}
+          tabIndex={isMissingRequiredText ? -1 : undefined}
+          className={`scroll-mt-16 rounded-2xl border p-3.5 space-y-2 transition-colors ${
+            isMissingRequiredText
+              ? "border-ember-500/70 bg-ember-500/5"
+              : "border-carbon-600/80 bg-carbon-900/60"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor={`topic-text-${item.id}`}
+              className="text-xs font-semibold text-ti-100 block"
+            >
+              ข้อสังเกต / หมายเหตุ
+              {item.isRequired && !isAllNa && <span className="ml-1 text-fail">*</span>}
+            </label>
+            {isMissingRequiredText && (
+              <span className="text-[11px] font-medium text-ember-400">
+                กรุณากรอกข้อความก่อนยืนยันหัวข้อนี้
+              </span>
+            )}
+          </div>
+          <textarea
+            id={`topic-text-${item.id}`}
+            rows={2}
+            value={answer.value ?? ""}
+            onChange={(e) => handleDirectValueChange(e.target.value)}
+            placeholder="ระบุข้อสังเกตหรือค่าที่บันทึก..."
+            className="w-full min-w-0 rounded-xl border border-carbon-600 bg-carbon-800 p-3 text-base sm:text-sm text-ti-50 placeholder:text-ti-500 focus:outline-none focus:ring-2 focus:ring-ember-500"
+          />
+        </div>
+      )}
+
+      {/* Topic-level required photo/video capture when a non-PASS_FAIL topic mandates ALWAYS media */}
+      {needsTopicMediaCapture && (
+        <div
+          data-inspection-incomplete={missingTopicMedia ? "true" : undefined}
+          tabIndex={missingTopicMedia ? -1 : undefined}
+          className="scroll-mt-16 rounded-2xl border border-carbon-600/80 bg-carbon-900/60 p-3.5"
+        >
+          <EvidenceCapture
+            photos={answer.photos ?? []}
+            video={answer.video}
+            missingNotes={[]}
+            requiresPhoto={item.photoRule === "ALWAYS"}
+            requiresVideo={item.videoRule === "ALWAYS"}
+            onPhotosChange={handleTopicPhotosChange}
+            onVideoChange={handleVideoChange}
+          />
+        </div>
+      )}
+
       {/* Defect List Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs sm:text-sm font-semibold text-ti-200">
@@ -329,14 +492,18 @@ export function TopicDefectChecklist({
           const missingPhoto = choice === "NG" && photoCount === 0;
           const missingValue =
             choice === "NG" && Boolean(defect.requiresValue) && !finding?.measuredValue?.trim();
+          const missingVideo = choice === "NG" && !answer.video &&
+            (defect.requiresVideo || item.videoRule === "ON_FAIL" || item.videoRule === "ALWAYS");
+          const incomplete = !choice || missingPhoto || missingValue || missingVideo;
           const isConcession = defect.isConcession || defect.disposition === "CONCESSION";
 
           return (
             <li
               key={key}
-              data-inspection-incomplete={!choice || missingPhoto || missingValue ? "true" : undefined}
+              data-inspection-incomplete={incomplete ? "true" : undefined}
+              tabIndex={incomplete ? -1 : undefined}
               data-result={choice ?? "pending"}
-              className={`inspection-defect-card rounded-2xl border p-3 sm:p-3.5 transition-colors ${
+              className={`inspection-defect-card scroll-mt-16 rounded-2xl border p-3 sm:p-3.5 transition-colors ${
                 choice === "NG"
                   ? "border-fail/60 bg-fail/5"
                   : choice === "PASS"
@@ -364,7 +531,7 @@ export function TopicDefectChecklist({
                   </span>
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-bold text-ti-50 leading-snug">
+                      <span className="min-w-0 wrap-anywhere text-sm font-bold text-ti-50 leading-snug">
                         {defect.nameTh}
                       </span>
                       {choice && (
@@ -414,7 +581,7 @@ export function TopicDefectChecklist({
                             setModalDefectIdx(idx);
                           }}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                            missingPhoto || missingValue
+                            incomplete
                               ? "border-fail bg-fail/15 text-fail hover:bg-fail/25"
                               : "border-carbon-600 bg-carbon-800 text-ti-100 hover:border-ember-500"
                           }`}
@@ -425,6 +592,7 @@ export function TopicDefectChecklist({
                               : `รูปหลักฐาน ${photoCount} รูป`}
                           </span>
                           {missingValue && <span>· ขาดค่าที่วัดได้</span>}
+                          {missingVideo && <span>· ขาดวิดีโอ</span>}
                           {finding?.measuredValue?.trim() && (
                             <span className="font-mono text-cyan-600 dark:text-cyan-300">
                               · {finding.measuredValue}
@@ -446,7 +614,7 @@ export function TopicDefectChecklist({
                       type="button"
                       aria-pressed={choice === "PASS"}
                       onClick={() => handlePickChoice(idx, "PASS")}
-                      className={`min-h-10 min-w-[4.5rem] rounded-lg border px-2 py-1 text-center transition-all cursor-pointer touch-manipulation ${
+                      className={`min-h-11 min-w-0 rounded-lg border px-1 py-1 text-center sm:min-w-[4.5rem] sm:px-2 transition-all cursor-pointer touch-manipulation ${
                         choice === "PASS"
                           ? "border-pass bg-pass text-white shadow-xs"
                           : "border-pass/45 bg-pass/5 text-pass hover:bg-pass/15"
@@ -462,7 +630,7 @@ export function TopicDefectChecklist({
                       type="button"
                       aria-pressed={choice === "NG"}
                       onClick={() => handlePickChoice(idx, "NG")}
-                      className={`min-h-10 min-w-[4.5rem] rounded-lg border px-2 py-1 text-center transition-all cursor-pointer touch-manipulation ${
+                      className={`min-h-11 min-w-0 rounded-lg border px-1 py-1 text-center sm:min-w-[4.5rem] sm:px-2 transition-all cursor-pointer touch-manipulation ${
                         choice === "NG"
                           ? "border-fail bg-fail text-white shadow-xs"
                           : "border-fail/45 bg-fail/5 text-fail hover:bg-fail/15"
@@ -478,7 +646,7 @@ export function TopicDefectChecklist({
                       type="button"
                       aria-pressed={choice === "NA"}
                       onClick={() => handlePickChoice(idx, "NA")}
-                      className={`min-h-10 min-w-[4.5rem] rounded-lg border px-2 py-1 text-center transition-all cursor-pointer touch-manipulation ${
+                      className={`min-h-11 min-w-0 rounded-lg border px-1 py-1 text-center sm:min-w-[4.5rem] sm:px-2 transition-all cursor-pointer touch-manipulation ${
                         choice === "NA"
                           ? "border-amber-600 bg-amber-600 text-white shadow-xs"
                           : "border-amber-500/45 bg-amber-500/5 text-amber-700 dark:text-amber-300 hover:bg-amber-500/15"

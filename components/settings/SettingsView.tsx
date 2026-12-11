@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfirm } from "@/components/feedback/ConfirmDialogProvider";
+import { PageIsland } from "@/components/shell/DynamicIslandProvider";
 import { AppBack } from "@/components/ui/AppBack";
 import { DevPersonaSection } from "./DevPersonaSection";
 import { SharedDeviceSection } from "./SharedDeviceSection";
@@ -174,6 +175,15 @@ export function SettingsView({ isDevMode }: Props) {
 
   return (
     <div className="min-w-0 w-full space-y-6 p-4 sm:p-6 max-w-4xl mx-auto">
+      <PageIsland
+        back={{ href: "/home", label: "หน้าหลัก" }}
+        title="ตั้งค่าและอุปกรณ์"
+        statusBadge={
+          isDevMode
+            ? { label: "โหมดพัฒนา", tone: "warning" }
+            : { label: "พร้อมใช้งาน", tone: "success" }
+        }
+      />
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

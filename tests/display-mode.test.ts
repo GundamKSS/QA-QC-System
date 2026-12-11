@@ -7,7 +7,6 @@ import {
   DISPLAY_MODE_OPTIONS,
   DISPLAY_MODE_STORAGE_KEY,
   activeDisplayModeHint,
-  assessInitialHardwareRecommendation,
   commitPendingAutoTransition,
   createAutoEvalState,
   createLagMonitorState,
@@ -22,7 +21,6 @@ import {
 import {
   acquireDisplayTransitionLock,
   dismissDisplayLagPrompt,
-  evaluateInitialHardwarePrompt,
   getDisplayModeSnapshot,
   handleCrossTabDisplayStorage,
   isDisplayTransitionBlocked,
@@ -453,11 +451,11 @@ describe("Default Full Mode & Lag Prompt Behavior", () => {
     for (const ms of [250, 260, 270, 50, 60]) {
       state = recordFullModeLagSample(state, ms, { visible: true });
     }
-    expect(state.consecutiveSlowBatches).toBe(1);
+    expect(state.consecutiveModerateBatches).toBe(1);
     for (const ms of [250, 260, 50, 60, 70]) {
       state = recordFullModeLagSample(state, ms, { visible: true });
     }
-    expect(state.consecutiveSlowBatches).toBe(0);
+    expect(state.consecutiveModerateBatches).toBe(0);
     expect(state.stutterDetected).toBe(false);
 
     // 2 consecutive slow batches trigger stutterDetected
@@ -596,7 +594,7 @@ describe("Default Full Mode & Lag Prompt Behavior", () => {
       coarsePointer: true,
       deviceMemory: 2,
     });
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
     resolveDisplayLagPrompt("auto");
     expect(getDisplayModeSnapshot().preference).toBe("auto");
@@ -632,20 +630,20 @@ describe("Default Full Mode & Lag Prompt Behavior", () => {
     // Simulated reload in same browser tab (same sessionStorage) still suppresses prompt
     resetDisplayModeStoreForTests();
     stubBrowserEnv({ storage, sessionStorage, coarsePointer: false, deviceMemory: 8 });
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
 
     // Test choosing "full" from popup also suppresses repeat prompts
     resetDisplayModeStoreForTests();
     const fullSession = makeMemoryStorage();
     stubBrowserEnv({ sessionStorage: fullSession });
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
     resolveDisplayLagPrompt("full");
     expect(getDisplayModeSnapshot().preference).toBe("full");
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
     expect(fullSession.getItem(DISPLAY_MODE_LAG_DISMISSED_KEY)).toBe("1");
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
   });
 
@@ -654,128 +652,65 @@ describe("Default Full Mode & Lag Prompt Behavior", () => {
 
     // Hidden document -> ignored
     env.documentStub.visibilityState = "hidden";
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
 
     // Lite or Auto mode -> ignored
     env.documentStub.visibilityState = "visible";
     setDisplayPreference("lite");
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
 
     setDisplayPreference("auto");
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
 
     // Full mode & visible -> opens
     setDisplayPreference("full");
-    reportDisplayLagSignal("webgl-low-fps");
+    reportDisplayLagSignal();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptReason).toBe("runtime-lag");
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("lite");
   });
 
-  it("Stage 1 hardware assessment classifies low-spec (lite), mid-spec OPPO A6 Pro 5G (auto), and high-spec/iPhone (null)", () => {
-    // Low-spec devices -> recommend "lite" (เรียบง่าย)
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: 2, hardwareConcurrency: 8, coarsePointer: true })).toBe("lite");
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: undefined, hardwareConcurrency: 4, coarsePointer: true })).toBe("lite");
-    expect(assessInitialHardwareRecommendation({ hardwareConcurrency: 2, coarsePointer: false })).toBe("lite");
-    expect(assessInitialHardwareRecommendation({ saveData: true, deviceMemoryGb: 8, hardwareConcurrency: 8 })).toBe("lite");
-    expect(assessInitialHardwareRecommendation({ reducedMotion: true, deviceMemoryGb: 8, hardwareConcurrency: 8 })).toBe("lite");
+  it("starts in full even on a constrained device and waits for measured lag before offering Auto", () => {
+    const storage = makeMemoryStorage();
+    stubBrowserEnv({ storage, coarsePointer: true, deviceMemory: 2, hardwareConcurrency: 4 });
+    expect(getDisplayModeSnapshot().effectiveMode).toBe("full");
+    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
 
-    // Mid-spec devices (OPPO A6 Pro 5G: Dimensity 6300 8-core, 6GB RAM reported as Chrome 4GB bucket) -> recommend "auto"
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: 4, hardwareConcurrency: 8, coarsePointer: true })).toBe("auto");
-    // 4-core non-touch with <=4GB RAM -> recommend "auto"
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: 4, hardwareConcurrency: 4, coarsePointer: false })).toBe("auto");
+    for (const ms of [310, 340, 295, 60, 70]) recordMeasuredInteraction(ms);
 
-    // Modern iPhone (Safari: deviceMemory undefined, 6 cores) -> stay silently on "full" (null)
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: undefined, hardwareConcurrency: 6, coarsePointer: true })).toBeNull();
-    // High-spec Android & Desktop -> stay silently on "full" (null)
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: 8, hardwareConcurrency: 8, coarsePointer: true })).toBeNull();
-    expect(assessInitialHardwareRecommendation({ deviceMemoryGb: 8, hardwareConcurrency: 4, coarsePointer: false })).toBeNull();
+    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
+    expect(getDisplayModeSnapshot().effectiveMode).toBe("full");
+    expect(storage.getItem(DISPLAY_MODE_STORAGE_KEY)).toBeNull();
   });
 
-  it("Stage 1 evaluateInitialHardwarePrompt opens only on first visit without stored preference, respects blocks, and never repeats once saved", () => {
-    // First visit on low-spec phone -> opens with hardware-spec + lite recommendation
-    const lowStorage = makeMemoryStorage();
-    stubBrowserEnv({ storage: lowStorage, coarsePointer: true, deviceMemory: 2, hardwareConcurrency: 4 });
-    evaluateInitialHardwarePrompt();
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptReason).toBe("hardware-spec");
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("lite");
-
-    // User chooses "full" -> saved in localStorage; reload in new session must NOT trigger Stage 1 again
-    resolveDisplayLagPrompt("full");
-    expect(lowStorage.getItem(DISPLAY_MODE_STORAGE_KEY)).toBe("full");
-    resetDisplayModeStoreForTests();
-    stubBrowserEnv({ storage: lowStorage, coarsePointer: true, deviceMemory: 2, hardwareConcurrency: 4 });
-    evaluateInitialHardwarePrompt();
-    expect(getDisplayModeSnapshot().hasStoredPreference).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
-
-    // First visit on mid-spec OPPO A6 Pro 5G (coarsePointer, RAM 4GB bucket, 8 cores) while input is focused -> defers then opens with auto recommendation
-    resetDisplayModeStoreForTests();
-    const midEnv = stubBrowserEnv({
-      coarsePointer: true,
-      deviceMemory: 4,
-      hardwareConcurrency: 8,
-      activeInputFocused: true,
-    });
-    evaluateInitialHardwarePrompt();
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
+  it("keeps the full mode until Auto is chosen, then falls to lite after further lag at a safe transition", () => {
+    const storage = makeMemoryStorage();
+    const env = stubBrowserEnv({ storage, coarsePointer: true, deviceMemory: 6, activeInputFocused: true });
+    for (const ms of [310, 340, 295, 60, 70]) recordMeasuredInteraction(ms);
     expect(getDisplayModeSnapshot().lagPromptPending).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptReason).toBe("hardware-spec");
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("auto");
+    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
+    expect(getDisplayModeSnapshot().effectiveMode).toBe("full");
 
-    midEnv.documentStub.activeElement = null;
+    env.documentStub.activeElement = null;
     notifySafeDisplayTransition();
     expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("auto");
-  });
+    resolveDisplayLagPrompt("auto");
+    expect(getDisplayModeSnapshot().effectiveMode).toBe("balanced");
 
-  it("Stage 2 runtime lag detects 1-batch severe (>280ms -> lite), 2-batch moderate (150-200ms -> auto), and upgrades deferred auto to lite", () => {
-    // Severe stutter: just 1 batch (5 taps) with >=3 > 280ms triggers immediately with lite
-    stubBrowserEnv({ coarsePointer: true, deviceMemory: undefined, hardwareConcurrency: 6 });
-    for (const ms of [310, 340, 295, 60, 70]) {
-      recordMeasuredInteraction(ms);
+    const releaseCamera = acquireDisplayTransitionLock("camera");
+    for (let batch = 0; batch < 2; batch++) {
+      for (const ms of [250, 260, 270, 50, 60]) recordMeasuredInteraction(ms);
     }
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptReason).toBe("runtime-lag");
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("lite");
-
-    // Moderate lag: 2 consecutive batches with >=3 in 150-200ms recommends "auto"
-    resetDisplayModeStoreForTests();
-    stubBrowserEnv({ coarsePointer: true, deviceMemory: undefined, hardwareConcurrency: 6 });
-    for (const ms of [165, 180, 190, 50, 60]) {
-      recordMeasuredInteraction(ms);
-    }
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
-    for (const ms of [170, 185, 195, 55, 65]) {
-      recordMeasuredInteraction(ms);
-    }
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptReason).toBe("runtime-lag");
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("auto");
-
-    // Pending moderate "auto" signal upgrades to "lite" when severe 3D lag arrives while still blocked
-    resetDisplayModeStoreForTests();
-    const blockedEnv = stubBrowserEnv({
-      coarsePointer: true,
-      deviceMemory: 8,
-      hardwareConcurrency: 8,
-      activeInputFocused: true,
-    });
-    reportDisplayLagSignal("webgl-medium-to-low", "auto");
-    expect(getDisplayModeSnapshot().lagPromptPending).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("auto");
-
-    reportDisplayLagSignal("webgl-low-fps", "lite");
-    expect(getDisplayModeSnapshot().lagPromptPending).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("lite");
-
-    blockedEnv.documentStub.activeElement = null;
+    expect(getDisplayModeSnapshot().pendingMode).toBe("lite");
     notifySafeDisplayTransition();
-    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(true);
-    expect(getDisplayModeSnapshot().lagPromptRecommended).toBe("lite");
+    expect(getDisplayModeSnapshot().effectiveMode).toBe("balanced");
+
+    releaseCamera();
+    notifySafeDisplayTransition();
+    expect(getDisplayModeSnapshot().effectiveMode).toBe("lite");
+    expect(getDisplayModeSnapshot().autoLockedLite).toBe(true);
+    expect(getDisplayModeSnapshot().lagPromptOpen).toBe(false);
+    expect(storage.getItem(DISPLAY_MODE_STORAGE_KEY)).toBe("auto");
   });
 });

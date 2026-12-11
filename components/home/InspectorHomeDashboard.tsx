@@ -7,6 +7,7 @@ import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import { StartInspectionModal } from "@/components/inspections/StartInspectionModal";
 import { QcBar } from "@/components/plans/PlanBits";
+import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import type { InspectorHomePayload, InspectorQuickAction } from "@/lib/inspections/inspector-dashboard";
 import { useInspectorDashboard } from "./useInspectorDashboard";
 
@@ -17,6 +18,7 @@ type Props = {
 };
 
 export function InspectorHomeDashboard({ initialMonth }: Props) {
+  const { collapse } = useDynamicIslandActions();
   const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth || "");
   const { data, loading, error, reload } = useInspectorDashboard(selectedMonth || null);
   const [inspectingJob, setInspectingJob] = useState<{
@@ -44,6 +46,49 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
 
   return (
     <div className={`space-y-6 transition-opacity ${dimmed}`}>
+      <PageIsland
+        back={null}
+        title={isQa ? "หน้าหลัก QA" : "หน้าหลักผู้ตรวจ"}
+        statusBadge={
+          urgentStatus.reworkCount > 0
+            ? { label: `Rework ${urgentStatus.reworkCount} ตัว`, tone: "danger", pulse: true }
+            : { label: monthlyPerformance.monthLabel, tone: "info" }
+        }
+        hideExpandButton
+        primaryAction={{
+          label: "สแกน QR",
+          shortLabel: "สแกน",
+          href: "/scan",
+          icon: "none",
+        }}
+        expandedContent={
+          <div className="space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link
+                href={jobsHref}
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                {isQa ? "คิวสุ่มตรวจ QA →" : "งานของฉัน →"}
+              </Link>
+              <Link
+                href="/history"
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                ประวัติงาน →
+              </Link>
+              <Link
+                href="/alerts"
+                onClick={collapse}
+                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
+              >
+                แจ้งเตือน →
+              </Link>
+            </div>
+          </div>
+        }
+      />
       {error && <LoadError message={error} onRetry={reload} />}
 
       {/* Month Switcher Bar */}
