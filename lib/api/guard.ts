@@ -47,7 +47,7 @@ export async function guardApi(request: Request, options: ApiGuardOptions = {}):
   }
   if (!hasAppAccess(user)) {
     return {
-      response: apiError(403, "บัญชีของคุณยังไม่ได้รับการกำหนดสิทธิ์ย่อยในระบบ QCheck กรุณาติดต่อ Admin หรือ Dev", {
+      response: apiError(403, "บัญชีของคุณยังไม่ได้รับการกำหนดสิทธิ์ย่อยในระบบ QA & QC System กรุณาติดต่อ Admin หรือ Dev", {
         redirectTo: authPolicy.noAccessPath,
       }),
     };

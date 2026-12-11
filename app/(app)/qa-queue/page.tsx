@@ -5,7 +5,7 @@ import { requirePageAccess } from "@/lib/auth/dal";
 import { jobsView } from "@/lib/plans/jobs";
 
 export const metadata = {
-  title: "คิวงานสุ่มตรวจ QA | QCheck",
+  title: "คิวงานสุ่มตรวจ QA | QA & QC System",
   description: "งานสุ่มตรวจ QA ที่ได้รับมอบหมายและงานที่ต้องตรวจต่อตามเกณฑ์ AQL",
 };
 

@@ -36,7 +36,7 @@ async function NoAccessContent() {
         <div className="space-y-2">
           <h1 className="text-xl font-medium text-ti-50">ยังไม่ได้รับสิทธิ์ย่อยในโปรแกรม</h1>
           <p className="text-sm leading-relaxed text-ti-300">
-            บัญชียืนยันตัวตนแล้ว แต่ยังไม่มีบทบาทใน QCheck — ติดต่อ <strong className="text-ti-100">Admin</strong> หรือ <strong className="text-ti-100">Dev</strong> เพื่อกำหนดสิทธิ์
+            บัญชียืนยันตัวตนแล้ว แต่ยังไม่มีบทบาทใน QA &amp; QC System — ติดต่อ <strong className="text-ti-100">Admin</strong> หรือ <strong className="text-ti-100">Dev</strong> เพื่อกำหนดสิทธิ์
           </p>
         </div>
 

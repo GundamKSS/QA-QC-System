@@ -50,7 +50,7 @@ export async function GET(request: Request) {
 
     return new Response(new Uint8Array(buffer), {
       status: 200,
-      headers: excelDownloadHeaders(`QCheck_Reports_${today}`),
+      headers: excelDownloadHeaders(`QA_QC_System_Reports_${today}`),
     });
   } catch (error) {
     return dbFailure(error, "export reports index excel");

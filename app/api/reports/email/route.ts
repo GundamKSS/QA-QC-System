@@ -28,7 +28,7 @@ const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const PDF_MIME = "application/pdf";
 
 function safeFilename(base: string, ext: "xlsx" | "pdf"): string {
-  const safe = base.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "QCheck_Report";
+  const safe = base.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "QA_QC_System_Report";
   return `${safe}.${ext}`;
 }
 
@@ -121,13 +121,13 @@ export async function POST(request: Request) {
         });
       } else if (payload.bundleMode === "combined") {
         rawAttachments.push({
-          name: safeFilename(`QCheck_Reports_Combined_${today}`, "xlsx"),
+          name: safeFilename(`QA_QC_System_Reports_Combined_${today}`, "xlsx"),
           contentType: XLSX_MIME,
           buf: buildCombinedReportsExcel(reports, listItems, excelOpts),
         });
       } else {
         rawAttachments.push({
-          name: safeFilename(`00_QCheck_Reports_Summary_${today}`, "xlsx"),
+          name: safeFilename(`00_QA_QC_System_Reports_Summary_${today}`, "xlsx"),
           contentType: XLSX_MIME,
           buf: buildReportsIndexExcel(listItems),
         });
@@ -152,13 +152,13 @@ export async function POST(request: Request) {
         });
       } else if (payload.bundleMode === "combined") {
         rawAttachments.push({
-          name: safeFilename(`QCheck_Reports_Combined_${today}`, "pdf"),
+          name: safeFilename(`QA_QC_System_Reports_Combined_${today}`, "pdf"),
           contentType: PDF_MIME,
           buf: await buildCombinedReportsPdf(reports, listItems, pdfOpts),
         });
       } else {
         rawAttachments.push({
-          name: safeFilename(`00_QCheck_Reports_Summary_${today}`, "pdf"),
+          name: safeFilename(`00_QA_QC_System_Reports_Summary_${today}`, "pdf"),
           contentType: PDF_MIME,
           buf: await buildReportsIndexPdf(listItems),
         });

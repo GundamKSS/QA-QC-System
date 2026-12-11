@@ -1024,7 +1024,7 @@ function buildPlanReportSheets(
       videosOnly.forEach((vid, idx) => {
         evRows.push([
           { value: `VID-${String(idx + 1).padStart(2, "0")}`, style: 5 },
-          { value: "วิดีโอหลักฐาน (เปิดดูในระบบ QCheck)", style: 5 },
+          { value: "วิดีโอหลักฐาน (เปิดดูในระบบ QA & QC System)", style: 5 },
           { value: formatStageLabel(vid.role, vid.roundNo), style: 5 },
           { value: formatSeverityLabel(vid.severity ?? "MAJOR"), style: vid.severity === "CRITICAL" ? 11 : 5 },
           { value: `${vid.modelCode ?? plan.modelCode} · S/N: ${vid.serialPump}`, style: 4 },
@@ -1245,7 +1245,7 @@ export function buildCombinedReportsExcel(
 
 /** Builds a safe Content-Disposition header for `.xlsx` downloads. */
 export function excelDownloadHeaders(fileBaseName: string): HeadersInit {
-  const safeAscii = fileBaseName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "QCheck_Report";
+  const safeAscii = fileBaseName.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "") || "QA_QC_System_Report";
   const fileName = safeAscii.endsWith(".xlsx") ? safeAscii : `${safeAscii}.xlsx`;
   return {
     "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

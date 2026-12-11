@@ -632,7 +632,7 @@ export function renderInspectionReportA4BodyHtml(
           <h3 class="sec-title">ส่วนที่ 5: ทะเบียนภาพถ่ายหลักฐานและรายการสื่อประกอบการตรวจสอบ</h3>
         </div>
         <div class="empty-box">
-          รายการนี้มีภาพถ่ายหลักฐาน ${printPhotosOnly.length} ภาพ, ภาพรอบตัวเครื่อง ${unitPhotos.length} ภาพ และวิดีโอ ${printVideosOnly.length} ไฟล์ บันทึกอยู่ในระบบ QCheck (ปิดการแนบรูปในไฟล์ PDF ชุดนี้เพื่อประหยัดขนาดไฟล์ สามารถกดลิงก์ในอีเมลเพื่อดูรูปต้นฉบับได้ทั้งหมด)
+          รายการนี้มีภาพถ่ายหลักฐาน ${printPhotosOnly.length} ภาพ, ภาพรอบตัวเครื่อง ${unitPhotos.length} ภาพ และวิดีโอ ${printVideosOnly.length} ไฟล์ บันทึกอยู่ในระบบ QA &amp; QC System (ปิดการแนบรูปในไฟล์ PDF ชุดนี้เพื่อประหยัดขนาดไฟล์ สามารถกดลิงก์ในอีเมลเพื่อดูรูปต้นฉบับได้ทั้งหมด)
         </div>
       </section>
     `;
@@ -1268,7 +1268,7 @@ export async function buildReportsIndexPdf(reports: readonly ReportsListItem[]):
         `${i + 1}. ${r.planNo} | ${r.docType} ${r.docNo} | ${r.modelCode} | Lot ${r.lotQty} | Defects ${r.defectsCount} | ${r.status}`,
     ),
   ];
-  return renderFullHtmlToPdfBuffer("QCheck-Reports-Summary", bodyHtml, fallbackLines);
+  return renderFullHtmlToPdfBuffer("QA & QC System - Reports Summary", bodyHtml, fallbackLines);
 }
 
 /**
@@ -1289,7 +1289,7 @@ export async function buildCombinedReportsPdf(
     `COMBINED QUALITY INSPECTION REPORTS (${reports.length} plans)`,
     ...reports.map((r, i) => `${i + 1}. ${r.plan.planNo} (${r.plan.modelCode}) - Defects: ${r.defectBreakdown.length}`),
   ];
-  return renderFullHtmlToPdfBuffer("QCheck-Combined-Reports", sections.join("\n"), fallbackLines);
+  return renderFullHtmlToPdfBuffer("QA & QC System - Combined Reports", sections.join("\n"), fallbackLines);
 }
 
 /**

@@ -316,12 +316,12 @@ describe("Report email validation, real-time 25MB calculator & A4 FM-QA-S15 PDF 
       senderCode: "QCH01",
       note: "รบกวนตรวจสอบครับ",
       originUrl: "https://qcheck.tirawatgroup.com",
-      attachmentNames: ["QCheck_Reports_Combined_2026-12-10.pdf"],
+      attachmentNames: ["QA_QC_System_Reports_Combined_2026-12-10.pdf"],
     });
     expect(html).toContain("QP-2612-0001");
     expect(html).toContain("QP-2612-0002");
     expect(html).toContain("https://qcheck.tirawatgroup.com/plans/1/report");
-    expect(html).toContain("QCheck_Reports_Combined_2026-12-10.pdf");
+    expect(html).toContain("QA_QC_System_Reports_Combined_2026-12-10.pdf");
     expect(html).toContain("รบกวนตรวจสอบครับ");
   });
 });
@@ -365,8 +365,8 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
     expect(resCombined.status).toBe(200);
     const jsonCombined = await resCombined.json();
     expect(jsonCombined.attachmentNames).toHaveLength(2);
-    expect(jsonCombined.attachmentNames[0]).toMatch(/^QCheck_Reports_Combined_.*\.xlsx$/);
-    expect(jsonCombined.attachmentNames[1]).toMatch(/^QCheck_Reports_Combined_.*\.pdf$/);
+    expect(jsonCombined.attachmentNames[0]).toMatch(/^QA_QC_System_Reports_Combined_.*\.xlsx$/);
+    expect(jsonCombined.attachmentNames[1]).toMatch(/^QA_QC_System_Reports_Combined_.*\.pdf$/);
 
     // 2. Separate mode for 2 reports with Excel + PDF -> (1 summary + 2 plans) * 2 = 6 files
     const resSeparate = await sendReportEmail(
@@ -381,10 +381,10 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
     expect(resSeparate.status).toBe(200);
     const jsonSeparate = await resSeparate.json();
     expect(jsonSeparate.attachmentNames).toEqual([
-      expect.stringMatching(/^00_QCheck_Reports_Summary_.*\.xlsx$/),
+      expect.stringMatching(/^00_QA_QC_System_Reports_Summary_.*\.xlsx$/),
       "QIR_QP-2612-0001_XM-2525.xlsx",
       "QIR_QP-2612-0002_PP-23P.xlsx",
-      expect.stringMatching(/^00_QCheck_Reports_Summary_.*\.pdf$/),
+      expect.stringMatching(/^00_QA_QC_System_Reports_Summary_.*\.pdf$/),
       "QIR_QP-2612-0001_XM-2525.pdf",
       "QIR_QP-2612-0002_PP-23P.pdf",
     ]);

@@ -263,9 +263,9 @@ function escapeHtml(value: string): string {
 export function defaultReportEmailSubject(reports: readonly InspectionReportData[]): string {
   if (reports.length === 1) {
     const p = reports[0].plan;
-    return `[QCheck] รายงานผลตรวจสอบคุณภาพ ${p.planNo} · ${p.modelCode} (${p.docType} ${p.docNo})`;
+    return `[QA & QC System] รายงานผลตรวจสอบคุณภาพ ${p.planNo} · ${p.modelCode} (${p.docType} ${p.docNo})`;
   }
-  return `[QCheck] สรุปรายงานผลตรวจสอบคุณภาพ (${reports.length} รายการ)`;
+  return `[QA & QC System] สรุปรายงานผลตรวจสอบคุณภาพ (${reports.length} รายการ)`;
 }
 
 export function buildReportEmailHtml(params: {
@@ -334,7 +334,7 @@ export function buildReportEmailHtml(params: {
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Sarabun', sans-serif; max-width: 760px; margin: 0 auto; padding: 24px; color: #111827; background-color: #f6f3ec;">
       <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 28px;">
         <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; color: #c2410c; letter-spacing: 0.04em;">
-          TIRAWAT AIR COMPRESSORS · QCHECK QUALITY REPORT
+          TIRAWAT AIR COMPRESSORS · QA &amp; QC SYSTEM QUALITY REPORT
         </p>
         <h2 style="margin: 0 0 8px; font-size: 20px; color: #1f3a2e;">
           รายงานผลการตรวจสอบคุณภาพ (${params.reports.length} รายการ)
@@ -369,7 +369,7 @@ export function buildReportEmailHtml(params: {
         ${attachmentsHtml}
 
         <p style="margin: 20px 0 0; font-size: 12px; color: #6b7280; border-top: 1px solid #f3f4f6; padding-top: 14px;">
-          อีเมลนี้ส่งอัตโนมัติจากระบบ QA &amp; QC System (QCheck) — สามารถกดปุ่ม "เปิดรายงาน" เพื่อดูรูปหลักฐานและพิมพ์เอกสาร PDF (A4) ในระบบได้ทันที
+          อีเมลนี้ส่งอัตโนมัติจากระบบ QA &amp; QC System — สามารถกดปุ่ม "เปิดรายงาน" เพื่อดูรูปหลักฐานและพิมพ์เอกสาร PDF (A4) ในระบบได้ทันที
         </p>
       </div>
     </div>

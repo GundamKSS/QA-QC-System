@@ -37,7 +37,7 @@ export function formatPhotoWatermarkLines(info: PhotoWatermarkInfo): [string, st
   const inspector = info.inspectorName.trim() || "ผู้ตรวจ";
   const timeText = formatWatermarkTimestamp(info.timestamp ?? new Date());
 
-  const line1 = `TRW QCheck · ${model} · S/N: ${serial} · ${angle}`;
+  const line1 = `TRW QA & QC System · ${model} · S/N: ${serial} · ${angle}`;
   const line2 = `ผู้ตรวจ: ${inspector} · ${timeText}`;
   return [line1, line2];
 }

@@ -106,7 +106,7 @@ describe("Unit Walkaround Photos Rules & Watermark", () => {
       timestamp: ts,
     });
 
-    expect(line1).toBe("TRW QCheck · PP-23P · S/N: SN-2611-009 · ด้านหน้า");
+    expect(line1).toBe("TRW QA & QC System · PP-23P · S/N: SN-2611-009 · ด้านหน้า");
     expect(line2).toBe("ผู้ตรวจ: สมชาย ใจดี · 24/11/2026 15:07");
   });
 

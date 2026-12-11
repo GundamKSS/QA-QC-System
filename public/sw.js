@@ -1,4 +1,4 @@
-/* QCheck PWA Service Worker — Offline App Shell & Static Asset Cache (Zero-dependency, Next.js 16) */
+/* QA & QC System PWA Service Worker — Offline App Shell & Static Asset Cache (Zero-dependency, Next.js 16) */
 const isDevHost = self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1";
 
 if (isDevHost) {

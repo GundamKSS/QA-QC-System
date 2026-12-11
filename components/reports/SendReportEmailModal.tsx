@@ -383,8 +383,8 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
   const [ccList, setCcList] = useState<SelectedRecipient[]>([]);
   const [subject, setSubject] = useState(() =>
     targets.length === 1
-      ? `[QCheck] รายงานผลตรวจสอบคุณภาพ ${targets[0].planNo} · ${targets[0].modelCode}`
-      : `[QCheck] สรุปรายงานผลตรวจสอบคุณภาพ (${targets.length} รายการ)`,
+      ? `[QA & QC System] รายงานผลตรวจสอบคุณภาพ ${targets[0].planNo} · ${targets[0].modelCode}`
+      : `[QA & QC System] สรุปรายงานผลตรวจสอบคุณภาพ (${targets.length} รายการ)`,
   );
   const [note, setNote] = useState("");
   const [attachExcel, setAttachExcel] = useState(true);
@@ -830,7 +830,7 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
 
             {!attachExcel && !attachPdf && (
               <p className="text-[11px] text-cyan-300">
-                โหมดส่งเฉพาะลิงก์ (0 KB): ผู้รับจะได้รับตารางสรุปและปุ่มกดเปิดดูรายงานฉบับเต็มในระบบ QCheck
+                โหมดส่งเฉพาะลิงก์ (0 KB): ผู้รับจะได้รับตารางสรุปและปุ่มกดเปิดดูรายงานฉบับเต็มในระบบ QA & QC System
               </p>
             )}
           </div>
