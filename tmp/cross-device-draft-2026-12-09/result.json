@@ -1,0 +1,48 @@
+{
+  "status": "passed",
+  "environment": "isolated demo server, browser mobile emulation, separate browser contexts",
+  "steps": [
+    {
+      "name": "signed-in-separate-contexts",
+      "mobile": {
+        "width": 390,
+        "height": 664
+      },
+      "desktop": {
+        "width": 1440,
+        "height": 1000
+      }
+    },
+    {
+      "name": "desktop-has-no-local-draft"
+    },
+    {
+      "name": "mobile-topic13-complete",
+      "pass": 5,
+      "na": 1,
+      "value": "8.5",
+      "blockedWithoutValue": true,
+      "enabledWithValue": true
+    },
+    {
+      "name": "saved-to-server",
+      "currentItemId": 29,
+      "answeredTopics": 13,
+      "confirmedTopics": 12
+    },
+    {
+      "name": "desktop-restores-entire-draft",
+      "exactDraftEquality": true,
+      "currentTopic": 13,
+      "value": "8.5"
+    },
+    {
+      "name": "desktop-reload-keeps-draft"
+    },
+    {
+      "name": "phone-gets-newer-desktop-draft",
+      "currentTopic": 14,
+      "previousAnswersUnchanged": true
+    }
+  ]
+}
