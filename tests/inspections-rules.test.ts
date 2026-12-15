@@ -5,7 +5,9 @@ import {
   isItemDone,
   leaveBlockReason,
   missingEvidenceForItem,
+  missingUnitPhotoSlots,
   normalizeSerial,
+  stepAdvanceBlockReason,
   unansweredRequiredItems,
   validateSerial,
 } from "@/lib/inspections/rules";
@@ -202,10 +204,94 @@ describe("evalUnitResult (BR-04)", () => {
 });
 
 describe("missingEvidenceForItem and isItemDone (BR-05)", () => {
-  it("does not require photo or video when item status is NORMAL (Pass)", () => {
-    const item = mockItems[1]; // videoRule: ALWAYS
+  it("caps photos at five per defect without double-counting mirrored NG photos", () => {
+    const binding = { ...concessionDefect, itemDefectId: 42, photoRule: "ALWAYS" as const };
+    const item = { ...mockItems[0], defectBindings: [binding] };
+    const photos = Array.from({ length: 6 }, (_, index) => ({
+      uri: `photo-${index}.jpg`, timestamp: "", defectId: binding.defectId, itemDefectId: 42,
+    }));
+    for (const count of [5, 6]) {
+      const selected = photos.slice(0, count);
+      expect(isItemDone(item, { status: "NORMAL", photos: selected.map((photo) => ({ ...photo, scope: "PASS" })) })).toBe(count === 5);
+      expect(isItemDone(item, { status: "FAIL", defects: [{ ...binding, photos: selected }], photos: selected })).toBe(count === 5);
+    }
+  });
+
+  it("keeps Pass complete when photo evidence is not required", () => {
+    const item = mockItems[0];
     expect(missingEvidenceForItem(item, { status: "NORMAL" })).toHaveLength(0);
     expect(isItemDone(item, { status: "NORMAL" })).toBe(true);
+  });
+
+  it("requires topic video on Pass for ALWAYS, but not for ON_FAIL or N/A", () => {
+    const item = mockItems[1];
+    const pass: ItemAnswer = { status: "NORMAL" };
+    expect(stepAdvanceBlockReason(item, pass)).toContain("ถ่ายวิดีโอ");
+    expect(isItemDone(item, { ...pass, video: { uri: "clip.webm", durationSeconds: 3 } })).toBe(true);
+    expect(isItemDone({ ...item, videoRule: "ON_FAIL" }, pass)).toBe(true);
+    expect(isItemDone(item, { status: "NA" })).toBe(true);
+  });
+
+  it("requires a photo for Pass when the photo rule is ALWAYS, including answered optional items", () => {
+    const item = { ...mockItems[0], photoRule: "ALWAYS", isRequired: false };
+    const pass: ItemAnswer = { status: "NORMAL" };
+    expect(stepAdvanceBlockReason(item, pass)).toContain("บังคับถ่ายรูปทุกครั้ง");
+    expect(unansweredRequiredItems([item], { [item.id]: pass })).toEqual([item]);
+    expect(isItemDone(item, { ...pass, photos: [{ uri: "photo.jpg", timestamp: "2026-11-09T00:00:00Z", scope: "TOPIC" }] })).toBe(true);
+    expect(isItemDone(item, { status: "NA" })).toBe(true);
+    expect(isItemDone({ ...item, photoRule: "ON_FAIL" }, pass)).toBe(true);
+  });
+
+  it("requires a defect photo for NG even after a topic photo was taken for Pass", () => {
+    const item = { ...mockItems[0], photoRule: "ALWAYS" };
+    const timestamp = "2026-11-09T00:00:00Z";
+    const fail: ItemAnswer = {
+      status: "FAIL",
+      defects: [concessionDefect],
+      photos: [{ uri: "topic.jpg", timestamp, scope: "TOPIC" }],
+    };
+    expect(isItemDone(item, fail)).toBe(false);
+    expect(isItemDone(item, { ...fail, photos: [...fail.photos!, { uri: "defect.jpg", timestamp, defectId: concessionDefect.defectId }] })).toBe(true);
+  });
+
+  it("separates overview, Pass, NG and N/A evidence across bindings of the same defect", () => {
+    const pass = { ...concessionDefect, itemDefectId: 10, photoRule: "ALWAYS" as const };
+    const ng = { ...concessionDefect, itemDefectId: 11, photoRule: "ON_FAIL" as const };
+    const optional = { ...concessionDefect, itemDefectId: 12, photoRule: "NONE" as const };
+    const item = { ...mockItems[0], photoRule: "ALWAYS", defectBindings: [pass, ng, optional] };
+    const timestamp = "2026-12-14T08:00:00Z";
+    const overview = { uri: "overview.jpg", timestamp, scope: "TOPIC" as const };
+    const row = { uri: "pass.jpg", timestamp, itemDefectId: 10, defectId: pass.defectId, scope: "PASS" as const };
+    expect(isItemDone(item, { status: "NORMAL", photos: [overview] })).toBe(false);
+    expect(isItemDone(item, { status: "NORMAL", photos: [overview, row] })).toBe(true);
+    expect(isItemDone(item, { status: "NORMAL", photos: [overview], naDefectKeys: ["id:10"] })).toBe(true);
+    const mixed: ItemAnswer = { status: "FAIL", defects: [optional], photos: [overview, row] };
+    expect(isItemDone(item, mixed)).toBe(true);
+    expect(isItemDone(item, { ...mixed, photos: [row] })).toBe(false);
+    expect(isItemDone(item, { ...mixed, defects: [{ ...ng, photoRule: "NONE" }] })).toBe(false);
+    expect(isItemDone(item, { ...mixed, defects: [{ ...ng, photos: [{ uri: "ng.jpg", timestamp }] }] })).toBe(true);
+    expect(isItemDone({ ...item, photoRule: "NONE" }, { ...mixed, photos: [row] })).toBe(true);
+  });
+
+  it("requires a separate clip for each bound defect on Pass or NG, independent of the topic video", () => {
+    const defect: SelectedDefect = { ...concessionDefect, itemDefectId: 29, requiresVideo: true, photoRule: "NONE" };
+    const item = { ...mockItems[0], photoRule: "NONE", defectBindings: [{ ...defect, videoRule: "ALWAYS" as const }] };
+    const video = { uri: "clip.webm", durationSeconds: 3 };
+    expect(isItemDone(item, { status: "NORMAL" })).toBe(false);
+    const clip = { ...video, defectId: defect.defectId, itemDefectId: 29 };
+    expect(isItemDone(item, { status: "NORMAL", video })).toBe(false);
+    expect(isItemDone(item, { status: "NORMAL", defectVideos: [clip] })).toBe(true);
+    const second = { ...item.defectBindings[0], itemDefectId: 30, part: "ด้านซ้าย" };
+    const twoRows = { ...item, defectBindings: [...item.defectBindings, second] };
+    expect(isItemDone(twoRows, { status: "NORMAL", video, defectVideos: [clip] })).toBe(false);
+    expect(isItemDone(twoRows, { status: "NORMAL", defectVideos: [clip, { ...clip, itemDefectId: 30, part: second.part, uri: "second.webm" }] })).toBe(true);
+    expect(isItemDone({ ...item, videoRule: "ALWAYS" }, { status: "NORMAL", defectVideos: [clip] })).toBe(false);
+    expect(isItemDone(item, { status: "NA" })).toBe(true);
+    expect(isItemDone(item, { status: "NORMAL", naDefectKeys: ["id:29"] })).toBe(true);
+    expect(isItemDone(item, { status: "FAIL", defects: [defect], video })).toBe(false);
+    expect(isItemDone(item, { status: "FAIL", defects: [defect], defectVideos: [clip] })).toBe(true);
+    expect(isItemDone({ ...item, defectBindings: [defect] }, { status: "FAIL", defects: [defect] })).toBe(false);
+    expect(isItemDone({ ...item, defectBindings: [{ ...defect, videoRule: "NONE" }] }, { status: "FAIL", defects: [defect] })).toBe(true);
   });
 
   it("requires defect and photo when item status is FAIL", () => {
@@ -389,4 +475,29 @@ describe("validateSerial and extractSerial (BR-18)", () => {
   it("extracts plain serial without modification", () => {
     expect(extractSerial("SN-998877")).toBe("SN-998877");
   });
+});
+
+
+describe("final overview evidence configuration", () => {
+  it("keeps the QC default and applies explicit photo policies to the final inspection result", () => {
+    expect(missingUnitPhotoSlots("PASS", [], "QC")).toHaveLength(4);
+    expect(missingUnitPhotoSlots("PASS", [], "QC", "NONE")).toHaveLength(0);
+    expect(missingUnitPhotoSlots("NOT_PASSED", [], "QC", "ON_FAIL")).toHaveLength(4);
+    expect(missingUnitPhotoSlots("PASS", [], "QA", "ON_FAIL")).toHaveLength(0);
+    expect(missingUnitPhotoSlots("NOT_PASSED", [], "QA", "ALWAYS")).toHaveLength(1);
+  });
+});
+
+it("counts only overview photos toward the five-photo topic limit", () => {
+  const item = { ...mockItems[0], photoRule: "ALWAYS" };
+  const photos = Array.from({ length: 5 }, (_, index) => ({
+    uri: `overview-${index}.jpg`, timestamp: "2026-12-14T08:00:00Z", scope: "TOPIC" as const,
+  }));
+  expect(isItemDone(item, { status: "NORMAL", photos: [] })).toBe(false);
+  expect(isItemDone(item, { status: "NORMAL", photos: [...photos, {
+    uri: "defect.jpg", timestamp: photos[0].timestamp, scope: "PASS", defectId: 45,
+  }] })).toBe(true);
+  expect(isItemDone(item, { status: "NORMAL", photos: [...photos, {
+    ...photos[0], uri: "sixth.jpg",
+  }] })).toBe(false);
 });

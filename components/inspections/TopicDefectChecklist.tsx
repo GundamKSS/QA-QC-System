@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
   InspectionItem,
@@ -17,28 +17,25 @@ import {
   getStepMeasurementConfig,
   parseStepMeasurements,
   syncDefectPhotos,
+  MAX_TOPIC_OVERVIEW_PHOTOS,
+  MAX_DEFECT_PHOTOS,
+  matchesDefect as matchFinding,
+  defectRowKey,
+  requiresDefectCapture,
+  requiresDefectPhoto,
+  requiresDefectVideo,
+  requiresOverview,
+  requiresTopicVideo,
+  isOverviewPhoto,
 } from "@/lib/inspections/rules";
-import { DefectSpotCameraDialog } from "./DefectSpotCameraDialog";
 import { EvidenceCapture } from "./EvidenceCapture";
+import { EvidenceSummaryButton } from "@/components/inspections/EvidenceSummaryButton";
 
 export type DefectCheckChoice = "PASS" | "NG" | "NA";
 
 const QUICK_NUMBER_PRESETS = ["7.5", "8.0", "8.5", "9.0", "10.0", "12.0"] as const;
 
-export function defectRowKey(defect: SelectedDefect, index?: number): string {
-  if (defect.itemDefectId != null) return `id:${defect.itemDefectId}`;
-  return `d:${defect.defectId}::${defect.part ?? ""}::${index ?? ""}`;
-}
-
-function matchFinding(finding: SelectedDefect, templateDefect: SelectedDefect): boolean {
-  if (finding.itemDefectId != null && templateDefect.itemDefectId != null) {
-    return finding.itemDefectId === templateDefect.itemDefectId;
-  }
-  return (
-    finding.defectId === templateDefect.defectId &&
-    (finding.part ?? "") === (templateDefect.part ?? "")
-  );
-}
+export { defectRowKey };
 
 type Props = {
   item: InspectionItem;
@@ -63,9 +60,8 @@ export function TopicDefectChecklist({
   modelCode,
   pressureSpecs,
 }: Props) {
+  const listRef = useRef<HTMLUListElement>(null);
   const [modalDefectIdx, setModalDefectIdx] = useState<number | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [videoCaptureOpen, setVideoCaptureOpen] = useState(false);
   const [lightboxUri, setLightboxUri] = useState<string | null>(null);
 
   const selectedDefects = useMemo(() => answer.defects ?? [], [answer.defects]);
@@ -98,12 +94,35 @@ export function TopicDefectChecklist({
     item.isRequired &&
     !isAllNa &&
     !trimmedValue;
-  const needsTopicMediaCapture =
-    item.inputType !== "PASS_FAIL" &&
-    !isAllNa &&
-    (item.photoRule === "ALWAYS" || item.videoRule === "ALWAYS");
-  const missingTopicMedia = (item.photoRule === "ALWAYS" && !answer.photos?.length) ||
-    (item.videoRule === "ALWAYS" && !answer.video);
+  const overviewPhotos = (answer.photos ?? []).filter(isOverviewPhoto);
+  const passPhotos = (answer.photos ?? []).filter((photo) => photo.scope === "PASS");
+  const requiresPhoto = requiresOverview(item, answer.status);
+  const requiresVideo = requiresTopicVideo(item, answer.status);
+  const missingTopicMedia = (requiresPhoto && !overviewPhotos.length) || overviewPhotos.length > MAX_TOPIC_OVERVIEW_PHOTOS || (requiresVideo && !answer.video);
+
+  function getRowEvidence(defect: SelectedDefect, choice: DefectCheckChoice | null, finding?: SelectedDefect) {
+    const photos = choice === "PASS"
+      ? passPhotos.filter((photo) => matchFinding(photo, defect))
+      : finding?.photos ?? [];
+    const photoRequired = requiresDefectPhoto(defect, choice);
+    const videoRequired = requiresDefectVideo(defect, choice);
+    const video = answer.defectVideos?.find((clip) => matchFinding(clip, defect));
+    return {
+      photos,
+      photoRequired,
+      videoRequired,
+      video,
+      canTakePhoto: photoRequired || defect.photoRule === "NONE",
+      canTakeVideo: videoRequired || (defect.videoRule ?? (defect.requiresVideo ? "ON_FAIL" : "NONE")) === "NONE",
+      missingPhoto: photoRequired && !photos.some((photo) => photo.uri?.trim()),
+      missingVideo: videoRequired && !video?.uri,
+      missingValue: choice === "NG" && Boolean(defect.requiresValue) && !finding?.measuredValue?.trim(),
+    };
+  }
+
+  function openEvidence(idx: number) {
+    setModalDefectIdx(idx);
+  }
 
   function deriveAnswer(
     nextChecks: Record<string, DefectCheckChoice>,
@@ -132,7 +151,19 @@ export function TopicDefectChecklist({
       status: nextStatus,
       value: nextValue ?? null,
       defects: nextDefects,
-      photos: syncDefectPhotos(nextDefects, nextPhotos ?? []),
+      defectVideos: answer.defectVideos?.filter((clip) =>
+        availableDefects.some((defect, idx) => {
+          const key = defectRowKey(defect, idx);
+          return matchFinding(clip, defect) && nextChecks[key] === checks[key] &&
+            (nextChecks[key] === "PASS" || nextChecks[key] === "NG");
+        })),
+      naDefectKeys: Object.keys(nextChecks).filter((key) => nextChecks[key] === "NA"),
+      photos: syncDefectPhotos(nextDefects, nextPhotos?.filter((photo) => {
+        if (isOverviewPhoto(photo)) return !allNa;
+        return photo.scope === "PASS" && availableDefects.some((defect, idx) =>
+          nextChecks[defectRowKey(defect, idx)] === "PASS" && matchFinding(photo, defect),
+        );
+      })),
       video: nextVideo ?? null,
     };
   }
@@ -141,30 +172,30 @@ export function TopicDefectChecklist({
     const templateDefect = availableDefects[idx];
     if (!templateDefect) return;
     const key = defectRowKey(templateDefect, idx);
+    const promptForCapture = requiresDefectCapture(templateDefect, choice);
+    if (checks[key] === choice) {
+      triggerHaptic("tap");
+      if (promptForCapture) openEvidence(idx);
+      return;
+    }
     const nextChecks: Record<string, DefectCheckChoice> = { ...checks, [key]: choice };
 
     let nextDefects = [...selectedDefects];
     if (choice === "NG") {
       triggerHaptic("warn");
-      const existing = nextDefects.find((f) => matchFinding(f, templateDefect));
-      if (!existing) {
-        const created: SelectedDefect = {
+      if (!nextDefects.some((finding) => matchFinding(finding, templateDefect))) {
+        nextDefects.push({
           ...templateDefect,
           disposition: templateDefect.disposition === "CHOOSE" ? "REWORK" : templateDefect.disposition,
           photos: [],
-        };
-        nextDefects.push(created);
+        });
       }
-      const nextAnswer = deriveAnswer(nextChecks, nextDefects);
-      onChecksChange(nextChecks, nextAnswer);
-      setVideoCaptureOpen(false);
-      setModalDefectIdx(idx);
     } else {
       triggerHaptic("tap");
       nextDefects = nextDefects.filter((f) => !matchFinding(f, templateDefect));
-      const nextAnswer = deriveAnswer(nextChecks, nextDefects);
-      onChecksChange(nextChecks, nextAnswer);
     }
+    onChecksChange(nextChecks, deriveAnswer(nextChecks, nextDefects));
+    if (promptForCapture) openEvidence(idx);
   }
 
   function handlePassRemaining() {
@@ -176,6 +207,17 @@ export function TopicDefectChecklist({
     });
     const nextAnswer = deriveAnswer(nextChecks, selectedDefects);
     onChecksChange(nextChecks, nextAnswer);
+    const firstCapture = availableDefects.findIndex((defect, idx) =>
+      !checks[defectRowKey(defect, idx)] && requiresDefectCapture(defect, "PASS"));
+    if (firstCapture >= 0) {
+      openEvidence(firstCapture);
+      return;
+    }
+    requestAnimationFrame(() => {
+      const firstMissing = listRef.current?.querySelector<HTMLElement>('[data-inspection-incomplete="true"]');
+      firstMissing?.focus({ preventScroll: true });
+      firstMissing?.scrollIntoView({ block: "center" });
+    });
   }
 
   function handleMeasurementFieldChange(fieldKey: string, fieldValue: string) {
@@ -193,7 +235,8 @@ export function TopicDefectChecklist({
   }
 
   function handleTopicPhotosChange(nextPhotos: InspectionPhoto[]) {
-    const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, answer.value, nextPhotos);
+    const topicPhotos = nextPhotos.map((photo) => ({ ...photo, scope: "TOPIC" as const }));
+    const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, answer.value, [...passPhotos, ...topicPhotos]);
     onChecksChange(checks, nextAnswer);
   }
 
@@ -220,17 +263,27 @@ export function TopicDefectChecklist({
       itemDefectId: templateDefect.itemDefectId ?? null,
       part: templateDefect.part ?? null,
     };
+    if (checks[defectRowKey(templateDefect, modalDefectIdx)] === "PASS") {
+      const photos: InspectionPhoto[] = [...(answer.photos ?? []), { ...newPhoto, scope: "PASS" }];
+      onChecksChange(checks, deriveAnswer(checks, selectedDefects, answer.video, answer.value, photos));
+      return;
+    }
     updateModalFinding((f) => ({
       ...f,
       photos: [...(f.photos ?? []), newPhoto],
     }));
-    setCameraOpen(false);
   }
 
   function handleRemovePhoto(photoIdx: number) {
     triggerHaptic("tap");
     const templateDefect = modalDefectIdx !== null ? availableDefects[modalDefectIdx] : null;
     if (!templateDefect) return;
+    if (modalDefectIdx !== null && checks[defectRowKey(templateDefect, modalDefectIdx)] === "PASS") {
+      const removed = passPhotos.filter((photo) => matchFinding(photo, templateDefect))[photoIdx];
+      const photos = (answer.photos ?? []).filter((photo) => photo !== removed);
+      onChecksChange(checks, deriveAnswer(checks, selectedDefects, answer.video, answer.value, photos));
+      return;
+    }
     const finding = selectedDefects.find((f) => matchFinding(f, templateDefect));
     const removed = finding?.photos?.[photoIdx];
     if (!removed) return;
@@ -238,21 +291,26 @@ export function TopicDefectChecklist({
       ? { ...f, photos: (f.photos ?? []).filter((_, index) => index !== photoIdx) }
       : f);
     const nextAnswer = deriveAnswer(checks, nextDefects);
-    // Remove the aggregate copy too, otherwise a deleted photo still satisfies the evidence guard.
-    nextAnswer.photos = syncDefectPhotos(nextDefects, (answer.photos ?? []).filter((photo) => photo.uri !== removed.uri));
     onChecksChange(checks, nextAnswer);
   }
 
   function handleVideoChange(video: InspectionVideo | null) {
     const nextAnswer = deriveAnswer(checks, selectedDefects, video);
     onChecksChange(checks, nextAnswer);
-    if (video) setVideoCaptureOpen(false);
+  }
+
+  function handleDefectVideoChange(defect: SelectedDefect, video: InspectionVideo | null) {
+    const clips = (answer.defectVideos ?? []).filter((clip) => !matchFinding(clip, defect));
+    if (video) clips.push({ ...video, defectId: defect.defectId, itemDefectId: defect.itemDefectId, part: defect.part });
+    onChecksChange(checks, { ...deriveAnswer(checks, selectedDefects), defectVideos: clips });
   }
 
   const activeTemplateDefect = modalDefectIdx !== null ? availableDefects[modalDefectIdx] ?? null : null;
   const activeFinding = activeTemplateDefect
     ? selectedDefects.find((f) => matchFinding(f, activeTemplateDefect)) ?? null
     : null;
+  const activePass = activeTemplateDefect && modalDefectIdx !== null &&
+    checks[defectRowKey(activeTemplateDefect, modalDefectIdx)] === "PASS";
 
   return (
     <div className="min-w-0 space-y-4">
@@ -443,25 +501,6 @@ export function TopicDefectChecklist({
         </div>
       )}
 
-      {/* Topic-level required photo/video capture when a non-PASS_FAIL topic mandates ALWAYS media */}
-      {needsTopicMediaCapture && (
-        <div
-          data-inspection-incomplete={missingTopicMedia ? "true" : undefined}
-          tabIndex={missingTopicMedia ? -1 : undefined}
-          className="scroll-mt-16 rounded-2xl border border-carbon-600/80 bg-carbon-900/60 p-3.5"
-        >
-          <EvidenceCapture
-            photos={answer.photos ?? []}
-            video={answer.video}
-            missingNotes={[]}
-            requiresPhoto={item.photoRule === "ALWAYS"}
-            requiresVideo={item.videoRule === "ALWAYS"}
-            onPhotosChange={handleTopicPhotosChange}
-            onVideoChange={handleVideoChange}
-          />
-        </div>
-      )}
-
       {/* Defect List Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs sm:text-sm font-semibold text-ti-200">
@@ -482,18 +521,14 @@ export function TopicDefectChecklist({
       </div>
 
       {/* Per-Defect Cards */}
-      <ul className="space-y-2.5">
+      <ul ref={listRef} className="space-y-2.5">
         {availableDefects.map((defect, idx) => {
           const key = defectRowKey(defect, idx);
           const choice = checks[key] ?? null;
           const finding =
             choice === "NG" ? selectedDefects.find((f) => matchFinding(f, defect)) : undefined;
-          const photoCount = finding?.photos?.length ?? 0;
-          const missingPhoto = choice === "NG" && photoCount === 0;
-          const missingValue =
-            choice === "NG" && Boolean(defect.requiresValue) && !finding?.measuredValue?.trim();
-          const missingVideo = choice === "NG" && !answer.video &&
-            (defect.requiresVideo || item.videoRule === "ON_FAIL" || item.videoRule === "ALWAYS");
+          const { photos, video, missingPhoto, missingVideo, missingValue, canTakePhoto, canTakeVideo } =
+            getRowEvidence(defect, choice, finding);
           const incomplete = !choice || missingPhoto || missingValue || missingVideo;
           const isConcession = defect.isConcession || defect.disposition === "CONCESSION";
 
@@ -570,35 +605,26 @@ export function TopicDefectChecklist({
                       )}
                     </div>
 
-                    {/* NG Evidence Summary & Quick Open Button */}
-                    {choice === "NG" && (
+                    {/* Evidence summary and dialog entry */}
+                    {(choice === "NG" || (choice === "PASS" && (canTakePhoto || canTakeVideo))) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        <button
-                          type="button"
+                        <EvidenceSummaryButton
+                          photoCount={canTakePhoto ? photos.length : undefined}
+                          missingPhoto={missingPhoto}
+                          missingVideo={missingVideo}
+                          missingValue={missingValue}
                           onClick={() => {
                             triggerHaptic("tap");
-                            setVideoCaptureOpen(false);
-                            setModalDefectIdx(idx);
+                            openEvidence(idx);
                           }}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                            incomplete
-                              ? "border-fail bg-fail/15 text-fail hover:bg-fail/25"
-                              : "border-carbon-600 bg-carbon-800 text-ti-100 hover:border-ember-500"
-                          }`}
                         >
-                          <span>
-                            {missingPhoto
-                              ? "บังคับถ่ายรูปหลักฐาน"
-                              : `รูปหลักฐาน ${photoCount} รูป`}
-                          </span>
-                          {missingValue && <span>· ขาดค่าที่วัดได้</span>}
-                          {missingVideo && <span>· ขาดวิดีโอ</span>}
+                          {video && <span>· วิดีโอ 1 คลิป</span>}
                           {finding?.measuredValue?.trim() && (
                             <span className="font-mono text-cyan-600 dark:text-cyan-300">
                               · {finding.measuredValue}
                             </span>
                           )}
-                        </button>
+                        </EvidenceSummaryButton>
                       </div>
                     )}
                   </div>
@@ -665,10 +691,31 @@ export function TopicDefectChecklist({
         })}
       </ul>
 
+      {(requiresPhoto || requiresVideo || (!isAllNa && (overviewPhotos.length > 0 || Boolean(answer.video)))) && (
+        <div data-inspection-incomplete={missingTopicMedia ? "true" : undefined} tabIndex={-1} className="scroll-mt-16 space-y-2">
+          <h3 className="text-sm font-semibold text-ti-100">{requiresPhoto || overviewPhotos.length ? "หลักฐานภาพรวมของหัวข้อ" : "วิดีโอหลักฐานของหัวข้อ"}</h3>
+          <EvidenceCapture
+            key={answer.status ?? "pending"}
+            photos={overviewPhotos}
+            maxPhotos={MAX_TOPIC_OVERVIEW_PHOTOS}
+            showEvidenceSummary
+            video={answer.video}
+            missingNotes={overviewPhotos.length > MAX_TOPIC_OVERVIEW_PHOTOS ? ["ลบรูปภาพรวมให้เหลือไม่เกิน 5 รูป"] : requiresPhoto && !overviewPhotos.length ? ["ถ่ายรูปภาพรวมอย่างน้อย 1 รูป"] : []}
+            requiresPhoto={requiresPhoto}
+            hidePhotoCapture={!requiresPhoto && overviewPhotos.length === 0}
+            topicPhotoOnly={item.inputType === "PASS_FAIL" && !requiresVideo && !answer.video}
+            requiresVideo={requiresVideo}
+            onPhotosChange={handleTopicPhotosChange}
+            onVideoChange={handleVideoChange}
+          />
+        </div>
+      )}
+
       {/* Evidence Modal (Image 2: Photo Grid + Delete + ถ่ายรูปเพิ่ม / ถ่ายวิดีโอเพิ่ม) */}
-      {activeTemplateDefect && activeFinding &&
+      {activeTemplateDefect && (activeFinding || activePass) &&
         (() => {
-          const photos = activeFinding.photos ?? [];
+          const { photos, photoRequired, videoRequired, video, missingVideo, canTakePhoto, canTakeVideo } =
+            getRowEvidence(activeTemplateDefect, activePass ? "PASS" : "NG", activeFinding ?? undefined);
           const modal = (
             <div
               role="dialog"
@@ -689,12 +736,12 @@ export function TopicDefectChecklist({
                         id="defect-evidence-modal-title"
                         className="text-sm font-bold text-ti-50 truncate"
                       >
-                        รูปหลักฐาน ({activeTemplateDefect.part || activeTemplateDefect.nameTh})
-                        <span className="text-fail"> *</span>
+                        {canTakePhoto ? "รูปหลักฐาน" : "วิดีโอหลักฐาน"} ({activeTemplateDefect.part || activeTemplateDefect.nameTh})
+                        {(photoRequired || videoRequired) && <span className="text-fail"> *</span>}
                       </h3>
-                      <span className="font-mono text-xs text-ti-400 shrink-0">
-                        {photos.length} รูป
-                      </span>
+                      {canTakePhoto && <span className="font-mono text-xs text-ti-400 shrink-0">
+                        {photos.length}/{MAX_DEFECT_PHOTOS} รูป
+                      </span>}
                     </div>
                     <p className="text-xs text-ti-300 truncate">
                       {activeTemplateDefect.nameTh} · {activeTemplateDefect.code}
@@ -713,7 +760,7 @@ export function TopicDefectChecklist({
                 {/* Modal Body */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-4">
                   {/* Photo Grid */}
-                  {photos.length > 0 ? (
+                  {canTakePhoto && (photos.length > 0 ? (
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                       {photos.map((ph, pIdx) => (
                         <div key={ph.id || pIdx} className="space-y-1.5">
@@ -742,15 +789,15 @@ export function TopicDefectChecklist({
                     </div>
                   ) : (
                     <div className="rounded-2xl border border-dashed border-fail/50 bg-fail/5 px-4 py-8 text-center space-y-1">
-                      <p className="text-sm font-semibold text-fail">ยังไม่มีรูปหลักฐาน</p>
+                      <p className={`text-sm font-semibold ${photoRequired ? "text-fail" : "text-ti-200"}`}>{photoRequired ? "ยังไม่มีรูปหลักฐาน" : "ถ่ายรูปเพิ่มได้ตามต้องการ"}</p>
                       <p className="text-xs text-ti-400">
-                        กดปุ่ม “ถ่ายรูปเพิ่ม” ด้านล่างเพื่อถ่ายรูปจุดที่พบปัญหา
+                        กดปุ่ม “ถ่ายรูปเพิ่ม” ด้านล่างเพื่อถ่ายรูปจุดที่ตรวจ
                       </p>
                     </div>
-                  )}
+                  ))}
 
                   {/* Measured Value (if required by this defect) */}
-                  {activeTemplateDefect.requiresValue && (
+                  {!activePass && activeFinding && activeTemplateDefect.requiresValue && (
                     <div className="space-y-1.5 rounded-xl border border-cyan-500/45 bg-cyan-500/10 p-3">
                       <label className="block space-y-1">
                         <span className="text-xs font-bold text-cyan-700 dark:text-cyan-300">
@@ -777,7 +824,7 @@ export function TopicDefectChecklist({
                   )}
 
                   {/* Disposition selector when CHOOSE */}
-                  {activeTemplateDefect.disposition === "CHOOSE" && (
+                  {!activePass && activeFinding && activeTemplateDefect.disposition === "CHOOSE" && (
                     <div className="space-y-1.5">
                       <span className="text-xs font-semibold text-ti-300">การจัดการ</span>
                       <div className="grid grid-cols-2 gap-2">
@@ -807,61 +854,30 @@ export function TopicDefectChecklist({
                   )}
 
                   {/* Video Capture / Preview */}
-                  {(videoCaptureOpen || Boolean(answer.video)) && (
-                    <div className="rounded-xl border border-carbon-700 bg-carbon-900/50 p-3">
-                      <EvidenceCapture
-                        photos={[]}
-                        video={answer.video}
-                        missingNotes={[]}
-                        requiresPhoto={false}
-                        hidePhotoCapture={true}
-                        requiresVideo={Boolean(activeTemplateDefect.requiresVideo)}
-                        onPhotosChange={() => {}}
-                        onVideoChange={handleVideoChange}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Modal Footer: ถ่ายรูปเพิ่ม / ถ่ายวิดีโอเพิ่ม */}
-                <div className="flex flex-wrap items-center justify-center gap-2.5 border-t border-carbon-700/80 bg-carbon-800 px-5 py-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic("tap");
-                      setCameraOpen(true);
+                  {missingVideo && <p className="text-xs font-semibold text-fail">ยังขาดวิดีโอหลักฐาน</p>}
+                  <EvidenceCapture
+                    key={modalDefectIdx}
+                    cameraLayout="defect"
+                    photos={photos}
+                    maxPhotos={MAX_DEFECT_PHOTOS}
+                    video={video}
+                    missingNotes={[]}
+                    requiresPhoto={photoRequired}
+                    hidePhotoCapture={!canTakePhoto}
+                    topicPhotoOnly={!canTakeVideo}
+                    requiresVideo={videoRequired}
+                    onPhotosChange={(nextPhotos) => {
+                      const photo = nextPhotos.at(-1);
+                      if (nextPhotos.length > photos.length && photo) handleSpotSnap(photo.uri);
                     }}
-                    className="h-11 flex-1 min-w-[7.5rem] rounded-control border border-carbon-600 bg-carbon-900 px-4 text-sm font-semibold text-ti-50 hover:border-ember-500 hover:bg-carbon-700 transition-colors cursor-pointer"
-                  >
-                    ถ่ายรูปเพิ่ม
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic("tap");
-                      setVideoCaptureOpen((prev) => !prev);
-                    }}
-                    className="h-11 flex-1 min-w-[7.5rem] rounded-control border border-carbon-600 bg-carbon-900 px-4 text-sm font-semibold text-ti-50 hover:border-ember-500 hover:bg-carbon-700 transition-colors cursor-pointer"
-                  >
-                    ถ่ายวิดีโอเพิ่ม
-                  </button>
+                    onVideoChange={(clip) => handleDefectVideoChange(activeTemplateDefect, clip)}
+                  />
                 </div>
               </div>
             </div>
           );
           return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
         })()}
-
-      {/* Full-Screen Live Spot Camera */}
-      {cameraOpen && activeTemplateDefect && (
-        <DefectSpotCameraDialog
-          defectName={activeTemplateDefect.nameTh}
-          defectCode={activeTemplateDefect.code}
-          part={activeTemplateDefect.part || activeTemplateDefect.nameTh}
-          onSnap={handleSpotSnap}
-          onClose={() => setCameraOpen(false)}
-        />
-      )}
 
       {/* Photo Lightbox */}
       {lightboxUri &&

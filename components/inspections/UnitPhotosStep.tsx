@@ -38,6 +38,8 @@ type Props = {
   draftStatus?: UnitPhotoDraftSaveStatus;
   draftError?: string | null;
   onRetrySaveDraft?: () => Promise<boolean> | void;
+  requiredPhotoCount?: number;
+  maxPhotos?: number;
 };
 
 type CameraSession = {
@@ -63,6 +65,8 @@ export function UnitPhotosStep({
   draftStatus = "idle",
   draftError = null,
   onRetrySaveDraft,
+  requiredPhotoCount = REQUIRED_UNIT_PHOTO_SLOTS.length,
+  maxPhotos = REQUIRED_UNIT_PHOTO_SLOTS.length + MAX_EXTRA_UNIT_PHOTOS,
 }: Props) {
   const { effectiveMode, reducedMotion } = useDisplayMode();
   const isLite = effectiveMode === "lite";
@@ -85,10 +89,12 @@ export function UnitPhotosStep({
   const isSlotConfirmedSaved = (slot: UnitPhotoSlot) =>
     savedSlotSet ? savedSlotSet.has(slot) : draftStatus !== "saving" && draftStatus !== "error";
 
-  const requiredPhotosCount = REQUIRED_UNIT_PHOTO_SLOTS.filter((s) =>
+  const requiredSlots = REQUIRED_UNIT_PHOTO_SLOTS.slice(0, Math.max(1, Math.min(requiredPhotoCount, REQUIRED_UNIT_PHOTO_SLOTS.length)));
+  const maxExtraPhotos = Math.max(0, maxPhotos - requiredSlots.length);
+  const requiredPhotosCount = requiredSlots.filter((s) =>
     photoBySlot.has(s),
   ).length;
-  const requiredConfirmedCount = REQUIRED_UNIT_PHOTO_SLOTS.filter(
+  const requiredConfirmedCount = requiredSlots.filter(
     (s) => photoBySlot.has(s) && isSlotConfirmedSaved(s),
   ).length;
   const extraPhotos = EXTRA_UNIT_PHOTO_SLOTS.flatMap((slot) => {
@@ -96,9 +102,9 @@ export function UnitPhotosStep({
     return found ? [found] : [];
   });
   const firstMissingRequired: RequiredUnitPhotoSlot | undefined =
-    REQUIRED_UNIT_PHOTO_SLOTS.find((s) => !photoBySlot.has(s));
+    requiredSlots.find((s) => !photoBySlot.has(s));
   const nextExtraSlot: ExtraUnitPhotoSlot | undefined =
-    EXTRA_UNIT_PHOTO_SLOTS.find((s) => !photoBySlot.has(s));
+    extraPhotos.length < maxExtraPhotos ? EXTRA_UNIT_PHOTO_SLOTS.find((s) => !photoBySlot.has(s)) : undefined;
 
   async function upsertPhoto(photo: UnitWalkaroundPhoto): Promise<boolean> {
     const next = [...photos.filter((p) => p.slot !== photo.slot), photo];
@@ -144,7 +150,9 @@ export function UnitPhotosStep({
                   : "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
               }`}
             >
-              {required ? "บังคับ 4 ด้านหลัก (QC)" : "ไม่บังคับ · ข้ามได้ (QA)"}
+              {required
+                ? (requiredSlots.length === 1 ? "บังคับอย่างน้อย 1 รูป · สูงสุด 5 รูป" : "บังคับ 4 ด้านหลัก")
+                : "ไม่บังคับ · ข้ามได้"}
             </span>
             {isConcession && (
               <span className="inline-flex items-center rounded-full border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
@@ -153,7 +161,7 @@ export function UnitPhotosStep({
             )}
           </div>
           <span className="font-mono text-xs text-ti-300">
-            มุมหลัก {requiredPhotosCount}/4 · เพิ่มเติม {extraPhotos.length}/{MAX_EXTRA_UNIT_PHOTOS}
+            มุมหลัก {requiredPhotosCount}/{requiredSlots.length} · เพิ่มเติม {extraPhotos.length}/{maxExtraPhotos}
           </span>
         </div>
 
@@ -162,7 +170,9 @@ export function UnitPhotosStep({
             ถ่ายรูปรอบตัวเครื่องก่อนส่งมอบ
           </h2>
           <p className="text-xs text-ti-300 leading-relaxed">
-            ถ่ายภาพจริงจากกล้องสดให้ครบ 4 ด้าน (หน้า / หลัง / ซ้าย / ขวา) ระบบประทับลายน้ำ{" "}
+            {required
+              ? "ถ่ายจากกล้องสดให้ครบ 4 ด้าน (หน้า / หลัง / ซ้าย / ขวา)"
+              : "เลือกมุมที่ต้องการถ่ายจากกล้องสด"} ระบบประทับลายน้ำ{" "}
             <span className="font-medium text-ti-100">
               รุ่น · Serial · มุมกล้อง · ผู้ตรวจ · วันเวลา
             </span>{" "}
@@ -210,7 +220,7 @@ export function UnitPhotosStep({
         >
           <span>
             {requiredPhotosCount === 0
-              ? "เปิดกล้องถ่ายต่อเนื่อง 4 ด้าน"
+              ? `เปิดกล้องถ่ายรูป${requiredSlots.length > 1 ? `ต่อเนื่อง ${requiredSlots.length} ด้าน` : ""}`
               : `ถ่ายต่อด้านที่ยังขาด (${UNIT_PHOTO_SLOT_LABELS[firstMissingRequired]})`}
           </span>
         </button>
@@ -221,17 +231,17 @@ export function UnitPhotosStep({
           className="rounded-2xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-300 font-semibold"
         >
           <span>กำลังเก็บรูปในเครื่อง…</span>
-          <span className="font-mono">{requiredConfirmedCount}/4</span>
+          <span className="font-mono">{requiredConfirmedCount}/{requiredSlots.length}</span>
         </div>
-      ) : requiredConfirmedCount === REQUIRED_UNIT_PHOTO_SLOTS.length && draftStatus !== "error" ? (
+      ) : requiredConfirmedCount === requiredSlots.length && draftStatus !== "error" ? (
         <div className="rounded-2xl border border-pass/50 bg-pass/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-pass font-semibold">
           <span>✓ เก็บภาพครบทั้ง 4 ด้านหลักลงเครื่องแล้ว</span>
-          <span className="font-mono">{requiredConfirmedCount}/4</span>
+          <span className="font-mono">{requiredConfirmedCount}/{requiredSlots.length}</span>
         </div>
       ) : (
         <div className="rounded-2xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-300 font-semibold">
           <span>ถ่ายครบ 4 ด้านแล้ว · รอยืนยันการเก็บลงเครื่อง</span>
-          <span className="font-mono">{requiredConfirmedCount}/4</span>
+          <span className="font-mono">{requiredConfirmedCount}/{requiredSlots.length}</span>
         </div>
       )}
 
@@ -260,7 +270,7 @@ export function UnitPhotosStep({
                     {label}
                   </span>
                   <span className="rounded bg-carbon-800 px-1.5 py-0.5 font-mono text-[10px] text-ti-400">
-                    {required ? "บังคับ" : "เสริม"}
+                    {required && requiredSlots.includes(slot) ? "บังคับ" : "เสริม"}
                   </span>
                 </div>
                 <div className="space-y-1">
@@ -348,14 +358,14 @@ export function UnitPhotosStep({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-semibold text-ti-100">
-              รูปเพิ่มเติมจุดสำคัญ (ไม่บังคับ · สูงสุด {MAX_EXTRA_UNIT_PHOTOS} รูป)
+              รูปเพิ่มเติมจุดสำคัญ (ไม่บังคับ · สูงสุด {maxExtraPhotos} รูป)
             </h3>
             <p className="text-[11px] text-ti-400">
               เลือกป้ายมุมที่ต้องการถ่ายก่อนกดเปิดกล้องเพื่อระบุลงบนลายน้ำและรายงาน
             </p>
           </div>
           <span className="font-mono text-xs text-ti-300 shrink-0">
-            {extraPhotos.length}/{MAX_EXTRA_UNIT_PHOTOS}
+            {extraPhotos.length}/{maxExtraPhotos}
           </span>
         </div>
 

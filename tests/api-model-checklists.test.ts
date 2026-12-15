@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/audit", () => ({
 vi.mock("@/lib/db/config", () => ({ dbConfigured: () => false }));
 
 import { GET, POST } from "@/app/api/master/model-checklists/route";
+import { COMPRESSOR_CHECK_ANIMATION_TYPES } from "@/lib/inspections/types";
 import { parseSaveModelChecklistInput } from "@/lib/master/model-checklist-types";
 import { resetMemoryModelChecklists } from "@/lib/master/model-checklists";
 
@@ -41,6 +42,8 @@ const qcInspector = {
   roles: ["QC_INSPECTOR"],
   mustChangePassword: false,
 };
+
+const referenceImage = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAACAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAABv/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AMv/Z";
 
 describe("/api/master/model-checklists", () => {
   beforeEach(() => {
@@ -101,6 +104,51 @@ describe("/api/master/model-checklists", () => {
     expect(body.role).toBe("QC");
     expect(body.items.length).toBe(4);
     expect(body.masterPool.length).toBeGreaterThanOrEqual(8);
+    expect(body.masterPool.map((item: { animationType: string }) => item.animationType)).toEqual(expect.arrayContaining([
+      "SERIAL_PLATE", "OIL_LEVEL", "PRESSURE_CYCLE", "FITTING_BUBBLES", "TANK_WELD",
+      ...COMPRESSOR_CHECK_ANIMATION_TYPES,
+    ]));
+  });
+
+  it("publishes reference media with each step and restores it with its template version", async () => {
+    const url = "http://localhost:3000/api/master/model-checklists";
+    const post = (body: unknown) => POST(new Request(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000", host: "localhost:3000" },
+      body: JSON.stringify(body),
+    }));
+    const item = { title: "ตรวจระดับน้ำมัน", animationType: "OIL_LEVEL", referenceImage, referenceCaption: "  ช่องมองระดับ  " };
+
+    const created = await post({ isNewTemplate: true, templateCode: "TEST-MEDIA", templateName: "ทดสอบรูป", items: [item] });
+    expect(created.status).toBe(200);
+    const { templateId, versionId } = await created.json();
+    const currentItems = async () => (await (await GET(new Request(`${url}?templateId=${templateId}`))).json()).items;
+    expect(await currentItems()).toMatchObject([{ ...item, referenceCaption: "ช่องมองระดับ" }]);
+    expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(referenceImage);
+
+    const invalid = await post({ templateId, items: [{ ...item, referenceImage: [referenceImage, referenceImage] }] });
+    expect(invalid.status).toBe(422);
+    expect(await currentItems()).toMatchObject([{ referenceImage }]);
+
+    const removed = await post({ templateId, items: [{ ...item, referenceImage: null }] });
+    expect(removed.status).toBe(200);
+    expect(await currentItems()).toMatchObject([{ referenceImage: null, referenceCaption: null }]);
+
+    const history = await GET(new Request(`${url}?templateId=${templateId}&history=1`));
+    expect(await history.text()).not.toContain(referenceImage);
+
+    const restored = await post({ action: "switch_template_version", templateId, versionId });
+    expect(restored.status).toBe(200);
+    expect(await currentItems()).toMatchObject([{ referenceImage, referenceCaption: "ช่องมองระดับ" }]);
+  });
+
+  it("rejects oversized JSON even without Content-Length", async () => {
+    const res = await POST(new Request("http://localhost:3000/api/master/model-checklists", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000", host: "localhost:3000" },
+      body: JSON.stringify({ items: "x".repeat(5 * 1024 * 1024) }),
+    }));
+    expect(res.status).toBe(413);
   });
 
   it("POST enforces same-origin, edit permission, validation, and publishes a new version", async () => {
@@ -495,6 +543,7 @@ describe("/api/master/model-checklists", () => {
           isNewTemplate: true,
           templateCode: "TPL-BOTH-01",
           templateName: "เทมเพลตใช้ร่วม QC + QA",
+          overviewRules: { photoRule: "ALWAYS", videoRule: "ON_FAIL" },
           scope: "Piston",
           role: "BOTH",
           items: [
@@ -504,7 +553,7 @@ describe("/api/master/model-checklists", () => {
               photoRule: "ON_FAIL",
               videoRule: "NONE",
               animationType: "SCAN_PUMP",
-              defects: [{ defectId: 5 }, { defectId: 11 }],
+              defects: [{ defectId: 5, photoRule: "ALWAYS", videoRule: "ALWAYS" }, { defectId: 11, photoRule: "NONE", videoRule: "NONE" }],
             },
             {
               title: "12. ระบบไฟฟ้าและวงจรควบคุม",
@@ -556,7 +605,11 @@ describe("/api/master/model-checklists", () => {
     const step1Id = payload.items[0].id;
     const step2Id = payload.items[1].id;
     expect(payload.itemDefects[step1Id].map((d: { defectId: number }) => d.defectId)).toEqual([5, 11]);
+    expect(payload.itemDefects[step1Id].map((d: { photoRule: string }) => d.photoRule)).toEqual(["ALWAYS", "NONE"]);
+    expect(payload.overviewRules).toEqual({ photoRule: "ALWAYS", videoRule: "ON_FAIL" });
+    expect(payload.itemDefects[step1Id].map((d: { videoRule: string }) => d.videoRule)).toEqual(["ALWAYS", "NONE"]);
     expect(payload.itemDefects[step2Id][0]).toMatchObject({
+      photoRule: "ON_FAIL",
       defectId: 121,
       requiresValue: true,
     });

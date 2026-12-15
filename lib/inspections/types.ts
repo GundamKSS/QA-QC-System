@@ -26,6 +26,17 @@ export type VideoRule = (typeof VIDEO_RULES)[number];
 export const PHOTO_RULES = ["NONE", "ON_FAIL", "ALWAYS"] as const;
 export type PhotoRule = (typeof PHOTO_RULES)[number];
 
+export const DETAILED_ANIMATION_TYPES = ["SERIAL_PLATE", "OIL_LEVEL", "PRESSURE_CYCLE", "FITTING_BUBBLES", "TANK_WELD"] as const;
+
+export const COMPRESSOR_CHECK_ANIMATION_TYPES = [
+  "DUAL_PRESSURE_GAUGES",
+  "TANK_DRAIN",
+  "SAFETY_VALVE",
+  "INTAKE_FILTER",
+  "WHEELS_AND_HANDLE",
+  "SOUND_VIBRATION",
+] as const;
+
 export const ANIMATION_TYPES = [
   "SCAN_PUMP",
   "PISTON_HEAD",
@@ -34,6 +45,8 @@ export const ANIMATION_TYPES = [
   "AIR_TANK",
   "VALVE_LEAK",
   "GENERAL_CHECK",
+  ...DETAILED_ANIMATION_TYPES,
+  ...COMPRESSOR_CHECK_ANIMATION_TYPES,
 ] as const;
 export type AnimationType = (typeof ANIMATION_TYPES)[number];
 
@@ -83,14 +96,19 @@ export type InspectionItem = {
   inputType: InputType;
   isRequired: boolean;
   photoRule?: string | null;
+  defectBindings?: readonly SelectedDefect[];
   videoRule: VideoRule;
   animationType?: AnimationType | null;
   helpText?: string | null;
   exampleImage?: string | null;
+  referenceImage?: string | null;
+  referenceCaption?: string | null;
 };
 
 /** An active defect finding selected for an item. */
 export type SelectedDefect = {
+  photoRule?: PhotoRule;
+  videoRule?: VideoRule;
   itemDefectId?: number | null;
   defectId: number;
   code: string;
@@ -115,6 +133,7 @@ export type InspectionPhoto = {
   id?: string;
   uri: string;
   timestamp: string;
+  scope?: "TOPIC" | "PASS";
   pHash?: string | null;
   defectId?: number;
   itemDefectId?: number | null;
@@ -128,8 +147,12 @@ export type InspectionVideo = {
   durationSeconds: number;
 };
 
+export type DefectVideo = InspectionVideo & Pick<SelectedDefect, "defectId" | "itemDefectId" | "part">;
+
 /** The recorded answer and attached evidence for a single checklist item. */
 export type ItemAnswer = {
+  defectVideos?: DefectVideo[];
+  naDefectKeys?: string[];
   status?: "NORMAL" | "FAIL" | "NA" | null;
   value?: string | null;
   remark?: string | null;
@@ -226,9 +249,16 @@ export type StoredInspection = {
   status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   answers?: Record<number, ItemAnswer>;
   unitPhotos?: UnitWalkaroundPhoto[];
+  overviewVideo?: InspectionVideo | null;
+};
+
+export type OverviewEvidenceRules = {
+  photoRule?: PhotoRule;
+  videoRule?: VideoRule;
 };
 
 export type InspectionTemplateData = {
+  overviewRules?: OverviewEvidenceRules;
   template: {
     id: number;
     code: string;

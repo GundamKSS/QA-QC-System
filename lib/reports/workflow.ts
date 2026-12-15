@@ -115,6 +115,7 @@ async function buildHydratedDraftForUnit(
         kind: string;
         storage_key: string;
         phash: string | null;
+        binding_id: number | null;
         defect_id: number | null;
         part: string | null;
       }>(`
@@ -124,10 +125,13 @@ async function buildHydratedDraftForUnit(
           m.kind,
           m.storage_key,
           m.phash,
+          b.id AS binding_id,
           m.defect_id,
           m.part
         FROM dbo.media m
         JOIN dbo.item_results ir ON ir.id = m.owner_id
+        LEFT JOIN dbo.item_defects b ON m.kind = 'VIDEO' AND b.item_id = ir.item_id
+          AND b.defect_id = m.defect_id AND ISNULL(b.part, '') = ISNULL(m.part, '')
         WHERE ir.unit_inspection_id = @unitId
           AND m.owner_type = 'INSPECTION_ITEM'
           AND m.status = 'ACTIVE'
@@ -137,6 +141,7 @@ async function buildHydratedDraftForUnit(
       .query<{
         id: string;
         storage_key: string;
+        kind: "PHOTO" | "VIDEO";
         photo_slot: string | null;
         caption: string | null;
         captured_at: Date;
@@ -144,14 +149,16 @@ async function buildHydratedDraftForUnit(
         SELECT
           CAST(m.id AS VARCHAR(36)) AS id,
           m.storage_key,
+          m.kind,
           CASE WHEN COL_LENGTH(N'dbo.media', N'photo_slot') IS NOT NULL THEN m.photo_slot ELSE NULL END AS photo_slot,
           CASE WHEN COL_LENGTH(N'dbo.media', N'caption') IS NOT NULL THEN m.caption ELSE NULL END AS caption,
           m.captured_at
         FROM dbo.media m
         WHERE m.owner_type = 'UNIT_INSPECTION'
           AND m.owner_id = @unitId
-          AND m.kind = 'PHOTO'
+          AND m.kind IN ('PHOTO', 'VIDEO')
           AND m.status = 'ACTIVE'
+        ORDER BY m.captured_at DESC, m.id DESC
       `),
   ]);
 
@@ -212,11 +219,21 @@ async function buildHydratedDraftForUnit(
     const ans = answers[itemId];
     if (!ans) continue;
     if (m.kind === "VIDEO") {
-      ans.video = {
+      const video = {
         id: String(m.id),
         uri: String(m.storage_key),
         durationSeconds: 0,
       };
+      if (m.defect_id == null) {
+        ans.video = video;
+      } else {
+        ans.defectVideos ??= [];
+        ans.defectVideos.push({ ...video, defectId: Number(m.defect_id), itemDefectId: m.binding_id, part: m.part });
+        if (m.binding_id != null && checksByItem[itemId]) {
+          const key = `id:${m.binding_id}`;
+          checksByItem[itemId][key] ??= "PASS";
+        }
+      }
     } else {
       const photo = {
         id: String(m.id),
@@ -238,8 +255,10 @@ async function buildHydratedDraftForUnit(
     }
   }
 
+  const overviewVideo = unitPhotosRes.recordset.find((media) => media.kind === "VIDEO" && media.storage_key);
   const draft: InspectionDraft = {
     version: 2,
+    overviewVideo: overviewVideo && { uri: overviewVideo.storage_key, durationSeconds: 0 },
     answers,
     checksByItem,
     currentItemId: confirmedItemIds[0] ?? null,
@@ -248,7 +267,7 @@ async function buildHydratedDraftForUnit(
   };
 
   const unitPhotos = unitPhotosRes.recordset
-    .filter((u) => Boolean(u.storage_key))
+    .filter((u) => u.kind !== "VIDEO" && Boolean(u.storage_key))
     .map((u) => {
       const slot = (u.photo_slot ?? "EXTRA_1") as "FRONT" | "BACK" | "LEFT" | "RIGHT" | "EXTRA_1" | "EXTRA_2" | "EXTRA_3";
       return {

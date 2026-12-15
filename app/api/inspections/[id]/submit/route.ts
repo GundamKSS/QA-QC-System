@@ -1,3 +1,4 @@
+import { readOverviewVideo } from "@/lib/inspections/overview-rules";
 import { readFields } from "@/lib/api/body";
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
@@ -95,6 +96,7 @@ export async function POST(
         answers,
         decision,
         unitPhotos,
+        overviewVideo: readOverviewVideo(payload.overviewVideo),
       },
       {
         actorId,

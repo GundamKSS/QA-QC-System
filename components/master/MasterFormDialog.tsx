@@ -46,6 +46,8 @@ export function MasterFormDialog({ title, cancelHref, pending, ready, failed, wi
       aria-modal="true"
       className={preparing ? "master-form-dialog master-preparing" : wide ? "master-form-dialog master-dialog-wide" : "master-form-dialog"}
       onCancel={(event) => {
+        // A file input also emits a bubbling cancel event when its picker is dismissed.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         close();
       }}

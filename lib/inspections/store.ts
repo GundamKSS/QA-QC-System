@@ -1,3 +1,4 @@
+import type { InspectionVideo } from "@/lib/inspections/types";
 import type { StoredInspectionDraft } from "./draft";
 import type { TemplateVersionSummary } from "./template-sync";
 import type {
@@ -73,6 +74,7 @@ export type CompletedInspectionInput = {
   suggestedAction: UnitAction | null;
   inspectorId: string;
   unitPhotos?: UnitWalkaroundPhoto[];
+  overviewVideo?: InspectionVideo | null;
 };
 
 export type SubmitInspectionOutcome =
@@ -567,6 +569,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       item.suggestedAction = input.suggestedAction;
       item.answers = input.answers;
       item.unitPhotos = input.unitPhotos ?? [];
+      item.overviewVideo = input.overviewVideo;
       drafts.delete(input.inspectionId);
 
       const wo = workOrders.get(input.workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };

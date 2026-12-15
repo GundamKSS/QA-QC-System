@@ -208,6 +208,20 @@ describe("OOXML Excel (.xlsx) report generators", () => {
     expect(entries["xl/worksheets/sheet2.xml"]).toContain("โป๊วสีและพ่นทับใหม่");
   });
 
+  it("shows the QC plan target beside first-pass results for a partially inspected lot", () => {
+    const report = {
+      ...sampleReport,
+      plan: { ...sampleReport.plan, qcRequired: 6 },
+    };
+    const summary = readZipEntries(buildInspectionReportExcel(report))["xl/worksheets/sheet1.xml"];
+
+    expect(summary).toContain('<c r="A10" s="3" t="inlineStr"><is><t>ตรวจ QC จริง</t>');
+    expect(summary).toContain('<c r="C10" s="3" t="inlineStr"><is><t>จำนวน QC ตามแผน</t>');
+    expect(summary).toContain('<c r="A11" s="5" t="inlineStr"><is><t>3 เครื่อง</t>');
+    expect(summary).toContain('<c r="B11" s="10" t="inlineStr"><is><t>2 เครื่อง (67%)</t>');
+    expect(summary).toContain('<c r="C11" s="5" t="inlineStr"><is><t>6 เครื่อง</t>');
+  });
+
   it("builds a valid reports index workbook with SLA aging status", () => {
     const buf = buildReportsIndexExcel([sampleListItem]);
     const entries = readZipEntries(buf);

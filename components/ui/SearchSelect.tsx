@@ -39,6 +39,7 @@ export function SearchSelect({
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const listId = useId();
 
   const shown = useMemo(() => {
@@ -147,9 +148,18 @@ export function SearchSelect({
                 role="option"
                 aria-selected={option.value === current}
                 onPointerEnter={() => setActive(index)}
+                // Pick on pointerup only when the interaction was a tap/click.
+                // This keeps desktop clicks responsive while allowing mobile scroll.
                 onPointerDown={(event) => {
-                  event.preventDefault();
-                  pick(option);
+                  pointerStart.current = { x: event.clientX, y: event.clientY };
+                }}
+                onPointerUp={(event) => {
+                  const start = pointerStart.current;
+                  pointerStart.current = null;
+                  if (!start || Math.hypot(event.clientX - start.x, event.clientY - start.y) < 8) pick(option);
+                }}
+                onPointerCancel={() => {
+                  pointerStart.current = null;
                 }}
                 className={`cursor-pointer px-3 py-2 text-sm ${index === active ? "bg-carbon-700 text-ti-50" : "text-ti-200"} ${option.value === current ? "font-semibold text-ember-400" : ""}`}
               >

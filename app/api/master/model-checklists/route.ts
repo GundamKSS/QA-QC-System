@@ -14,6 +14,7 @@ import {
   parseUpdateMasterDefectInput,
 } from "@/lib/master/model-checklist-types";
 import {
+  ChecklistStepMediaMigrationRequired,
   DuplicateTemplateCode,
   assignModelChecklistTemplate,
   loadModelChecklistHistory,
@@ -22,6 +23,34 @@ import {
   switchChecklistTemplateVersion,
   updateMasterDefectFromChecklist,
 } from "@/lib/master/model-checklists";
+
+const MAX_CHECKLIST_BODY_BYTES = 5 * 1024 * 1024;
+
+async function readChecklistJson(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_CHECKLIST_BODY_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        return "too-large";
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    const body: unknown = JSON.parse(text + decoder.decode());
+    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /**
  * GET /api/master/model-checklists
@@ -92,13 +121,14 @@ export async function POST(request: Request) {
   }
 
   const contentType = request.headers.get("content-type") ?? "";
+  const tooLarge = () => apiError(413, "ข้อมูลเทมเพลตมีขนาดเกิน 5 MB");
+  if (Number(request.headers.get("content-length")) > MAX_CHECKLIST_BODY_BYTES) return tooLarge();
   let rawBody: Record<string, unknown> = {};
   if (contentType.includes("application/json")) {
-    try {
-      rawBody = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return apiError(422, "รูปแบบข้อมูล JSON ไม่ถูกต้อง");
-    }
+    const body = await readChecklistJson(request);
+    if (body === "too-large") return tooLarge();
+    if (!body) return apiError(422, "รูปแบบข้อมูล JSON ไม่ถูกต้อง");
+    rawBody = body;
   } else {
     const fields = await readFields(request);
     rawBody = {
@@ -357,6 +387,13 @@ export async function POST(request: Request) {
       itemCount: saved.itemCount,
     });
   } catch (error) {
+    if (error instanceof ChecklistStepMediaMigrationRequired) {
+      const feature = error.migration === "041" ? "กติกาหลักฐานท้ายการตรวจ"
+        : error.migration === "040" ? "กติกาถ่ายวิดีโอของ Defect"
+        : error.migration === "039" ? "กติกาถ่ายรูปของ Defect"
+        : error.migration === "038" ? "แอนิเมชันชุดตรวจปั๊มลม" : "แอนิเมชันหรือรูปอ้างอิง";
+      return apiError(503, `ยังบันทึก${feature}ไม่ได้ กรุณาอัปเดตฐานข้อมูล QCheck (migration ${error.migration})`);
+    }
     if (error instanceof DuplicateTemplateCode || masterWriteProblem(error) === "duplicate") {
       return apiError(409, "บันทึกไม่ได้ เพราะมีรหัสหรือรายการซ้ำ กรุณาตรวจสอบอีกครั้ง");
     }

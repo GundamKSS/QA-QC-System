@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import { useId, useState, type CSSProperties } from "react";
 import { displayValue } from "@/lib/master/form";
 import { isListed, type MasterDef, type MasterField } from "@/lib/master/registry";
 import type { MasterRowItem } from "@/lib/master/table";
@@ -17,6 +17,8 @@ type Props = {
   canConfigureTemplate?: boolean;
   onPreviewTemplate?: (id: number) => void;
 };
+
+const modelSummaryKeys = ["fg_code", "description", "brand_id", "pump_type_id", "vendor_id", "origin"];
 
 function fieldWeight(field: MasterField) {
   if (field.kind === "bool" || field.kind === "number") return 0.8;
@@ -84,10 +86,69 @@ function Actions({
   );
 }
 
+function ModelDetails({ fields, row }: { fields: MasterField[]; row: MasterRowItem }) {
+  return <div className="master-model-details">
+    <dl className="master-card-fields">
+      {fields.map((field) => <div key={field.key}>
+        <dt>{field.label}</dt>
+        <dd><Value field={field} row={row} /></dd>
+      </div>)}
+    </dl>
+    <dl className="master-history">
+      <Stamp label="แก้ไขล่าสุด" at={row.updatedAt} by={row.updatedBy} />
+      <Stamp label="เพิ่มเมื่อ" at={row.createdAt} by={row.createdBy} />
+    </dl>
+  </div>;
+}
+
+function ModelRow({ row, primary, summary, details, def, canEdit, saved, editHref }: Pick<Props, "def" | "canEdit" | "saved" | "editHref"> & {
+  row: MasterRowItem;
+  primary: MasterField;
+  summary: MasterField[];
+  details: MasterField[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  const identity = summary.filter((field) => field.key === "fg_code" || field.key === "description");
+  const category = summary.filter((field) => field.key === "brand_id" || field.key === "pump_type_id");
+  const sourcing = summary.filter((field) => field.key === "vendor_id" || field.key === "origin");
+  const code = displayValue(primary, row.values[primary.key]);
+
+  return <>
+    <tr className={row.id === saved ? "master-saved" : undefined}>
+      <th scope="row">
+        <Value field={primary} row={row} />
+        {identity.filter((field) => row.values[field.key]).map((field) => (
+          <span className="master-model-secondary" key={field.key}>
+            {field.key === "fg_code" && "รหัส FG "}
+            <Value field={field} row={row} />
+          </span>
+        ))}
+      </th>
+      <td>{category.map((field) => <div key={field.key}><Value field={field} row={row} /></div>)}</td>
+      <td>{sourcing.map((field) => <div key={field.key} className={field.key === "origin" ? "master-model-secondary" : undefined}><Value field={field} row={row} /></div>)}</td>
+      <td><Status active={row.isActive} /></td>
+      <td>
+        <button type="button" className="master-model-disclosure" aria-expanded={expanded} aria-controls={detailsId} aria-label={`รายละเอียดรุ่น ${code}`} onClick={() => setExpanded(!expanded)}>
+          <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> รายละเอียด
+        </button>
+      </td>
+      {canEdit && <td><Actions def={def} row={row} canEdit={canEdit} editHref={editHref(row.id)} /></td>}
+    </tr>
+    <tr id={detailsId} className="master-model-details-row" hidden={!expanded}>
+      <td colSpan={canEdit ? 6 : 5}>{expanded && <ModelDetails fields={details} row={row} />}</td>
+    </tr>
+  </>;
+}
+
 /** The available content width also accounts for the app's sidebar on tablets. */
 export function MasterRecords({ def, rows, canEdit, saved, editHref, canConfigureTemplate, onPreviewTemplate }: Props) {
   const fields = def.fields.filter(isListed);
   const [primary, ...secondary] = fields;
+  const isModels = def.slug === "models";
+  const modelSummary = secondary.filter((field) => modelSummaryKeys.includes(field.key));
+  const modelDetails = secondary.filter((field) => !modelSummaryKeys.includes(field.key));
+  const cardFields = isModels ? modelSummary : secondary;
   const showActions = canEdit || Boolean(def.slug === "checklist-templates" && onPreviewTemplate);
   const weights = [...fields.map(fieldWeight), 1.3, 2, ...(showActions ? [1.8] : [])];
   const weightTotal = weights.reduce((sum, weight) => sum + weight, 0);
@@ -97,11 +158,30 @@ export function MasterRecords({ def, rows, canEdit, saved, editHref, canConfigur
     ? weights.map((weight) => `${weight / weightTotal * 100}%`)
     : [...fields.map((field) => `calc((100% - ${showActions ? 520 : 300}px) * ${fieldWeight(field) / fieldTotal})`), "100px", "200px", ...(showActions ? ["220px"] : [])];
 
-  return <div className={`master-records ${dense ? "master-dense" : ""}`}>
+  return <div className={`master-records ${isModels ? "master-models" : dense ? "master-dense" : ""}`}>
     <div className="master-table-view">
       <div className="app-panel master-table-panel">
         <div className="master-table-scroll" role="region" aria-label={`ตาราง${def.singular} เลื่อนแนวนอนได้`} tabIndex={0}>
-          <table className="master-table">
+          {isModels ? <table className="master-table master-model-table">
+            <caption className="sr-only">{def.label}</caption>
+            <colgroup>
+              <col />
+              <col className="master-model-category-col" />
+              <col className="master-model-vendor-col" />
+              <col className="master-model-status-col" />
+              <col className="master-model-details-col" />
+              {canEdit && <col className="master-model-actions-col" />}
+            </colgroup>
+            <thead><tr>
+              <th scope="col">รุ่นปั๊ม</th>
+              <th scope="col">ยี่ห้อ / ประเภท</th>
+              <th scope="col">Vendor / แหล่งที่มา</th>
+              <th scope="col">สถานะ</th>
+              <th scope="col">ข้อมูลเพิ่มเติม</th>
+              {canEdit && <th scope="col" className="master-action-heading">จัดการ</th>}
+            </tr></thead>
+            <tbody>{rows.map((row) => <ModelRow key={row.id} row={row} primary={primary} summary={modelSummary} details={modelDetails} def={def} canEdit={canEdit} saved={saved} editHref={editHref} />)}</tbody>
+          </table> : <table className="master-table">
             <caption className="sr-only">{def.label}</caption>
             <colgroup>{widths.map((width, index) => <col key={index} style={{ width } as CSSProperties} />)}</colgroup>
             <thead><tr>
@@ -116,7 +196,7 @@ export function MasterRecords({ def, rows, canEdit, saved, editHref, canConfigur
               <td><History row={row} /></td>
               {showActions && <td><Actions canConfigureTemplate={canConfigureTemplate} def={def} row={row} canEdit={canEdit} editHref={editHref(row.id)} onPreviewTemplate={onPreviewTemplate} /></td>}
             </tr>)}</tbody>
-          </table>
+          </table>}
         </div>
       </div>
     </div>
@@ -127,8 +207,14 @@ export function MasterRecords({ def, rows, canEdit, saved, editHref, canConfigur
             <div className="master-identity"><p>{primary.label}</p><h2><Value field={primary} row={row} /></h2></div>
             <Status active={row.isActive} />
           </div>
-          {secondary.length > 0 && <dl className="master-card-fields">{secondary.map((field) => <div key={field.key} className={field.kind === "text" && field.max > 150 ? "master-wide-field" : undefined}><dt>{field.label}</dt><dd><Value field={field} row={row} /></dd></div>)}</dl>}
-          <History row={row} collapsible />
+          {cardFields.length > 0 && <dl className="master-card-fields">{cardFields.map((field) => {
+            const wide = (isModels && field.key === "vendor_id") || (field.kind === "text" && field.max > 150);
+            return <div key={field.key} className={wide ? "master-wide-field" : undefined}><dt>{field.label}</dt><dd><Value field={field} row={row} /></dd></div>;
+          })}</dl>}
+          {isModels ? <details className="master-history-details">
+            <summary>รายละเอียด</summary>
+            <ModelDetails fields={modelDetails} row={row} />
+          </details> : <History row={row} collapsible />}
         </div>
         {showActions && <div className="master-card-footer"><Actions canConfigureTemplate={canConfigureTemplate} def={def} row={row} canEdit={canEdit} editHref={editHref(row.id)} onPreviewTemplate={onPreviewTemplate} /></div>}
       </li>)}

@@ -1,8 +1,12 @@
+import { parseOverviewRules } from "@/lib/inspections/overview-rules";
+import type { OverviewEvidenceRules } from "@/lib/inspections/types";
 import "server-only";
 import { dbConfigured } from "@/lib/db/config";
+import { templateUpdateDraftGuard } from "@/lib/db/inspection-drafts";
 import { getPool, sql } from "@/lib/db/pool";
 import { inferItemAnimationType } from "@/lib/inspections/rules";
 import { DEMO_INSPECTION_ITEMS } from "@/lib/inspections/store";
+import { COMPRESSOR_CHECK_ANIMATION_TYPES, DETAILED_ANIMATION_TYPES } from "@/lib/inspections/types";
 import type {
   AnimationType,
   BrandSeverity,
@@ -34,6 +38,7 @@ import {
 } from "@/lib/master/model-checklist-types";
 
 type MemoryTemplateRecord = {
+  overviewRules?: OverviewEvidenceRules;
   templateId: number;
   templateCode: string;
   templateName: string;
@@ -174,6 +179,8 @@ function hydrateItemDefects(
         ...master,
         itemDefectId: item.id * 100 + idx + 1,
         part: ref.part ?? null,
+        photoRule: ref.photoRule ?? "ON_FAIL",
+        videoRule: ref.videoRule,
         seq: idx + 1,
       });
     });
@@ -197,6 +204,8 @@ function toHistoryDefects(
       code: d.code,
       nameTh: d.nameTh,
       part: ref.part ?? null,
+      photoRule: ref.photoRule ?? "ON_FAIL",
+      videoRule: ref.videoRule,
     });
   }
   return out;
@@ -212,6 +221,8 @@ function toChecklistVersionHistoryItem(it: {
   videoRule?: string | null;
   animationType?: AnimationType | null;
   helpText?: string | null;
+  referenceImage?: string | null;
+  referenceCaption?: string | null;
   defects?: ChecklistVersionHistoryDefect[];
 }): ChecklistVersionHistoryItem {
   return {
@@ -224,6 +235,8 @@ function toChecklistVersionHistoryItem(it: {
     videoRule: it.videoRule === "ALWAYS" || it.videoRule === "ON_FAIL" ? it.videoRule : "NONE",
     animationType: it.animationType ?? null,
     helpText: it.helpText ?? null,
+    referenceImage: it.referenceImage ?? null,
+    referenceCaption: it.referenceCaption ?? null,
     ...(it.defects ? { defects: it.defects } : {}),
   };
 }
@@ -377,6 +390,11 @@ const INITIAL_MEMORY_MODELS: MemoryModelLink[] = [
 ];
 
 export class DuplicateTemplateCode extends Error {}
+export class ChecklistStepMediaMigrationRequired extends Error {
+  constructor(readonly migration: "037" | "038" | "039" | "040" | "041") {
+    super(`Checklist configuration requires migration ${migration}`);
+  }
+}
 
 let memoryTemplates: MemoryTemplateRecord[] = structuredClone(INITIAL_MEMORY_TEMPLATES);
 let memoryModels: MemoryModelLink[] = structuredClone(INITIAL_MEMORY_MODELS);
@@ -513,6 +531,7 @@ function loadMemoryModelChecklistPayload(query: {
     role: selectedTemplate.role,
     activeVersionNo: selectedTemplate.versionNo,
     items: selectedTemplate.items,
+    overviewRules: selectedTemplate.overviewRules,
     itemDefects: hydrateItemDefects(
       selectedTemplate.items,
       selectedTemplate.itemDefectRefs,
@@ -553,6 +572,8 @@ function saveMemoryModelChecklist(
       videoRule: item.videoRule,
       animationType: item.animationType,
       helpText: item.helpText,
+      referenceImage: item.referenceImage ?? null,
+      referenceCaption: item.referenceCaption ?? null,
     });
     if (item.defects !== undefined) {
       newItemDefectRefs[id] = item.defects;
@@ -575,6 +596,7 @@ function saveMemoryModelChecklist(
     const name = input.templateName || code;
 
     const newTpl: MemoryTemplateRecord = {
+      overviewRules: input.overviewRules,
       templateId: newTplId,
       templateCode: code,
       templateName: name,
@@ -588,6 +610,7 @@ function saveMemoryModelChecklist(
       history: [
         {
           versionId: newVersionId,
+          overviewRules: input.overviewRules,
           versionNo: 1,
           status: "PUBLISHED",
           source: "BUILDER",
@@ -689,6 +712,7 @@ function saveMemoryModelChecklist(
   if (input.templateCode) targetTpl.templateCode = input.templateCode;
   if (input.scope !== undefined) targetTpl.scope = input.scope;
   targetTpl.role = input.role;
+  targetTpl.overviewRules = input.overviewRules;
   targetTpl.versionId = newVersionId;
   targetTpl.versionNo = newVersionNo;
   targetTpl.updatedAt = now;
@@ -696,6 +720,7 @@ function saveMemoryModelChecklist(
   targetTpl.itemDefectRefs = newItemDefectRefs;
 
   targetTpl.history.unshift({
+    overviewRules: input.overviewRules,
     versionId: newVersionId,
     versionNo: newVersionNo,
     status: "PUBLISHED",
@@ -776,13 +801,14 @@ function switchMemoryChecklistTemplateVersion(
   const ver = targetTpl.history.find((v) => v.versionId === input.versionId);
   if (!ver) return null;
 
+  targetTpl.overviewRules = ver.overviewRules;
   targetTpl.versionId = ver.versionId;
   targetTpl.versionNo = ver.versionNo;
   const restoredRefs: Record<number, ChecklistItemDefectInput[]> = {};
   targetTpl.items = ver.items.map((it, idx) => {
     const id = ++nextItemId;
     if (it.defects) {
-      restoredRefs[id] = it.defects.map((d) => ({ defectId: d.defectId, part: d.part }));
+      restoredRefs[id] = it.defects.map((d) => ({ defectId: d.defectId, part: d.part, photoRule: d.photoRule, videoRule: d.videoRule }));
     }
     return {
       id,
@@ -795,6 +821,8 @@ function switchMemoryChecklistTemplateVersion(
       videoRule: it.videoRule,
       animationType: it.animationType ?? "GENERAL_CHECK",
       helpText: it.helpText,
+      referenceImage: it.referenceImage ?? null,
+      referenceCaption: it.referenceCaption ?? null,
     };
   });
   targetTpl.itemDefectRefs = restoredRefs;
@@ -1083,6 +1111,7 @@ export async function assignModelChecklistTemplate(
 
   const sides: InspectionRole[] =
     input.role === "BOTH" ? ["QC", "QA"] : [input.role === "QA" ? "QA" : "QC"];
+  const draftGuard = currentVersionId ? await templateUpdateDraftGuard(pool) : "";
 
   for (const side of sides) {
     const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
@@ -1130,8 +1159,7 @@ export async function assignModelChecklistTemplate(
              AND ui.role = @role
              AND ui.status = 'IN_PROGRESS'
              AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
-             AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
-             AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+             ${draftGuard}
              AND ui.template_version_id <> @versionId
         `);
     }
@@ -1216,6 +1244,7 @@ export async function switchChecklistTemplateVersion(
       `);
 
     // 4. Update active plans and unstarted IN_PROGRESS inspections (for QC, QA, or both when role = BOTH)
+    const draftGuard = await templateUpdateDraftGuard(tx);
     const sides: InspectionRole[] = role === "BOTH" ? ["QC", "QA"] : [role];
     for (const side of sides) {
       const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
@@ -1248,8 +1277,7 @@ export async function switchChecklistTemplateVersion(
              AND ui.role = @role
              AND ui.status = 'IN_PROGRESS'
              AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
-             AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
-             AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+             ${draftGuard}
              AND ui.template_version_id <> @versionId
         `);
     }
@@ -1497,6 +1525,8 @@ export async function loadModelChecklistPayload(query: {
           animationType: r.animation_type ?? null,
           helpText: r.help_text ?? null,
           exampleImage: r.example_image ?? null,
+          referenceImage: r.reference_image ?? null,
+          referenceCaption: r.reference_caption ?? null,
         };
         itemDefects[base.id] = [];
         return {
@@ -1509,11 +1539,7 @@ export async function loadModelChecklistPayload(query: {
         .request()
         .input("versionId", sql.Int, selectedTemplate.versionId)
         .query(`
-          SELECT idf.id AS item_defect_id,
-                 idf.item_id,
-                 idf.defect_id,
-                 idf.part,
-                 ISNULL(idf.seq, idf.id) AS seq
+          SELECT idf.*
             FROM dbo.item_defects idf
             JOIN dbo.checklist_items ci ON ci.id = idf.item_id
            WHERE ci.version_id = @versionId
@@ -1530,14 +1556,20 @@ export async function loadModelChecklistPayload(query: {
         if (!itemDefects[itemId]) itemDefects[itemId] = [];
         itemDefects[itemId].push({
           ...master,
-          itemDefectId: Number(row.item_defect_id),
+          itemDefectId: Number(row.id),
+          photoRule: row.photo_rule ?? "ON_FAIL",
+          videoRule: row.video_rule ?? undefined,
           part: row.part ? String(row.part) : null,
-          seq: Number(row.seq),
+          seq: Number(row.seq ?? row.id),
         });
       }
     }
   }
 
+  const overviewRow = selectedTemplate?.versionId
+    ? (await pool.request().input("versionId", sql.Int, selectedTemplate.versionId)
+      .query("SELECT * FROM dbo.template_versions WHERE id = @versionId")).recordset[0]
+    : undefined;
   return {
     templates,
     selectedTemplateId: selectedTemplate?.templateId ?? 0,
@@ -1545,6 +1577,9 @@ export async function loadModelChecklistPayload(query: {
     selectedModelId: selectedModel.modelId,
     role: selectedTemplate?.role ?? role,
     activeVersionNo: selectedTemplate?.versionNo ?? 0,
+    overviewRules: parseOverviewRules({
+      photoRule: overviewRow?.overview_photo_rule, videoRule: overviewRow?.overview_video_rule,
+    }),
     items,
     itemDefects,
     defectCatalog,
@@ -1714,11 +1749,54 @@ export async function saveModelChecklist(
       `);
     const versionId = Number(verInsert.recordset[0].id);
 
-    // 4. Check if animation_type column exists on dbo.checklist_items (migration 019)
+    // 4. Keep legacy saves possible while the additive migration is being rolled out.
     const colCheck = await new sql.Request(tx).query(`
-      SELECT COL_LENGTH(N'dbo.checklist_items', N'animation_type') AS has_anim
+      SELECT COL_LENGTH(N'dbo.checklist_items', N'animation_type') AS has_anim,
+             COL_LENGTH(N'dbo.item_defects', N'photo_rule') AS has_defect_photo_rule,
+             COL_LENGTH(N'dbo.item_defects', N'video_rule') AS has_defect_video_rule,
+             OBJECT_ID(N'dbo.CK_checklist_items_animation_v2', N'C') AS has_step_media,
+             OBJECT_ID(N'dbo.CK_checklist_items_animation_v3', N'C') AS has_compressor_animations
     `);
+    const hasDefectVideoRule = colCheck.recordset[0]?.has_defect_video_rule != null;
+    if (!hasDefectVideoRule && input.items.some((item) =>
+      item.defects?.some((row) => row.videoRule !== undefined),
+    )) {
+      throw new ChecklistStepMediaMigrationRequired("040");
+    }
+    const hasDefectRule = colCheck.recordset[0]?.has_defect_photo_rule != null;
+    if (!hasDefectRule && input.items.some((item) =>
+      item.defects?.some((row) => row.photoRule && row.photoRule !== "ON_FAIL"),
+    )) {
+      throw new ChecklistStepMediaMigrationRequired("039");
+    }
     const hasAnimColumn = colCheck.recordset[0]?.has_anim != null;
+    const hasCompressorAnimations = colCheck.recordset[0]?.has_compressor_animations != null;
+    const hasStepMedia = hasCompressorAnimations || colCheck.recordset[0]?.has_step_media != null;
+    if (!hasCompressorAnimations && input.items.some((item) =>
+      (COMPRESSOR_CHECK_ANIMATION_TYPES as readonly AnimationType[]).includes(item.animationType),
+    )) {
+      throw new ChecklistStepMediaMigrationRequired("038");
+    }
+    if (!hasStepMedia && input.items.some((item) =>
+      item.referenceImage || (DETAILED_ANIMATION_TYPES as readonly AnimationType[]).includes(item.animationType),
+    )) {
+      throw new ChecklistStepMediaMigrationRequired("037");
+    }
+
+    if (input.overviewRules?.photoRule || input.overviewRules?.videoRule) {
+      const configCheck = await new sql.Request(tx).query(
+        "SELECT COL_LENGTH(N'dbo.template_versions', N'overview_video_rule') AS has_overview",
+      );
+      if (configCheck.recordset[0]?.has_overview == null) {
+        throw new ChecklistStepMediaMigrationRequired("041");
+      }
+      await new sql.Request(tx)
+        .input("versionId", sql.Int, versionId)
+        .input("photoRule", sql.VarChar(10), input.overviewRules.photoRule ?? null)
+        .input("videoRule", sql.VarChar(10), input.overviewRules.videoRule ?? null)
+        .query(`UPDATE dbo.template_versions SET overview_photo_rule = @photoRule,
+          overview_video_rule = @videoRule WHERE id = @versionId`);
+    }
 
     // 5. Insert checklist_items in sequence 1..N and bind explicit item_defects
     const legacyCopyItemIds: number[] = [];
@@ -1737,23 +1815,24 @@ export async function saveModelChecklist(
         .input("helpText", sql.NVarChar(1000), it.helpText)
         .input("userId", sql.BigInt, numericUserId);
 
-      const insertedItem = hasAnimColumn
-        ? await req
-            .input("animationType", sql.VarChar(24), it.animationType)
-            .query(`
-              INSERT INTO dbo.checklist_items
-                (version_id, seq, topic_code, title, input_type, is_required, photo_rule, video_rule, animation_type, help_text, created_by, updated_by)
-              OUTPUT INSERTED.id
-              VALUES
-                (@versionId, @seq, @topicCode, @title, @inputType, @isRequired, @photoRule, @videoRule, @animationType, @helpText, @userId, @userId)
-            `)
-        : await req.query(`
-            INSERT INTO dbo.checklist_items
-              (version_id, seq, topic_code, title, input_type, is_required, photo_rule, video_rule, help_text, created_by, updated_by)
-            OUTPUT INSERTED.id
-            VALUES
-              (@versionId, @seq, @topicCode, @title, @inputType, @isRequired, @photoRule, @videoRule, @helpText, @userId, @userId)
-          `);
+      const columns = ["version_id", "seq", "topic_code", "title", "input_type", "is_required", "photo_rule", "video_rule", "help_text", "created_by", "updated_by"];
+      const values = ["@versionId", "@seq", "@topicCode", "@title", "@inputType", "@isRequired", "@photoRule", "@videoRule", "@helpText", "@userId", "@userId"];
+      if (hasAnimColumn) {
+        req.input("animationType", sql.VarChar(24), it.animationType);
+        columns.push("animation_type");
+        values.push("@animationType");
+      }
+      if (hasStepMedia) {
+        req.input("referenceImage", sql.VarChar(sql.MAX), it.referenceImage ?? null)
+          .input("referenceCaption", sql.NVarChar(240), it.referenceCaption ?? null);
+        columns.push("reference_image", "reference_caption");
+        values.push("@referenceImage", "@referenceCaption");
+      }
+      const insertedItem = await req.query(`
+        INSERT INTO dbo.checklist_items (${columns.join(", ")})
+        OUTPUT INSERTED.id
+        VALUES (${values.join(", ")})
+      `);
 
       const newItemId = Number(insertedItem.recordset[0].id);
 
@@ -1769,14 +1848,16 @@ export async function saveModelChecklist(
           const idfRes = await new sql.Request(tx)
             .input("itemId", sql.Int, newItemId)
             .input("defectId", sql.Int, bound.defectId)
+            .input("defectPhotoRule", sql.VarChar(10), bound.photoRule ?? "ON_FAIL")
+            .input("defectVideoRule", sql.VarChar(10), bound.videoRule ?? null)
             .input("part", sql.NVarChar(100), bound.part ?? null)
             .input("severity", sql.VarChar(8), overallSeverity)
             .input("seq", sql.Int, j + 1)
             .input("userId", sql.BigInt, numericUserId)
             .query(`
-              INSERT INTO dbo.item_defects (item_id, defect_id, part, severity, seq, is_active, created_by, updated_by)
+              INSERT INTO dbo.item_defects (item_id, defect_id, part, ${hasDefectRule ? "photo_rule," : ""} ${hasDefectVideoRule ? "video_rule," : ""} severity, seq, is_active, created_by, updated_by)
               OUTPUT INSERTED.id
-              VALUES (@itemId, @defectId, @part, @severity, @seq, 1, @userId, @userId)
+              VALUES (@itemId, @defectId, @part, ${hasDefectRule ? "@defectPhotoRule," : ""} ${hasDefectVideoRule ? "@defectVideoRule," : ""} @severity, @seq, 1, @userId, @userId)
             `);
           const itemDefectId = Number(idfRes.recordset[0].id);
 
@@ -1806,10 +1887,12 @@ export async function saveModelChecklist(
         .input("newVersionId", sql.Int, versionId)
         .input("userId", sql.BigInt, numericUserId)
         .query(`
-          INSERT INTO dbo.item_defects (item_id, defect_id, part, severity, seq, is_active, created_by, updated_by)
+          INSERT INTO dbo.item_defects (item_id, defect_id, part, ${hasDefectRule ? "photo_rule," : ""} ${hasDefectVideoRule ? "video_rule," : ""} severity, seq, is_active, created_by, updated_by)
           SELECT target_ci.id AS item_id,
                  src_idf.defect_id,
                  src_idf.part,
+                 ${hasDefectRule ? "src_idf.photo_rule," : ""}
+                 ${hasDefectVideoRule ? "src_idf.video_rule," : ""}
                  src_idf.severity,
                  src_idf.seq,
                  1,
@@ -1895,6 +1978,7 @@ export async function saveModelChecklist(
     }
 
     // 7. Update active plans and unstarted IN_PROGRESS inspections of all models using this template
+    const draftGuard = await templateUpdateDraftGuard(tx);
     for (const side of sides) {
       const modelTemplateCol = side === "QA" ? "qa_template_id" : "qc_template_id";
       const planVersionCol = side === "QA" ? "qa_template_version_id" : "qc_template_version_id";
@@ -1926,8 +2010,7 @@ export async function saveModelChecklist(
              AND ui.role = @role
              AND ui.status = 'IN_PROGRESS'
              AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
-             AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
-             AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+             ${draftGuard}
              AND ui.template_version_id <> @versionId
         `);
     }
@@ -2029,7 +2112,10 @@ function loadMemoryModelChecklistHistory(query: {
     modelDescription,
     role: targetTpl.role,
     currentVersionNo: targetTpl.versionNo,
-    versions: targetTpl.history,
+    versions: targetTpl.history.map((version) => ({
+      ...version,
+      items: version.items.map((item) => ({ ...item, referenceImage: undefined, referenceCaption: undefined })),
+    })),
     auditLogs: targetTpl.auditLogs,
   };
 }
@@ -2136,7 +2222,7 @@ export async function loadModelChecklistHistory(query: {
 
     const defectsByItemId: Record<number, ChecklistVersionHistoryDefect[]> = {};
     const defRes = await pool.request().query(`
-      SELECT idf.item_id, d.id AS defect_id, d.code, d.name_th, idf.part
+      SELECT idf.*, d.code, d.name_th
         FROM dbo.item_defects idf
         JOIN dbo.checklist_items ci ON ci.id = idf.item_id
         JOIN dbo.defects d ON d.id = idf.defect_id
@@ -2153,6 +2239,8 @@ export async function loadModelChecklistHistory(query: {
         code: String(d.code),
         nameTh: String(d.name_th),
         part: d.part ? String(d.part) : null,
+        photoRule: d.photo_rule ?? "ON_FAIL",
+        videoRule: d.video_rule ?? undefined,
       });
     }
 

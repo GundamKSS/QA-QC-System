@@ -84,6 +84,7 @@ describe("template-sync: matching, diffing, and draft migration", () => {
         10: {
           status: "FAIL",
           remark: "พบน็อตหลวมตรงหัวปั๊ม",
+          defectVideos: [{ uri: "row.webm", durationSeconds: 3, defectId: 2, itemDefectId: 102, part: "หัวปั๊ม" }],
           defects: [
             {
               ...oldD2,
@@ -142,6 +143,7 @@ describe("template-sync: matching, diffing, and draft migration", () => {
 
     // Existing NG finding + photo migrated to new itemDefectId 202, preserving metadata
     const ans = result.draft.answers[20];
+    expect(ans.defectVideos).toEqual([{ uri: "row.webm", durationSeconds: 3, defectId: 2, itemDefectId: 202, part: "หัวปั๊ม" }]);
     expect(ans.status).toBeNull(); // pending until inspector ticks the newly added defect
     expect(ans.remark).toBe("พบน็อตหลวมตรงหัวปั๊ม");
     expect(ans.defects).toHaveLength(1);

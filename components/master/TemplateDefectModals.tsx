@@ -155,13 +155,10 @@ export function TopicDefectPickerModal({
   }
 
   function handleSave() {
-    const partByDefectId = new Map(
-      selectedDefects.map((d) => [d.defectId, d.part ?? null]),
-    );
-    const next: ChecklistItemDefectInput[] = pickedIds.map((defectId) => ({
-      defectId,
-      part: partByDefectId.get(defectId) ?? null,
-    }));
+    const next = pickedIds.flatMap<ChecklistItemDefectInput>((defectId) => {
+      const existing = selectedDefects.filter((row) => row.defectId === defectId);
+      return existing.length ? existing : [{ defectId, part: null, photoRule: "ON_FAIL" }];
+    });
     onConfirm(next);
     onClose();
   }

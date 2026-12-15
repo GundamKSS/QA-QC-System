@@ -716,19 +716,22 @@ function buildPlanReportSheets(
   // Section 2: Executive Inspection Summary (ส่วนที่ 2: สรุปผลการตรวจสอบคุณภาพ)
   const sec2HeaderRow = summaryRows.length;
   summaryRows.push([{ value: "ส่วนที่ 2: สรุปผลการตรวจสอบคุณภาพ (Executive Inspection Summary)", style: 2 }]);
-  merges.push({ sRow: sec2HeaderRow, sCol: 0, eRow: sec2HeaderRow, eCol: 5 });
+  merges.push({ sRow: sec2HeaderRow, sCol: 0, eRow: sec2HeaderRow, eCol: 7 });
 
   summaryRows.push([
-    { value: "ตรวจ QC ทั้งหมด", style: 3 },
+    { value: "ตรวจ QC จริง", style: 3 },
     { value: "ผ่านรอบแรก (Pass)", style: 3 },
+    { value: "จำนวน QC ตามแผน", style: 3 },
     { value: "แก้ไขงาน (Rework)", style: 3 },
     { value: "อนุโลม (Concession)", style: 3 },
     { value: "คัดออก (Reject)", style: 3 },
     { value: "สุ่มตรวจ QA AQL", style: 3 },
   ]);
+  merges.push({ sRow: sec2HeaderRow + 1, sCol: 6, eRow: sec2HeaderRow + 1, eCol: 7 });
   summaryRows.push([
-    { value: `${qcSummary.totalInspected} / ${plan.qcRequired} เครื่อง`, style: 5 },
+    { value: `${qcSummary.totalInspected} เครื่อง`, style: 5 },
     { value: `${qcSummary.passCount} เครื่อง (${qcSummary.firstTimePassRate}%)`, style: 10 },
+    { value: `${plan.qcRequired} เครื่อง`, style: 5 },
     { value: `${qcSummary.reworkCount} เครื่อง`, style: 5 },
     { value: `${qcSummary.concessionCount} เครื่อง`, style: 5 },
     { value: `${qcSummary.rejectCount} เครื่อง`, style: qcSummary.rejectCount > 0 ? 11 : 5 },
@@ -737,6 +740,7 @@ function buildPlanReportSheets(
       style: qaSummary.decision === "ACCEPT" ? 10 : qaSummary.decision === "REJECT" ? 11 : 5,
     },
   ]);
+  merges.push({ sRow: sec2HeaderRow + 2, sCol: 6, eRow: sec2HeaderRow + 2, eCol: 7 });
   summaryRows.push([]);
 
   // Section 3: Defect Analysis & Rework Cost Table (ส่วนที่ 3: ตารางวิเคราะห์ข้อบกพร่องที่ตรวจพบ)

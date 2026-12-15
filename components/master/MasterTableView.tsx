@@ -42,7 +42,6 @@ export function MasterTableView(props: Props) {
   const canConfigure = canEditChecklist ?? canEdit;
   const isTemplate = def.slug === "checklist-templates";
   const open = isTemplate && ((values.creating && canEdit) || (values.editId !== null && canConfigure));
-  const listHref = (saved?: number) => masterTableHref(def.slug, values, saved ? { saved } : {});
   return (
     <>
       <MasterTableList {...props} values={isTemplate ? { ...values, creating: false, editId: null } : values} />
@@ -51,8 +50,8 @@ export function MasterTableView(props: Props) {
         creating={values.creating && canEdit}
         initialTemplateId={values.editId ?? undefined}
         canEdit={canConfigure}
-        dialogReturnHref={listHref()}
-        onPublished={(id) => router.replace(listHref(id), { scroll: false })}
+        dialogReturnHref={masterTableHref(def.slug, values)}
+        onCreated={(id) => router.replace(masterTableHref(def.slug, values, { edit: id }), { scroll: false })}
       />}
     </>
   );

@@ -1,3 +1,4 @@
+import { overviewEvidenceRequired } from "@/lib/inspections/overview-rules";
 /**
  * Pure business rules and calculation engine for Unit Inspections (docs/03 BR-04, BR-05, BR-18).
  * Pure on purpose: shared by both client (Checklist Runner UI) and server (API validation & audit).
@@ -33,6 +34,45 @@ export const ANIMATION_TYPE_LABELS: Record<AnimationType, string> = {
   AIR_TANK: "ถังลม ระดับน้ำมัน & รอยเชื่อม",
   VALVE_LEAK: "เช็ควาล์ว ข้อต่อ & รอยรั่วซึม",
   GENERAL_CHECK: "ตรวจสอบมาตรฐานทั่วไป",
+  SERIAL_PLATE: "ป้ายรุ่น / Serial",
+  OIL_LEVEL: "ระดับน้ำมัน",
+  PRESSURE_CYCLE: "แรงดันตัด–ต่อ",
+  FITTING_BUBBLES: "รอยรั่วตามข้อต่อ",
+  TANK_WELD: "รอยเชื่อมถังลม",
+  DUAL_PRESSURE_GAUGES: "เกจแรงดันถังและแรงดันจ่าย",
+  TANK_DRAIN: "วาล์วระบายน้ำใต้ถัง",
+  SAFETY_VALVE: "วาล์วนิรภัย",
+  INTAKE_FILTER: "กรองอากาศเข้า",
+  WHEELS_AND_HANDLE: "ล้อ ขาตั้ง และหูจับ",
+  SOUND_VIBRATION: "เสียงและแรงสั่นขณะเดินเครื่อง",
+};
+
+export const STEP_ANIMATION_GROUPS = [
+  { label: "ระบุตัวเครื่องและสภาพภายนอก", types: ["SCAN_PUMP", "SERIAL_PLATE", "WHEELS_AND_HANDLE", "GENERAL_CHECK"] },
+  { label: "หัวปั๊มและระบบขับเคลื่อน", types: ["PISTON_HEAD", "MOTOR_BELT", "OIL_LEVEL", "INTAKE_FILTER", "SOUND_VIBRATION"] },
+  { label: "ถังลมและแรงดัน", types: ["AIR_TANK", "TANK_WELD", "PRESSURE_GAUGE", "PRESSURE_CYCLE", "DUAL_PRESSURE_GAUGES"] },
+  { label: "วาล์วและข้อต่อ", types: ["VALVE_LEAK", "FITTING_BUBBLES", "TANK_DRAIN", "SAFETY_VALVE"] },
+] as const satisfies ReadonlyArray<{ label: string; types: readonly AnimationType[] }>;
+
+export const STEP_ANIMATION_GUIDANCE: Record<AnimationType, string> = {
+  SCAN_PUMP: "เส้นสแกนไล่ผ่านตัวปั๊มก่อนเน้นตำแหน่งป้ายประจำเครื่อง",
+  PISTON_HEAD: "ภาพตัดแสดงการเคลื่อนที่สลับกันของลูกสูบในหัวปั๊ม",
+  MOTOR_BELT: "ดูแนวสายพานและความเร็วหมุนของมู่เล่ย์แต่ละขนาด",
+  PRESSURE_GAUGE: "สังเกตตำแหน่งเข็มบนหน้าปัดตามจังหวะที่แรงดันเปลี่ยน",
+  AIR_TANK: "สังเกตแนวประกบถังและจุดที่ภาพเน้นไว้ตรงกลาง",
+  VALVE_LEAK: "วงไฮไลต์ชี้ตำแหน่งวาล์วและแนวต่อท่อ",
+  GENERAL_CHECK: "ภาพประกอบสำหรับขั้นตอนตรวจตามรายการ",
+  SERIAL_PLATE: "กรอบเลื่อนไปที่ป้ายรุ่นและหมายเลข Serial บนตัวถัง",
+  OIL_LEVEL: "ดูระดับที่ช่องมองเทียบกับขีด MIN และ MAX",
+  PRESSURE_CYCLE: "เข็มขยับจากจุด Start ไป Stop แล้วกลับมาที่ Start",
+  FITTING_BUBBLES: "ฟองทยอยปรากฏที่รอยต่อเพื่อชี้ตำแหน่งที่ควรสังเกต",
+  TANK_WELD: "เส้นไฮไลต์ไล่ตามแนวรอยเชื่อมบนถัง",
+  DUAL_PRESSURE_GAUGES: "ดูตำแหน่งเกจแรงดันถังและเกจแรงดันจ่ายแยกกัน",
+  TANK_DRAIN: "สังเกตตำแหน่งวาล์วระบายน้ำใต้ถัง",
+  SAFETY_VALVE: "สังเกตตัววาล์วและห่วงที่อยู่บนวาล์ว",
+  INTAKE_FILTER: "ไล่จากช่องรับอากาศไปยังตำแหน่งไส้กรอง",
+  WHEELS_AND_HANDLE: "ไฮไลต์หูจับ ขาตั้ง และล้อตามลำดับ",
+  SOUND_VIBRATION: "สังเกตเสียงที่หัวปั๊มและแรงสั่นที่ฐานยึด",
 };
 
 /**
@@ -384,17 +424,48 @@ export function formatMeasurementSummaryBadge(
   return parts.length > 0 ? parts.join(" / ") : null;
 }
 
-/**
- * BR-05: Missing evidence check for a single item.
- *
- * Rules:
- * - When FAIL:
- *   - Must have at least 1 defect selected.
- *   - Must have at least 1 photo taken in-app for each selected defect.
- *   - Must have video if item has videoRule = 'ALWAYS' | 'ON_FAIL', or any selected defect has requiresVideo = true.
- * - When NORMAL:
- *   - Must have video if item has videoRule = 'ALWAYS'.
- */
+export function defectRowKey(defect: SelectedDefect, index?: number): string {
+  if (defect.itemDefectId != null) return `id:${defect.itemDefectId}`;
+  return `d:${defect.defectId}::${defect.part ?? ""}::${index ?? ""}`;
+}
+
+export function matchesDefect(row: Pick<InspectionPhoto, "itemDefectId" | "defectId" | "part">, defect: SelectedDefect) {
+  if (row.itemDefectId != null && defect.itemDefectId != null) return row.itemDefectId === defect.itemDefectId;
+  return row.defectId === defect.defectId && (row.part ?? "") === (defect.part ?? "");
+}
+
+export function requiresDefectPhoto(defect: SelectedDefect, choice: "PASS" | "NG" | "NA" | null) {
+  if (!choice || choice === "NA") return false;
+  return defect.photoRule === "ALWAYS" || (choice === "NG" && defect.photoRule !== "NONE");
+}
+
+export function requiresDefectVideo(defect: SelectedDefect, choice: "PASS" | "NG" | "NA" | null) {
+  if (!choice || choice === "NA") return false;
+  const rule = defect.videoRule ?? (defect.requiresVideo ? "ON_FAIL" : "NONE");
+  return rule === "ALWAYS" || (choice === "NG" && rule === "ON_FAIL");
+}
+
+export function requiresDefectCapture(defect: SelectedDefect, choice: "PASS" | "NG" | "NA") {
+  return requiresDefectPhoto(defect, choice) || requiresDefectVideo(defect, choice);
+}
+
+export function requiresOverview(item: InspectionItem, status: ItemAnswer["status"]) {
+  return (status === "NORMAL" && item.photoRule === "ALWAYS") ||
+    (status === "FAIL" && Boolean(item.defectBindings?.length) && (item.photoRule === "ALWAYS" || item.photoRule === "ON_FAIL"));
+}
+
+export function requiresTopicVideo(item: InspectionItem, status: ItemAnswer["status"]) {
+  return (status === "NORMAL" || status === "FAIL") &&
+    (item.videoRule === "ALWAYS" || (status === "FAIL" && item.videoRule === "ON_FAIL"));
+}
+
+export const MAX_TOPIC_OVERVIEW_PHOTOS = 5;
+export const MAX_DEFECT_PHOTOS = 5;
+
+export function isOverviewPhoto(photo: InspectionPhoto) {
+  return !photo.defectId && photo.itemDefectId == null && photo.scope !== "PASS";
+}
+
 export function missingEvidenceForItem(
   item: InspectionItem,
   answer?: ItemAnswer | null,
@@ -404,10 +475,34 @@ export function missingEvidenceForItem(
 
   if (item.inputType === "DISPLAY") return missing;
 
-  if (answer.status === "FAIL") {
-    const defects = answer.defects ?? [];
-    const photos = answer.photos ?? [];
+  if (answer.status === "NA") return missing;
+  const photos = (answer.photos ?? []).filter((photo) => photo.uri?.trim());
+  const defects = answer.status === "FAIL" ? answer.defects ?? [] : [];
+  const bindings = item.defectBindings ?? [];
+  for (const [index, binding] of bindings.entries()) {
+    if (answer.naDefectKeys?.includes(defectRowKey(binding, index))) continue;
+    const finding = defects.find((row) => matchesDefect(row, binding));
+    const rowPhotos = finding
+      ? [...(finding.photos ?? []), ...photos.filter((photo) => !photo.scope && matchesDefect(photo, binding))]
+      : photos.filter((photo) => photo.scope === "PASS" && matchesDefect(photo, binding));
+    if (new Set(rowPhotos.map((photo) => photo.uri?.trim()).filter(Boolean)).size > MAX_DEFECT_PHOTOS) {
+      missing.push(`ลดรูปหลักฐาน ${binding.nameTh} ให้เหลือไม่เกิน ${MAX_DEFECT_PHOTOS} รูป`);
+    }
+    if (!finding && requiresDefectPhoto(binding, "PASS") && rowPhotos.length === 0) {
+      missing.push(`ถ่ายรูปหลักฐาน ${binding.nameTh}${binding.part ? " · " + binding.part : ""}`);
+    }
+  }
+  const overviewPhotoCount = photos.filter(isOverviewPhoto).length;
+  if (overviewPhotoCount > MAX_TOPIC_OVERVIEW_PHOTOS) {
+    missing.push(`ลดรูปภาพรวมให้เหลือไม่เกิน ${MAX_TOPIC_OVERVIEW_PHOTOS} รูป`);
+  }
+  if (requiresOverview(item, answer.status) && overviewPhotoCount === 0) {
+    missing.push(item.photoRule === "ALWAYS"
+      ? "ถ่ายรูปหลักฐานภาพรวมอย่างน้อย 1 รูป (หัวข้อนี้บังคับถ่ายรูปทุกครั้ง)"
+      : "ถ่ายรูปภาพรวมเมื่อพบ NG");
+  }
 
+  if (answer.status === "FAIL") {
     if (defects.length === 0) {
       missing.push("เลือกอาการอย่างน้อย 1 อาการ");
     }
@@ -415,12 +510,12 @@ export function missingEvidenceForItem(
     // Check mandatory photo evidence for defects
     if (defects.length > 0) {
       const defectsWithoutPhotos = defects.filter((d) => {
-        const hasDirectPhoto = Boolean(d.photos && d.photos.length > 0);
-        const hasLinkedPhoto = photos.some(
-          (p) => p.defectId === d.defectId && (!d.part || !p.part || p.part === d.part),
-        );
-        // Legacy backward compatibility: unlinked photo pool if total photos >= defects
-        const hasLegacyPhoto = photos.some((p) => !p.defectId);
+        const binding = bindings.find((row) => matchesDefect(d, row));
+        if (binding && !requiresDefectPhoto(binding, "NG")) return false;
+        const hasDirectPhoto = d.photos?.some((photo) => photo.uri?.trim() && !photo.scope);
+        const hasLinkedPhoto = photos.some((photo) => !photo.scope && matchesDefect(photo, binding ?? d));
+        // Only legacy templates accepted a shared pool of unassigned NG photos.
+        const hasLegacyPhoto = !binding?.photoRule && photos.some((photo) => !photo.defectId && !photo.scope);
         return !hasDirectPhoto && !hasLinkedPhoto && !hasLegacyPhoto;
       });
 
@@ -448,24 +543,21 @@ export function missingEvidenceForItem(
       }
     }
 
-    const videoRequired =
-      item.videoRule === "ALWAYS" ||
-      item.videoRule === "ON_FAIL" ||
-      defects.some((d) => d.requiresVideo);
+  }
 
-    if (videoRequired && !answer.video) {
-      missing.push("ถ่ายวิดีโอสั้น ≤ 20 วินาที");
-    }
-  } else if (item.inputType !== "PASS_FAIL" && answer.status !== "NA") {
-    if (item.photoRule === "ALWAYS" && (answer.photos ?? []).length === 0) {
-      missing.push("ถ่ายรูปหลักฐานอย่างน้อย 1 รูป (หัวข้อนี้บังคับถ่ายรูปทุกครั้ง)");
-    }
-    if (item.videoRule === "ALWAYS" && !answer.video) {
-      missing.push("ถ่ายวิดีโอสั้น ≤ 20 วินาที (หัวข้อนี้บังคับวิดีโอทุกครั้ง)");
+  const topicVideoRequired = requiresTopicVideo(item, answer.status);
+  for (const [index, binding] of bindings.entries()) {
+    if (answer.naDefectKeys?.includes(defectRowKey(binding, index))) continue;
+    const result = defects.some((finding) => matchesDefect(finding, binding)) ? "NG" : "PASS";
+    if (requiresDefectVideo(binding, result) &&
+        !answer.defectVideos?.some((clip) => matchesDefect(clip, binding) && clip.uri?.trim())) {
+      missing.push(`ถ่ายวิดีโอสั้น ≤ 20 วินาที (${binding.nameTh}${binding.part ? " · " + binding.part : ""})`);
     }
   }
-  // When status === "NORMAL" (Pass) on PASS_FAIL or status === "NA", no photo, video, or remark is required.
-
+  const unboundVideoRequired = !bindings.length && defects.some((d) => requiresDefectVideo(d, "NG"));
+  if ((topicVideoRequired || unboundVideoRequired) && !answer.video) {
+    missing.push("ถ่ายวิดีโอสั้น ≤ 20 วินาที");
+  }
   return missing;
 }
 
@@ -646,7 +738,11 @@ export function unansweredRequiredItems(
   items: readonly InspectionItem[],
   answers: Record<number, ItemAnswer | undefined>,
 ): InspectionItem[] {
-  return items.filter((item) => item.isRequired && !isItemDone(item, answers[item.id]));
+  return items.filter((item) => {
+    const answer = answers[item.id];
+    const requiresEvidence = answer?.status && (requiresOverview(item, answer.status) || item.defectBindings?.length || (answer.photos?.filter(isOverviewPhoto).length ?? 0) > MAX_TOPIC_OVERVIEW_PHOTOS);
+    return (item.isRequired || requiresEvidence) && !isItemDone(item, answer);
+  });
 }
 
 /**
@@ -756,7 +852,9 @@ export function shouldOfferUnitPhotos(result: UnitResult): boolean {
 export function requiresUnitPhotos(
   result: UnitResult,
   role: InspectionRole = "QC",
+  rule?: import("./types").PhotoRule,
 ): boolean {
+  if (rule !== undefined) return overviewEvidenceRequired(rule, result);
   return shouldOfferUnitPhotos(result) && UNIT_PHOTO_REQUIRED_ROLES.includes(role);
 }
 
@@ -810,9 +908,12 @@ export function missingUnitPhotoSlots(
   result: UnitResult,
   photos: readonly UnitWalkaroundPhoto[] | undefined,
   role: InspectionRole = "QC",
+  rule?: import("./types").PhotoRule,
 ): RequiredUnitPhotoSlot[] {
-  if (!requiresUnitPhotos(result, role)) return [];
+  if (!requiresUnitPhotos(result, role, rule)) return [];
   const present = new Set((photos ?? []).filter((p) => Boolean(p.uri?.trim())).map((p) => p.slot));
+  // “ถ่ายทุกครั้ง” requires evidence, but accepts any one walkaround angle (up to 5 total).
+  if (rule === "ALWAYS") return present.size > 0 ? [] : [REQUIRED_UNIT_PHOTO_SLOTS[0]];
   return REQUIRED_UNIT_PHOTO_SLOTS.filter((slot) => !present.has(slot));
 }
 
@@ -824,5 +925,7 @@ export function formatMissingUnitPhotosMessage(
 ): string | null {
   if (missingSlots.length === 0) return null;
   const labels = missingSlots.map((slot) => UNIT_PHOTO_SLOT_LABELS[slot]).join(", ");
-  return `กรุณาถ่ายรูปรอบตัวเครื่องให้ครบ 4 ด้าน (ยังขาด: ${labels})`;
+  return missingSlots.length === 1
+    ? "กรุณาถ่ายรูปหลักฐานอย่างน้อย 1 รูปก่อนส่งผลตรวจ"
+    : `กรุณาถ่ายรูปรอบตัวเครื่องให้ครบ 4 ด้าน (ยังขาด: ${labels})`;
 }

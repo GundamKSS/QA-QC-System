@@ -236,6 +236,33 @@
 .master-history-details .master-history { grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; }
 .master-card-footer { border-top: 1px solid var(--color-carbon-700); background: color-mix(in srgb, var(--color-carbon-900) 35%, transparent); padding: 12px 18px; }
 
+.master-model-category-col { width: 15%; }
+.master-model-vendor-col { width: 26%; }
+.master-model-status-col { width: 108px; }
+.master-model-details-col { width: 116px; }
+.master-model-actions-col { width: 174px; }
+.master-model-table tbody th, .master-model-table tbody td { padding: 14px; vertical-align: middle; line-height: 1.55; }
+.master-model-table .master-code { font-size: 14px; }
+.master-model-secondary { display: block; margin-top: 3px; color: var(--color-ti-400); font-size: 12px; font-weight: 400; }
+.master-model-disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding-inline: 6px;
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-ti-200);
+  cursor: pointer;
+}
+.master-model-disclosure:hover, .master-model-disclosure[aria-expanded="true"] { color: var(--color-ember-400); }
+.master-model-details-row { background: color-mix(in srgb, var(--color-carbon-700) 16%, transparent); }
+.master-model-details { display: grid; gap: 14px; }
+.master-model-details .master-history { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--color-carbon-700); padding-top: 10px; }
+.master-models .master-history-details .master-model-details { margin-top: 8px; }
+.master-models .master-history-details .master-model-details .master-history { margin-top: 0; }
+
 /* The same expanding cutting mat as Home, with stable, readable filter controls. */
 .app-theme-sand .master-hero {
   position: relative;
@@ -357,8 +384,13 @@
   .master-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @container (min-width: 48rem) {
-  .master-records:not(.master-dense) .master-table-view { display: block; }
-  .master-records:not(.master-dense) .master-cards { display: none; }
+  .master-records:not(.master-dense, .master-models) .master-table-view { display: block; }
+  .master-records:not(.master-dense, .master-models) .master-cards { display: none; }
+}
+@container (min-width: 56rem) {
+  .master-models .master-table-view { display: block; }
+  .master-models .master-cards { display: none; }
+  .master-model-details-row .master-card-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @container (min-width: 64rem) {
   .master-dense .master-table-view { display: block; }
@@ -381,7 +413,21 @@
 }
 .compressor-cancel { align-self: center; min-height: 44px; padding-inline: 18px; margin: -18px 0 10px; color: #dbdfce; font-size: 13px; cursor: pointer; }
 
-.master-form-dialog.master-dialog-wide { width: min(72rem, calc(100% - 1rem)); }
+.master-form-dialog.master-dialog-wide {
+  width: min(76rem, calc(100% - 1rem));
+  height: min(64rem, calc(100dvh - 2rem));
+}
+.master-form-dialog.master-dialog-wide[open] { animation: none; }
+.master-checklist-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+@media (max-width: 639px) {
+  .master-form-dialog.master-dialog-wide { height: calc(100dvh - 1rem); }
+}
 
 .master-filters--aql .master-aql-tabs { justify-self: start; align-self: end; }
 .master-filters--aql .master-search-field { grid-column: auto; }

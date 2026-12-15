@@ -1,5 +1,7 @@
 "use client";
 
+import type { InspectionVideo } from "@/lib/inspections/types";
+
 import type { InspectionDraft, StoredInspectionDraft } from "./draft";
 import type { InspectionQuota, InspectionTemplateData, StoredInspection } from "./store";
 import type { InspectionTemplateStatus, TemplateUpdateDiffSummary } from "./template-sync";
@@ -129,6 +131,7 @@ export async function submitInspectionApi(
     answers: Record<number, ItemAnswer>;
     decision?: UnitAction | null;
     unitPhotos?: UnitWalkaroundPhoto[];
+    overviewVideo?: InspectionVideo | null;
   },
 ): Promise<SubmitResponse> {
   const res = await fetch(`/api/inspections/${encodeURIComponent(inspectionId)}/submit`, {

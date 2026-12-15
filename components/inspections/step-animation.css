@@ -1,0 +1,291 @@
+@keyframes qcheck-step-scanBeam {
+  0% {
+    transform: translateY(-24px);
+    opacity: .25;
+  }
+  68% {
+    transform: translateY(26px);
+    opacity: 0.95;
+  }
+  100% { transform: translateY(12px); opacity: .1; }
+}
+@keyframes qcheck-step-pistonMoveA {
+  0%, 52% {
+    transform: translateY(-8px);
+  }
+  28%, 76% {
+    transform: translateY(8px);
+  }
+  100% { transform: none; }
+}
+@keyframes qcheck-step-pistonMoveB {
+  0%, 52% {
+    transform: translateY(8px);
+  }
+  28%, 76% {
+    transform: translateY(-8px);
+  }
+  100% { transform: none; }
+}
+@keyframes qcheck-step-wheelSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(var(--step-wheel-angle, 360deg));
+  }
+}
+@keyframes qcheck-step-beltDash {
+  to {
+    stroke-dashoffset: -72;
+  }
+}
+@keyframes qcheck-step-needleSweep {
+  0% {
+    transform: rotate(-35deg);
+  }
+  66% {
+    transform: rotate(38deg);
+  }
+  100% { transform: rotate(26deg); }
+}
+@keyframes qcheck-step-pulseRing {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+.step-animation[data-motion="true"] .anim-scan-beam {
+  animation: qcheck-step-scanBeam 2.4s ease-in-out 1 both;
+}
+.step-animation[data-motion="true"] .anim-piston-a {
+  animation: qcheck-step-pistonMoveA 2.15s ease-in-out both;
+}
+.step-animation[data-motion="true"] .anim-piston-b {
+  animation: qcheck-step-pistonMoveB 2.15s ease-in-out both;
+}
+.step-animation[data-motion="true"] .anim-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qcheck-step-wheelSpin 2.8s cubic-bezier(.32, .06, .38, 1) both;
+}
+.step-animation[data-motion="true"] .anim-spin-fast { --step-wheel-angle: 630deg; }
+.step-animation[data-motion="true"] .anim-belt {
+  animation: qcheck-step-beltDash 2.8s cubic-bezier(.32, .06, .38, 1) both;
+}
+.step-animation[data-motion="true"] .anim-needle {
+  transform-origin: 130px 64px;
+  animation: qcheck-step-needleSweep 2.6s ease-in-out 1 both;
+}
+.step-animation[data-motion="true"] .anim-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qcheck-step-pulseRing 2s ease-out 1 both;
+}
+
+@keyframes qcheck-step-serial-locator {
+  from { transform: translate(-70px, -16px) scale(1.8); opacity: 0.35; }
+  62%, to { transform: translate(0, 0) scale(1); opacity: 1; }
+}
+@keyframes qcheck-step-oil-fill {
+  from { transform: scaleY(0.16); }
+  75%, to { transform: scaleY(1); }
+}
+@keyframes qcheck-step-pressure-cycle {
+  0%, 18% { transform: rotate(-108deg); }
+  55%, 70% { transform: rotate(0); }
+  95%, 100% { transform: rotate(-108deg); }
+}
+@keyframes qcheck-step-leak-bubbles {
+  from { transform: translateY(12px); opacity: 0; }
+  60%, to { transform: translateY(0); opacity: 1; }
+}
+@keyframes qcheck-step-weld-trace {
+  from { stroke-dashoffset: 48; }
+  85%, to { stroke-dashoffset: 0; }
+}
+
+.step-animation[data-motion="true"] .step-serial-locator {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qcheck-step-serial-locator 1.9s ease-in-out both;
+}
+.step-animation[data-motion="true"] .step-oil-fill {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: qcheck-step-oil-fill 1.9s ease-out both;
+}
+.step-animation[data-motion="true"] .step-oil-markers {
+  animation: qcheck-step-find-part 1.4s ease-out .6s both;
+}
+.step-animation[data-motion="true"] .step-scan-target {
+  animation: qcheck-step-find-part 1.25s ease-out 1.05s both;
+}
+.step-animation[data-motion="true"] .step-pressure-cycle-needle {
+  transform-origin: 130px 68px;
+  animation: qcheck-step-pressure-cycle 2.6s ease-in-out both;
+}
+.step-animation[data-motion="true"] .step-leak-bubbles {
+  animation: qcheck-step-leak-bubbles 1.4s ease-out both;
+}
+.step-animation[data-motion="true"] .step-weld-trace {
+  stroke-dasharray: 48;
+  animation: qcheck-step-weld-trace 2.2s ease-out both;
+}
+.step-animation[data-motion="true"] .step-general-checkmark {
+  stroke-dasharray: 48;
+  animation: qcheck-step-weld-trace 1.2s ease-out both;
+}
+
+@keyframes qcheck-step-find-part {
+  from { opacity: .08; }
+  36%, 65% { opacity: 1; }
+  to { opacity: .82; }
+}
+@keyframes qcheck-step-find-halo {
+  from { transform: scale(.75); opacity: 0; }
+  38% { opacity: .9; }
+  75%, to { transform: scale(1.16); opacity: .52; }
+}
+@keyframes qcheck-step-gauge-read {
+  from { transform: rotate(-110deg); }
+  70% { transform: rotate(10deg); }
+  87% { transform: rotate(-3deg); }
+  to { transform: rotate(0); }
+}
+@keyframes qcheck-step-draw-trace {
+  from { opacity: .1; stroke-dashoffset: 1; }
+  78%, to { opacity: .92; stroke-dashoffset: 0; }
+}
+@keyframes qcheck-step-drain-drop {
+  from { opacity: 0; transform: translateY(-8px) scale(.65, .55); }
+  64% { opacity: 1; transform: translateY(2px) scale(.83, 1.13); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes qcheck-step-airflow {
+  from { opacity: .35; stroke-dashoffset: 28; }
+  80%, to { opacity: 1; stroke-dashoffset: 0; }
+}
+@keyframes qcheck-step-sound-wave {
+  from { opacity: .12; transform: translateX(-4px); }
+  45% { opacity: 1; }
+  to { opacity: .86; transform: none; }
+}
+@keyframes qcheck-step-base-vibration {
+  0%, 100% { transform: none; }
+  30% { transform: translateX(-2px); }
+  65% { transform: translateX(2px); }
+}
+
+.step-check-stage {
+  background:
+    radial-gradient(ellipse at 50% 115%, #356151 0%, transparent 70%),
+    linear-gradient(rgb(174 226 203 / .09) 1px, transparent 1px) center / 18px 18px,
+    linear-gradient(90deg, rgb(174 226 203 / .09) 1px, transparent 1px) center / 18px 18px,
+    linear-gradient(140deg, #102d26, #172c27 65%, #10241e);
+}
+.step-check-stage svg {
+  max-width: 460px;
+  --step-check-air: #7bdace;
+}
+.step-animation {
+  --step-legacy-line: #83929c;
+  --step-legacy-detail: #637889;
+}
+.step-animation[data-featured="true"] {
+  --step-legacy-line: #c2d8ce;
+  --step-legacy-detail: #86aaa1;
+}
+.step-animation[data-featured="true"] .step-viewfinder { color: #7ca397; opacity: .65; }
+.step-animation[data-featured="true"] .step-check-drawing { color: #c2d8ce; }
+.step-animation[data-featured="true"] .step-check-outline { filter: drop-shadow(0 0 3px rgb(255 210 126 / .42)); }
+.step-animation[data-featured="true"] .step-check-meter { filter: drop-shadow(0 0 2px rgb(152 231 210 / .45)); }
+.step-check-radar { opacity: 0; }
+.step-check-ripple { opacity: .45; }
+
+@keyframes qcheck-step-radar {
+  from { transform: scale(.6); opacity: 0; }
+  33% { opacity: .75; }
+  to { transform: scale(1.43); opacity: 0; }
+}
+@keyframes qcheck-step-water-ripple {
+  from { transform: scale(.2); opacity: 0; }
+  42% { opacity: .8; }
+  to { transform: scale(1.25); opacity: .45; }
+}
+@keyframes qcheck-step-filter-light {
+  from { fill-opacity: .03; stroke-opacity: .4; }
+  57% { fill-opacity: .29; stroke-opacity: 1; }
+  to { fill-opacity: .12; stroke-opacity: .85; }
+}
+@keyframes qcheck-step-body-vibration {
+  0%, 100% { transform: none; }
+  25% { transform: translate(-.9px, -.5px) rotate(-.6deg); }
+  65% { transform: translate(.85px, 0) rotate(.45deg); }
+}
+
+.step-animation[data-motion="true"] .step-check-radar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qcheck-step-radar 1.15s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: inherit;
+}
+.step-animation[data-motion="true"] .step-check-focus {
+  animation: qcheck-step-find-part 1.6s ease-out both;
+}
+.step-animation[data-motion="true"] .step-check-halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qcheck-step-find-halo 1.45s ease-out both;
+  animation-delay: inherit;
+}
+.step-animation[data-motion="true"] .step-check-gauge {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: qcheck-step-gauge-read 1.9s cubic-bezier(.28, .65, .34, 1) both;
+}
+.step-animation[data-motion="true"] .step-check-meter {
+  stroke-dasharray: 1;
+  animation: qcheck-step-draw-trace 1.6s ease-out both;
+}
+.step-animation[data-motion="true"] .step-check-trace {
+  stroke-dasharray: 1;
+  animation: qcheck-step-draw-trace 1.4s ease-out .4s both;
+}
+.step-animation[data-motion="true"] .step-check-water {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: qcheck-step-drain-drop 1s ease-out 1s both;
+}
+.step-animation[data-motion="true"] .step-check-ripple {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: qcheck-step-water-ripple .95s ease-out 1.58s both;
+}
+.step-animation[data-motion="true"] .step-check-airflow {
+  animation: qcheck-step-airflow 1.4s linear 2 both;
+}
+.step-animation[data-motion="true"] .step-check-filter-element {
+  animation: qcheck-step-filter-light 1.65s ease-in-out .6s both;
+}
+.step-animation[data-motion="true"] .step-check-sound {
+  animation: qcheck-step-sound-wave .95s ease-out both;
+}
+.step-animation[data-motion="true"] .step-check-vibration {
+  animation: qcheck-step-base-vibration .35s ease-in-out .55s 5;
+}
+.step-animation[data-motion="true"] .step-check-body-vibration {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: qcheck-step-body-vibration .36s ease-in-out .35s 5;
+}
+.step-animation[data-motion="true"] [data-order="2"] { animation-delay: .78s; }
+.step-animation[data-motion="true"] [data-order="3"] { animation-delay: 1.52s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .step-animation[data-motion="true"] * { animation: none !important; }
+}

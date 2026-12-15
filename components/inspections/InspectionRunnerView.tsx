@@ -1,5 +1,8 @@
 "use client";
 
+import { overviewEvidenceRequired } from "@/lib/inspections/overview-rules";
+import { EvidenceCapture } from "@/components/inspections/EvidenceCapture";
+
 import Link from "next/link";
 import {
   confirmedDraftIndex,
@@ -57,6 +60,7 @@ import type { ItemAnswer, UnitAction, UnitWalkaroundPhoto } from "@/lib/inspecti
 import { ChecklistItemCard } from "@/components/inspections/ChecklistItemCard";
 import { InspectionSummaryModal } from "@/components/inspections/InspectionSummaryModal";
 import { StepMinimalAnimation } from "@/components/inspections/StepMinimalAnimation";
+import { InspectionIntroMedia } from "@/components/inspections/InspectionIntroMedia";
 import { InspectionStepIsland } from "@/components/inspections/InspectionStepIsland";
 import { InspectionTopicDock } from "@/components/inspections/InspectionTopicDock";
 import { RunnerActionDock } from "@/components/inspections/RunnerActionDock";
@@ -151,7 +155,7 @@ export function InspectionRunnerView({
     [localSavedState, serverDraftState],
   );
   const savedDraft = savedState.answers;
-  const [draftProgress, setDraftProgress] = useState<Pick<InspectionDraft, "currentItemId" | "confirmedItemIds"> | null>(null);
+  const [draftProgress, setDraftProgress] = useState<Pick<InspectionDraft, "currentItemId" | "confirmedItemIds" | "overviewVideo"> | null>(null);
   const [stage, setStage] = useState<"welcome" | "topic-intro" | "topic-check" | "unit-photos">("welcome");
   const [unitPhotos, setUnitPhotos] = useState<UnitWalkaroundPhoto[]>(
     () => initialServerDraft?.unitPhotos ?? [],
@@ -185,10 +189,14 @@ export function InspectionRunnerView({
     answers,
     checksByItem: { ...savedState.checksByItem, ...defectChecksByItem },
   };
-  const activeIndex = currentIndex ?? resumeDraftIndex(template?.items ?? [], draft);
-  const maxConfirmedIndex = confirmedDraftIndex(template?.items ?? [], draft);
+  const items = useMemo(() => template?.items.map((item) => ({
+    ...item,
+    defectBindings: template.itemDefects[item.id],
+  })) ?? [], [template]);
+  const activeIndex = currentIndex ?? resumeDraftIndex(items, draft);
+  const maxConfirmedIndex = confirmedDraftIndex(items, draft);
   const maxUnlocked = template?.items.length
-    ? Math.min(maxConfirmedIndex, maxUnlockedStepIndex(template.items, answers))
+    ? Math.min(maxConfirmedIndex, maxUnlockedStepIndex(items, answers))
     : 0;
   const [blockMessage, setBlockMessage] = useState<string | null>(null);
   const [blockExiting, setBlockExiting] = useState(false);
@@ -519,7 +527,7 @@ export function InspectionRunnerView({
   function saveDraft(next: InspectionDraft, options?: { syncNow?: boolean }) {
     const stamped: InspectionDraft = { ...next, updatedAt: new Date().toISOString() };
     hasLocalEditsRef.current = true;
-    setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds });
+    setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds, overviewVideo: stamped.overviewVideo });
     let savedLocally = false;
     try {
       localStorage.setItem(draftKey, JSON.stringify(stamped));
@@ -690,7 +698,7 @@ export function InspectionRunnerView({
     setServerDraftSyncFailed(false);
     const stamped: InspectionDraft = { ...draft, updatedAt: new Date().toISOString() };
     hasLocalEditsRef.current = true;
-    setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds });
+    setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds, overviewVideo: stamped.overviewVideo });
 
     let savedLocally = false;
     try {
@@ -905,9 +913,9 @@ export function InspectionRunnerView({
     );
   }
 
-  const items = template.items;
   const total = items.length;
   const currentItem = items[activeIndex] ?? items[0];
+  const introItem = stage === "topic-intro" ? currentItem : undefined;
   const currentAnswer = currentItem ? answers[currentItem.id] : undefined;
   const isLast = activeIndex === total - 1;
   const isCurrentStepDone = currentItem ? isItemDone(currentItem, currentAnswer) : false;
@@ -917,9 +925,14 @@ export function InspectionRunnerView({
   const allDone = areAllItemsDone(items, answers);
 
   const evaluation = evalUnitResult(items, answers, { role: inspection.role });
-  const offerUnitPhotos = shouldOfferUnitPhotos(evaluation.result);
-  const requireUnitPhotos = requiresUnitPhotos(evaluation.result, inspection.role);
-  const missingUnitSlots = missingUnitPhotoSlots(evaluation.result, unitPhotos, inspection.role);
+  const overviewPhotoRule = template.overviewRules?.photoRule;
+  const flexibleOverviewPhotos = overviewPhotoRule === "ALWAYS";
+  const requireUnitPhotos = requiresUnitPhotos(evaluation.result, inspection.role, overviewPhotoRule);
+  const showWalkaround = requireUnitPhotos || shouldOfferUnitPhotos(evaluation.result);
+  const requireOverviewVideo = overviewEvidenceRequired(template.overviewRules?.videoRule, evaluation.result);
+  const missingOverviewVideo = requireOverviewVideo && !draft.overviewVideo;
+  const offerUnitPhotos = showWalkaround || requireOverviewVideo;
+  const missingUnitSlots = missingUnitPhotoSlots(evaluation.result, unitPhotos, inspection.role, overviewPhotoRule);
   const missingUnitPhotosMsg = formatMissingUnitPhotosMessage(missingUnitSlots);
   const resolvedInspectorName = inspectorName || inspection.inspectorName || "ผู้ตรวจ";
 
@@ -984,13 +997,13 @@ export function InspectionRunnerView({
   }
 
   function handleSelectPass() {
-    if (!currentItem) return;
+    if (!currentItem || currentAnswer?.status === "NORMAL") return;
     measureDisplayInteraction();
     const nextAnswer: ItemAnswer = {
       status: "NORMAL",
       value: currentAnswer?.value ?? null,
       defects: [],
-      photos: [],
+      photos: currentAnswer?.photos?.filter((photo) => photo.scope === "TOPIC") ?? [],
       video: null,
       remark: "",
     };
@@ -1051,7 +1064,8 @@ export function InspectionRunnerView({
         role: inspection.role,
         answers,
         decision,
-        unitPhotos: offerUnitPhotos ? unitPhotos : [],
+        unitPhotos: showWalkaround ? unitPhotos : [],
+        overviewVideo: draft.overviewVideo,
       });
 
       if (res.status === "done") {
@@ -1078,7 +1092,8 @@ export function InspectionRunnerView({
     const derived: Record<string, DefectCheckChoice> = {};
     if (currentAnswer?.status === "NORMAL") {
       currentDefects.forEach((d, idx) => {
-        derived[defectRowKey(d, idx)] = "PASS";
+        const key = defectRowKey(d, idx);
+        derived[key] = currentAnswer.naDefectKeys?.includes(key) ? "NA" : "PASS";
       });
     } else if (currentAnswer?.status === "NA") {
       currentDefects.forEach((d, idx) => {
@@ -1092,7 +1107,8 @@ export function InspectionRunnerView({
             (f.itemDefectId != null && d.itemDefectId != null && f.itemDefectId === d.itemDefectId) ||
             (f.defectId === d.defectId && (f.part ?? "") === (d.part ?? "")),
         );
-        derived[defectRowKey(d, idx)] = isNg ? "NG" : "PASS";
+        const key = defectRowKey(d, idx);
+        derived[key] = isNg ? "NG" : currentAnswer.naDefectKeys?.includes(key) ? "NA" : "PASS";
       });
     }
     return derived;
@@ -1107,6 +1123,7 @@ export function InspectionRunnerView({
     ? stepAdvanceBlockReason(currentItem, currentAnswer)
     : null;
   const canFinishCurrentDefectTopic = currentTopicAllChecked && !currentTopicBlockReason;
+  const needsPhoto = currentTopicAllChecked && currentTopicBlockReason?.includes("ถ่ายรูป");
 
   function goToIncompleteCheck() {
     measureDisplayInteraction();
@@ -1260,7 +1277,12 @@ export function InspectionRunnerView({
       {/* Main Unified Inspection Card */}
       <div className="min-w-0 w-full rounded-3xl border border-carbon-700 bg-carbon-800 p-3 sm:p-6 space-y-3 shadow-sm">
         {/* 1. Unified Work Order, Progress Counter & Serial Header */}
-        <div className="space-y-1.5">
+        <div
+          id={introItem ? "inspection-topic-overview" : undefined}
+          className={introItem
+            ? "top-[calc(max(.5rem,env(safe-area-inset-top))+3.5rem)] z-30 -mx-3 space-y-2 rounded-b-2xl bg-carbon-800 px-3 pb-2 sm:-mx-6 sm:px-6 [@media(min-height:34rem)]:sticky"
+            : "space-y-1.5"}
+        >
           <div className="flex items-center justify-between gap-2 text-xs font-mono">
             <span className="font-bold text-ember-500 truncate">
               {inspection.workOrderId
@@ -1271,7 +1293,7 @@ export function InspectionRunnerView({
               สำเร็จ {answeredCount}/{total} ({percent}%)
             </span>
           </div>
-          <h1 className="wrap-anywhere text-2xl sm:text-3xl font-bold font-mono text-ti-50 text-center tracking-tight">
+          <h1 className={`wrap-anywhere font-bold font-mono text-ti-50 tracking-tight ${introItem ? "text-xl sm:text-2xl" : "text-center text-2xl sm:text-3xl"}`}>
             Serial {inspection.serialPump}
           </h1>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-carbon-900">
@@ -1280,6 +1302,24 @@ export function InspectionRunnerView({
               style={{ width: `${Math.max(4, percent)}%` }}
             />
           </div>
+          {introItem && (
+            <div className="pt-1">
+              <span className="text-xs font-semibold text-ember-500">หัวข้อที่ {introItem.seq} / {total}</span>
+              <h2 id="inspection-topic-title" className="wrap-anywhere text-base font-bold leading-snug text-ti-50 sm:text-lg">
+                {introItem.title}
+              </h2>
+            </div>
+          )}
+          {introItem?.referenceImage && (
+            <InspectionIntroMedia
+              key={introItem.id}
+              item={introItem}
+              status={currentAnswer?.status}
+              totalSteps={total}
+              referenceImage={introItem.referenceImage}
+              noMotion={noMotion}
+            />
+          )}
         </div>
 
         {/* Live Template / Defect Update Banner */}
@@ -1308,56 +1348,38 @@ export function InspectionRunnerView({
         )}
 
         {/* 3. Topic Intro Brief OR Topic Defect Check */}
-        {currentItem && stage === "topic-intro" && (
+        {introItem && (
           <div
-            key={`intro-${currentItem.id}`}
+            key={`intro-${introItem.id}`}
             id="inspection-topic-intro"
             role="region"
-            aria-label={`หัวข้อที่ ${currentItem.seq}: ${currentItem.title}`}
+            aria-labelledby="inspection-topic-title"
             className={`space-y-4 pt-1 motion-reduce:animate-none ${noMotion ? "" : slideDir === "next" ? "animate-slide-next" : "animate-slide-prev"}`}
           >
-            <StepMinimalAnimation
-              item={currentItem}
-              status={currentAnswer?.status ?? null}
-              totalSteps={total}
-            />
-
-            <div className="space-y-2 text-center px-1">
-              <span className="inline-flex items-center rounded-full border border-ember-500/40 bg-ember-500/10 px-3 py-0.5 font-mono text-xs font-semibold text-ember-400">
-                หัวข้อที่ {currentItem.seq} / {total}
-              </span>
-              <h2 className="text-lg sm:text-xl font-bold text-ti-50 leading-snug">
-                {currentItem.title}
-              </h2>
-              {currentItem.helpText && (
-                <p className="text-xs sm:text-sm text-ti-300 leading-relaxed">
-                  {currentItem.helpText}
-                </p>
-              )}
-            </div>
+            {!introItem.referenceImage && (
+              <StepMinimalAnimation item={introItem} status={currentAnswer?.status} totalSteps={total} />
+            )}
+            {introItem.helpText && (
+              <p className="wrap-anywhere px-1 text-sm leading-relaxed text-ti-300">{introItem.helpText}</p>
+            )}
 
             {currentDefects.length > 0 && (
-              <div className="rounded-2xl border border-carbon-700/80 bg-carbon-900/50 p-3.5 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-ti-200">จุดที่ต้องตรวจในหัวข้อนี้</span>
-                  <span className="font-mono text-ti-400">{currentDefects.length} รายการ</span>
+              <section aria-labelledby="inspection-topic-points" className="rounded-2xl border border-carbon-700/80 bg-carbon-900/50 px-3.5 pt-3.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-carbon-700/80 pb-2.5">
+                  <h3 id="inspection-topic-points" className="text-sm font-semibold text-ti-100">จุดที่ต้องตรวจในหัวข้อนี้</h3>
+                  <span className="shrink-0 font-mono text-xs text-ti-400">{currentDefects.length} รายการ</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {currentDefects.slice(0, 6).map((d, idx) => (
-                    <span
+                <ul className="list-disc divide-y divide-carbon-700/60 pl-5">
+                  {currentDefects.map((d, idx) => (
+                    <li
                       key={`${d.itemDefectId ?? d.defectId}-${idx}`}
-                      className="rounded-lg border border-carbon-700 bg-carbon-800 px-2 py-1 text-[11px] text-ti-200"
+                      className="py-2.5 text-sm wrap-anywhere text-ti-100 marker:text-ember-500"
                     >
                       {d.nameTh}
-                    </span>
+                    </li>
                   ))}
-                  {currentDefects.length > 6 && (
-                    <span className="rounded-lg border border-carbon-700/60 bg-carbon-900 px-2 py-1 text-[11px] font-mono text-ti-400">
-                      +{currentDefects.length - 6} รายการ
-                    </span>
-                  )}
-                </div>
-              </div>
+                </ul>
+              </section>
             )}
 
             <button
@@ -1370,7 +1392,7 @@ export function InspectionRunnerView({
               }}
               className="h-12 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 text-carbon-950 text-sm sm:text-base font-bold shadow-md transition-all active:scale-[0.99] cursor-pointer"
             >
-              เริ่มตรวจหัวข้อที่ {currentItem.seq}
+              เริ่มตรวจหัวข้อที่ {introItem.seq}
             </button>
           </div>
         )}
@@ -1419,7 +1441,7 @@ export function InspectionRunnerView({
             )}
           </div>
         )}
-        {stage === "unit-photos" && (
+        {stage === "unit-photos" && showWalkaround && (
           <UnitPhotosStep
             mode="step"
             photos={unitPhotos}
@@ -1433,6 +1455,16 @@ export function InspectionRunnerView({
             draftStatus={photoDraftState.status}
             draftError={photoDraftState.errorMessage}
             onRetrySaveDraft={handleRetryPhotoDraft}
+            requiredPhotoCount={flexibleOverviewPhotos ? 1 : 4}
+            maxPhotos={flexibleOverviewPhotos ? 5 : 7}
+          />
+        )}
+        {stage === "unit-photos" && (requireOverviewVideo || draft.overviewVideo) && (
+          <EvidenceCapture photos={[]} hidePhotoCapture requiresVideo={requireOverviewVideo}
+            video={draft.overviewVideo}
+            missingNotes={missingOverviewVideo ? ["ถ่ายวิดีโอภาพรวมก่อนดูสรุปผล"] : []}
+            onPhotosChange={() => {}}
+            onVideoChange={(overviewVideo) => saveDraft({ ...draft, overviewVideo })}
           />
         )}
       </div>
@@ -1442,7 +1474,7 @@ export function InspectionRunnerView({
           <div className="inspection-glass-surface inspection-topic-dock pointer-events-auto mx-auto grid w-full max-w-2xl gap-2.5 rounded-3xl border border-carbon-700/70 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:p-4">
             <div className="min-w-0 space-y-1">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-ti-100">ขั้นตอนสุดท้าย · รูปรอบตัวเครื่อง</span>
+                <span className="font-semibold text-ti-100">ขั้นตอนสุดท้าย · หลักฐานภาพรวม</span>
                 <span className="font-mono tabular-nums text-ti-300">
                   {unitPhotos.length} รูป
                 </span>
@@ -1450,16 +1482,18 @@ export function InspectionRunnerView({
               <p
                 aria-live="polite"
                 className={`text-[11px] leading-relaxed ${
-                  missingUnitPhotosMsg ? "font-medium text-amber-300" : "text-pass"
+                  missingUnitPhotosMsg || missingOverviewVideo ? "font-medium text-amber-300" : "text-pass"
                 }`}
               >
-                {missingUnitPhotosMsg
-                  ? missingUnitPhotosMsg
-                  : requireUnitPhotos
+                {missingUnitPhotosMsg || missingOverviewVideo
+                  ? (missingUnitPhotosMsg ?? "กรุณาถ่ายวิดีโอภาพรวม")
+                  : draft.overviewVideo && !showWalkaround
+                    ? "บันทึกวิดีโอภาพรวมแล้ว · พร้อมดูสรุปผล"
+                    : requireUnitPhotos
                     ? "ถ่ายครบ 4 ด้านหลักแล้ว · พร้อมดูสรุปและบันทึกผล"
                     : unitPhotos.length > 0
                       ? "ถ่ายภาพเพิ่มเติมเรียบร้อย · พร้อมดูสรุปผล"
-                      : "สำหรับ QA ไม่บังคับถ่ายรูป สามารถข้ามไปดูสรุปผลได้ทันที"}
+                      : "สามารถข้ามการถ่ายรูปและไปดูสรุปผลได้"}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1476,7 +1510,7 @@ export function InspectionRunnerView({
               </button>
               <button
                 type="button"
-                disabled={requireUnitPhotos && missingUnitSlots.length > 0}
+                disabled={missingUnitSlots.length > 0 || missingOverviewVideo}
                 onClick={() => {
                   triggerHaptic("complete");
                   setIsSummaryOpen(true);
@@ -1484,7 +1518,7 @@ export function InspectionRunnerView({
                 className="inspection-topic-next app-primary-action flex min-h-12 flex-1 sm:flex-initial items-center justify-center gap-2 rounded-control bg-ember-500 px-4 py-3 text-sm font-bold hover:enabled:bg-ember-400 disabled:cursor-not-allowed cursor-pointer"
               >
                 <span>
-                  {!requireUnitPhotos && unitPhotos.length === 0
+                  {!requireUnitPhotos && !requireOverviewVideo && unitPhotos.length === 0
                     ? "ข้ามและดูสรุปผล →"
                     : "ดูสรุปผลการตรวจ →"}
                 </span>
@@ -1538,8 +1572,8 @@ export function InspectionRunnerView({
                   : "border border-ember-500/60 bg-ember-500/10 text-ember-500 hover:bg-ember-500/20"
               }`}
             >
-              <span>{!canFinishCurrentDefectTopic ? "ไปข้อที่ยังไม่ครบ" : isLast
-                ? (offerUnitPhotos ? "ถัดไป · ถ่ายรูปรอบตัวเครื่อง" : "ดูสรุปผลการตรวจ")
+              <span>{!canFinishCurrentDefectTopic ? (needsPhoto ? "ไปถ่ายรูปหลักฐาน" : "ไปข้อที่ยังไม่ครบ") : isLast
+                ? (offerUnitPhotos ? "ถัดไป · หลักฐานท้ายการตรวจ" : "ดูสรุปผลการตรวจ")
                 : `ยืนยันและไปหัวข้อที่ ${items[activeIndex + 1]?.seq ?? currentItem.seq + 1}`}</span>
               <span aria-hidden="true">{canFinishCurrentDefectTopic ? "→" : "↕"}</span>
             </button>
@@ -1555,7 +1589,7 @@ export function InspectionRunnerView({
           isDone={isCurrentStepDone}
           allDone={allDone && items.every((item) => draft.confirmedItemIds.includes(item.id))}
           isLast={isLast}
-          nextStepLabel={offerUnitPhotos ? "ถัดไป · ถ่ายรูปรอบตัวเครื่อง ▶" : undefined}
+          nextStepLabel={offerUnitPhotos ? "ถัดไป · หลักฐานท้ายการตรวจ ▶" : undefined}
           onPass={handleSelectPass}
           onFail={handleSelectFail}
           onNA={handleSelectNA}
@@ -1581,7 +1615,7 @@ export function InspectionRunnerView({
         evaluation={evaluation}
         items={items}
         answers={answers}
-        unitPhotos={offerUnitPhotos ? unitPhotos : []}
+        unitPhotos={showWalkaround ? unitPhotos : []}
         onEditUnitPhotos={
           offerUnitPhotos
             ? () => {

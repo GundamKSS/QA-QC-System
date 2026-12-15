@@ -1,3 +1,5 @@
+import { parseOverviewRules } from "@/lib/inspections/overview-rules";
+import type { OverviewEvidenceRules } from "@/lib/inspections/types";
 import {
   ANIMATION_TYPES,
   BRAND_SEVERITIES,
@@ -15,6 +17,7 @@ import {
   type TemplateRole,
   type VideoRule,
 } from "@/lib/inspections/types";
+import { isChecklistReferenceImage, REFERENCE_CAPTION_MAX_LENGTH } from "@/lib/inspections/reference-image";
 
 export const TEMPLATE_ROLE_LABELS: Record<TemplateRole, string> = {
   QC: "ฝั่ง QC",
@@ -66,12 +69,16 @@ export type MasterDefectCatalogItem = {
 
 /** Defect binding submitted per checklist step when saving a template version. */
 export type ChecklistItemDefectInput = {
+  photoRule?: PhotoRule;
+  videoRule?: VideoRule;
   defectId: number;
   part?: string | null;
 };
 
 /** Hydrated defect bound to a checklist step, enriched with live Master Defect properties. */
 export type ChecklistItemDefectDetail = MasterDefectCatalogItem & {
+  photoRule?: PhotoRule;
+  videoRule?: VideoRule;
   itemDefectId?: number | null;
   part: string | null;
   seq: number;
@@ -86,6 +93,8 @@ export type ModelChecklistItemInput = {
   videoRule: VideoRule;
   animationType: AnimationType;
   helpText: string | null;
+  referenceImage?: string | null;
+  referenceCaption?: string | null;
   /** Explicitly configured defects for this step. Undefined preserves legacy auto-copy behavior. */
   defects?: ChecklistItemDefectInput[];
 };
@@ -131,6 +140,7 @@ export type ModelChecklistSummary = {
 };
 
 export type ModelChecklistPayload = {
+  overviewRules?: OverviewEvidenceRules;
   templates: ChecklistTemplateSummary[];
   selectedTemplateId: number;
   models: ModelChecklistSummary[];
@@ -146,6 +156,8 @@ export type ModelChecklistPayload = {
 };
 
 export type ChecklistVersionHistoryDefect = {
+  photoRule?: PhotoRule;
+  videoRule?: VideoRule;
   defectId: number;
   code: string;
   nameTh: string;
@@ -162,10 +174,13 @@ export type ChecklistVersionHistoryItem = {
   videoRule: VideoRule;
   animationType: AnimationType | null;
   helpText: string | null;
+  referenceImage?: string | null;
+  referenceCaption?: string | null;
   defects?: ChecklistVersionHistoryDefect[];
 };
 
 export type ChecklistVersionHistoryEntry = {
+  overviewRules?: OverviewEvidenceRules;
   versionId: number;
   versionNo: number;
   status: string;
@@ -307,9 +322,120 @@ export const MASTER_CHECKLIST_POOL: readonly ModelChecklistItemInput[] = [
     animationType: "SCAN_PUMP",
     helpText: "บังคับถ่ายรูปคู่เนมเพลทและตัวเครื่องที่ตรวจผ่านแล้วทุกครั้ง",
   },
+  {
+    topicCode: "CHK-11",
+    title: "ตรวจป้ายรุ่นและหมายเลข Serial",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "SERIAL_PLATE",
+    helpText: "อ่านรหัสรุ่นและหมายเลข Serial บนป้าย แล้วเทียบกับข้อมูลในใบงาน",
+  },
+  {
+    topicCode: "CHK-12",
+    title: "ตรวจระดับน้ำมันที่ช่องมองระดับ",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "OIL_LEVEL",
+    helpText: "ดูระดับน้ำมันที่ช่องมอง แล้วเทียบกับช่วงที่ระบุในคู่มือของรุ่น",
+  },
+  {
+    topicCode: "CHK-13",
+    title: "ตรวจการตัด-ต่อแรงดัน (Start / Stop) (bar)",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "NONE",
+    videoRule: "NONE",
+    animationType: "PRESSURE_CYCLE",
+    helpText: "บันทึกค่า Start และ Stop จากเกจ แล้วเทียบกับค่ามาตรฐานของรุ่น",
+  },
+  {
+    topicCode: "CHK-14",
+    title: "ตรวจรอยรั่วตามข้อต่อ",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "FITTING_BUBBLES",
+    helpText: "สังเกตฟองที่เกิดขึ้นซ้ำบริเวณข้อต่อตามวิธีตรวจของรุ่น",
+  },
+  {
+    topicCode: "CHK-15",
+    title: "ตรวจแนวรอยเชื่อมถังลม",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "TANK_WELD",
+    helpText: "ตรวจแนวรอยเชื่อมรอบถังตามจุดที่ระบุในคู่มือของรุ่น",
+  },
+  {
+    topicCode: "CHK-16",
+    title: "ตรวจเกจแรงดันถังและเกจแรงดันจ่าย",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "DUAL_PRESSURE_GAUGES",
+    helpText: "ระบุว่าเกจใดแสดงแรงดันถังและเกจใดแสดงแรงดันจ่าย แล้วตรวจตามเกณฑ์ของรุ่น",
+  },
+  {
+    topicCode: "CHK-17",
+    title: "ตรวจวาล์วระบายน้ำใต้ถัง",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "TANK_DRAIN",
+    helpText: "ตรวจตำแหน่ง ความเรียบร้อย และรอยรั่วรอบวาล์วระบายน้ำตามเกณฑ์ของรุ่น",
+  },
+  {
+    topicCode: "CHK-18",
+    title: "ตรวจสภาพวาล์วนิรภัย",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "SAFETY_VALVE",
+    helpText: "ตรวจสภาพตัววาล์ว ห่วง และตำแหน่งติดตั้งตามคู่มือของรุ่น",
+  },
+  {
+    topicCode: "CHK-19",
+    title: "ตรวจกรองอากาศเข้า",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "INTAKE_FILTER",
+    helpText: "ดูความเรียบร้อยของฝาครอบและไส้กรองตามตำแหน่งที่ระบุในคู่มือของรุ่น",
+  },
+  {
+    topicCode: "CHK-20",
+    title: "ตรวจล้อ ขาตั้ง และหูจับ",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "NONE",
+    animationType: "WHEELS_AND_HANDLE",
+    helpText: "ตรวจสภาพและความแน่นของจุดยึดล้อ ขาตั้ง และหูจับ",
+  },
+  {
+    topicCode: "CHK-21",
+    title: "ตรวจเสียงผิดปกติและแรงสั่นขณะเดินเครื่อง",
+    inputType: "PASS_FAIL",
+    isRequired: true,
+    photoRule: "ON_FAIL",
+    videoRule: "ON_FAIL",
+    animationType: "SOUND_VIBRATION",
+    helpText: "สังเกตเสียงบริเวณหัวปั๊มและแรงสั่นที่ฐานตามเกณฑ์ของรุ่น",
+  },
 ];
 
 export type SaveChecklistData = {
+  overviewRules?: OverviewEvidenceRules;
   templateId?: number;
   isNewTemplate?: boolean;
   templateCode?: string;
@@ -360,7 +486,10 @@ function parseItemDefects(rawDefects: unknown): ChecklistItemDefectInput[] | und
     const dedupKey = `${defectId}:${part ?? ""}`;
     if (seen.has(dedupKey)) continue;
     seen.add(dedupKey);
-    parsed.push({ defectId, part });
+    const photoRule = obj.photoRule === "NONE" || obj.photoRule === "ALWAYS" ? obj.photoRule : "ON_FAIL";
+    const videoRule = obj.videoRule === "NONE" || obj.videoRule === "ON_FAIL" || obj.videoRule === "ALWAYS"
+      ? obj.videoRule : undefined;
+    parsed.push({ defectId, part, photoRule, ...(videoRule !== undefined ? { videoRule } : {}) });
   }
   return parsed;
 }
@@ -369,6 +498,7 @@ function parseItemDefects(rawDefects: unknown): ChecklistItemDefectInput[] | und
  * Validate payload when Admin saves/publishes a checklist template (or creates a new template).
  */
 export function parseSaveModelChecklistInput(raw: {
+  overviewRules?: unknown;
   templateId?: unknown;
   isNewTemplate?: unknown;
   templateCode?: unknown;
@@ -464,6 +594,14 @@ export function parseSaveModelChecklistInput(raw: {
     const helpTextRaw = typeof row.helpText === "string" ? row.helpText.trim() : "";
     const helpText = helpTextRaw ? helpTextRaw.slice(0, 1000) : null;
 
+    const referenceImage = row.referenceImage ?? null;
+    if (referenceImage !== null && !isChecklistReferenceImage(referenceImage)) {
+      return { ok: false, message: `รูปอ้างอิงขั้นตอนที่ ${i + 1} ต้องเป็นภาพ JPEG ที่ระบบเตรียมไว้ ขนาดไม่เกิน 96 KB` };
+    }
+    const referenceCaption = referenceImage && typeof row.referenceCaption === "string"
+      ? row.referenceCaption.trim().slice(0, REFERENCE_CAPTION_MAX_LENGTH) || null
+      : null;
+
     const defects = parseItemDefects(row.defects);
 
     items.push({
@@ -475,6 +613,7 @@ export function parseSaveModelChecklistInput(raw: {
       videoRule,
       animationType,
       helpText,
+      ...(row.referenceImage !== undefined ? { referenceImage, referenceCaption } : {}),
       ...(defects !== undefined ? { defects } : {}),
     });
   }
@@ -490,6 +629,7 @@ export function parseSaveModelChecklistInput(raw: {
       modelId,
       role,
       items,
+      overviewRules: parseOverviewRules(raw.overviewRules),
     },
   };
 }

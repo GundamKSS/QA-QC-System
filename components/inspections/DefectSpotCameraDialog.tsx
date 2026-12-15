@@ -168,13 +168,13 @@ export function DefectSpotCameraDialog({
       <div className="absolute inset-x-0 top-0 flex items-center justify-between gap-3 bg-gradient-to-b from-black/90 via-black/60 to-transparent px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="min-w-0 space-y-0.5">
           <span className="inline-block rounded-md bg-fail px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
-            บังคับถ่ายรูปเฉพาะจุด
+            ถ่ายรูปเฉพาะจุด
           </span>
           <h2 id={`${id}-title`} className="text-sm sm:text-base font-bold text-white truncate">
             {defectName} {defectCode ? `(${defectCode})` : ""}
           </h2>
           <p className="text-xs text-amber-300 font-bold">
-            จุดที่พบ: <span className="underline underline-offset-2">{part}</span>
+            จุดตรวจ <span className="underline underline-offset-2">{part}</span>
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { ChecklistReferencePhoto } from "@/components/inspections/ChecklistReferencePhoto";
 import { triggerHaptic } from "@/lib/inspections/haptics";
 import {
   SEVERITY_LABELS,
@@ -10,6 +11,8 @@ import {
   missingEvidenceForItem,
   parseStepMeasurements,
   syncDefectPhotos,
+  MAX_TOPIC_OVERVIEW_PHOTOS,
+  requiresTopicVideo,
 } from "@/lib/inspections/rules";
 import type {
   InspectionItem,
@@ -73,11 +76,8 @@ export function ChecklistItemCard({
   const measurementValues = parseStepMeasurements(measurementConfig, answer.value);
 
   const missingNotes = missingEvidenceForItem(item, answer);
-  const requiresVideo =
-    isFail &&
-    (item.videoRule === "ALWAYS" ||
-      item.videoRule === "ON_FAIL" ||
-      (answer.defects ?? []).some((d) => d.requiresVideo));
+  const requiresVideo = requiresTopicVideo(item, status) ||
+    (isFail && (answer.defects ?? []).some((d) => d.requiresVideo));
 
   function handleDefectsChange(defects: SelectedDefect[]) {
     const syncedPhotos = syncDefectPhotos(defects, answer.photos ?? []);
@@ -127,6 +127,7 @@ export function ChecklistItemCard({
         status={status}
         totalSteps={totalSteps}
       />
+      {item.referenceImage && <ChecklistReferencePhoto src={item.referenceImage} caption={item.referenceCaption} />}
 
       {/* 2. Step Title & Help Text + "ต้องตรวจอะไรบ้าง" Button */}
       <div className="space-y-1.5 text-center px-1">
@@ -396,10 +397,28 @@ export function ChecklistItemCard({
               ผ่าน (PASS)
             </span>
             <span className="block text-xs text-ti-200 leading-snug">
-              บันทึกผลปกติแล้ว
+              {item.photoRule === "ALWAYS" && !answer.photos?.length ? "ถ่ายรูปหลักฐานก่อนยืนยันหัวข้อนี้" : "บันทึกผลปกติแล้ว"}
             </span>
           </div>
         </div>
+      )}
+
+      {isNormal && item.inputType !== "DISPLAY" &&
+        (item.photoRule === "ALWAYS" || requiresVideo) && (
+        <EvidenceCapture
+          photos={answer.photos ?? []}
+          maxPhotos={MAX_TOPIC_OVERVIEW_PHOTOS}
+          missingNotes={missingNotes.filter((note) => note.includes("รูป"))}
+          requiresPhoto={item.photoRule === "ALWAYS"}
+          hidePhotoCapture={item.photoRule !== "ALWAYS" && !answer.photos?.length}
+          showEvidenceSummary
+          autoOpenPhoto
+          topicPhotoOnly={item.inputType === "PASS_FAIL" && !requiresVideo && !answer.video}
+          requiresVideo={requiresVideo}
+          video={answer.video}
+          onPhotosChange={handlePhotosChange}
+          onVideoChange={handleVideoChange}
+        />
       )}
 
       {/* 5.1 When N/A: Show Not Applicable badge (no photo/video/remark required) */}
@@ -441,6 +460,8 @@ export function ChecklistItemCard({
               missingNotes={missingNotes.filter((m) => m.includes("วิดีโอ"))}
               requiresPhoto={false}
               hidePhotoCapture={true}
+              showEvidenceSummary
+              autoOpenPhoto
               requiresVideo={requiresVideo}
               onPhotosChange={handlePhotosChange}
               onVideoChange={handleVideoChange}

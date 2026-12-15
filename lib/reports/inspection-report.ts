@@ -336,7 +336,8 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
         ci.title AS item_title,
         ir.remark AS item_remark,
         COALESCE(d.code, def_info.code) AS defect_code,
-        COALESCE(d.name_th, def_info.name_th, N'พบข้อบกพร่อง') AS defect_name,
+        COALESCE(d.name_th, def_info.name_th, CASE WHEN m.kind = 'VIDEO' AND m.defect_id IS NULL
+          THEN N'ภาพรวมของหัวข้อ' ELSE N'พบข้อบกพร่อง' END) AS defect_name,
         COALESCE(m.part, def_info.part, def_info.location_note) AS part,
         COALESCE(def_info.severity, 'MAJOR') AS severity,
         def_info.disposition_applied,
@@ -373,6 +374,7 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
           )
         )
           AND (m.defect_id IS NULL OR idr2.defect_id = m.defect_id)
+          AND (m.kind <> 'VIDEO' OR (m.defect_id IS NOT NULL AND ISNULL(idf2.part, '') = ISNULL(m.part, '')))
         ORDER BY
           CASE WHEN idr2.item_result_id = ir.id THEN 0 ELSE 1 END,
           CASE WHEN idr2.defect_id = m.defect_id THEN 0 ELSE 1 END

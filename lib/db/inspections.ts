@@ -1,4 +1,6 @@
+import { parseOverviewRules } from "@/lib/inspections/overview-rules";
 import "server-only";
+import { hasDraftColumns } from "@/lib/db/inspection-drafts";
 import { reworkFixDescription } from "@/lib/inspections/rework";
 import { completeCorrectionFlags, parseReturnedForCorrection } from "@/lib/reports/workflow-rules";
 import { getPool, sql } from "./pool";
@@ -78,13 +80,6 @@ function stripDraftFromFlags(raw: string | null | undefined): string | null {
   delete next.__draft;
   delete next.__draftUpdatedAt;
   return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
-}
-
-async function hasDraftColumns(conn: InspectionConnection): Promise<boolean> {
-  const check = await conn.request().query(`
-    SELECT COL_LENGTH(N'dbo.unit_inspections', N'draft_json') AS has_draft_json
-  `);
-  return check.recordset[0]?.has_draft_json != null;
 }
 
 async function insertUnitPhotos(
@@ -496,6 +491,8 @@ export function createSqlInspectionStore(): InspectionStore {
         animationType: r.animation_type ?? null,
         helpText: r.help_text,
         exampleImage: r.example_image,
+        referenceImage: r.reference_image ?? null,
+        referenceCaption: r.reference_caption ?? null,
       }));
 
       // 3. Fetch linked active defects and dispositions for this version's items
@@ -503,8 +500,12 @@ export function createSqlInspectionStore(): InspectionStore {
       for (const it of items) itemDefects[it.id] = [];
 
       const excelColCheck = await pool.request().query(`
-        SELECT COL_LENGTH(N'dbo.defects', N'severity_puma') AS has_excel_cols
+        SELECT COL_LENGTH(N'dbo.defects', N'severity_puma') AS has_excel_cols,
+               COL_LENGTH(N'dbo.item_defects', N'photo_rule') AS has_photo_rule,
+               COL_LENGTH(N'dbo.item_defects', N'video_rule') AS has_video_rule
       `);
+      const videoRuleColumn = excelColCheck.recordset[0]?.has_video_rule ? "idf.video_rule" : "NULL";
+      const photoRuleColumn = excelColCheck.recordset[0]?.has_photo_rule ? "idf.photo_rule" : "'ON_FAIL'";
       const hasExcelCols = excelColCheck.recordset[0]?.has_excel_cols != null;
 
       const defectsRes = await pool
@@ -514,7 +515,7 @@ export function createSqlInspectionStore(): InspectionStore {
         .query(
           hasExcelCols
             ? `
-              SELECT idf.id AS item_defect_id, idf.item_id, idf.part, idf.severity,
+              SELECT idf.id AS item_defect_id, idf.item_id, idf.part, ${photoRuleColumn} AS photo_rule, ${videoRuleColumn} AS video_rule, idf.severity,
                      d.id AS defect_id, d.code, d.name_th, d.requires_video, d.cause_type_default,
                      d.severity_puma, d.severity_other, d.is_concession, d.requires_value, d.value_hint,
                      idd.disposition, idd.is_active AS disp_active
@@ -527,7 +528,7 @@ export function createSqlInspectionStore(): InspectionStore {
                ORDER BY idf.item_id ASC, ISNULL(idf.seq, idf.id) ASC
             `
             : `
-              SELECT idf.id AS item_defect_id, idf.item_id, idf.part, idf.severity,
+              SELECT idf.id AS item_defect_id, idf.item_id, idf.part, ${photoRuleColumn} AS photo_rule, ${videoRuleColumn} AS video_rule, idf.severity,
                      d.id AS defect_id, d.code, d.name_th, d.requires_video, d.cause_type_default,
                      idd.disposition, idd.is_active AS disp_active
                 FROM dbo.item_defects idf
@@ -564,6 +565,8 @@ export function createSqlInspectionStore(): InspectionStore {
         if (!itemDefects[d.item_id]) itemDefects[d.item_id] = [];
         itemDefects[d.item_id].push({
           itemDefectId: d.item_defect_id,
+          photoRule: d.photo_rule,
+          videoRule: d.video_rule ?? undefined,
           defectId: d.defect_id,
           code: d.code,
           nameTh: d.name_th,
@@ -580,7 +583,12 @@ export function createSqlInspectionStore(): InspectionStore {
         });
       }
 
+      const overviewRow = (await pool.request().input("versionId", sql.Int, versionId)
+        .query("SELECT * FROM dbo.template_versions WHERE id = @versionId")).recordset[0];
       return {
+        overviewRules: parseOverviewRules({
+          photoRule: overviewRow?.overview_photo_rule, videoRule: overviewRow?.overview_video_rule,
+        }),
         template: {
           id: planRow.template_id,
           code: planRow.template_code,
@@ -1349,7 +1357,41 @@ export function createSqlInspectionStore(): InspectionStore {
             }
           }
 
-          // Video
+          // Defect clips use the same unique (item, defect, part) identity as the template binding.
+          if (correctionMeta) {
+            await new sql.Request(transaction)
+              .input("ownerId", sql.UniqueIdentifier, itemResultId)
+              .input("userId", sql.BigInt, Number(input.inspectorId))
+              .query(`UPDATE dbo.media SET status = 'ARCHIVED', updated_by = @userId, updated_at = SYSUTCDATETIME()
+                       WHERE owner_type = 'INSPECTION_ITEM' AND owner_id = @ownerId
+                         AND kind = 'VIDEO' AND defect_id IS NOT NULL AND status = 'ACTIVE'`);
+          }
+          for (const clip of answer.defectVideos ?? []) {
+            await new sql.Request(transaction)
+              .input("ownerId", sql.UniqueIdentifier, itemResultId)
+              .input("defectId", sql.Int, clip.defectId)
+              .input("part", sql.NVarChar(100), clip.part ?? null)
+              .input("storageKey", sql.NVarChar(sql.MAX), clip.uri)
+              .input("mime", sql.VarChar(64), clip.uri.startsWith("data:video/webm") ? "video/webm" : "video/mp4")
+              .input("userId", sql.BigInt, Number(input.inspectorId))
+              .query(`
+                DECLARE @finding UNIQUEIDENTIFIER = (
+                  SELECT TOP (1) dr.id FROM dbo.item_defect_results dr
+                  JOIN dbo.item_defects b ON b.id = dr.item_defect_id
+                  WHERE dr.item_result_id = @ownerId AND b.defect_id = @defectId AND ISNULL(b.part, '') = ISNULL(@part, '')
+                );
+                UPDATE dbo.media SET status = 'ACTIVE', item_defect_result_id = @finding,
+                       updated_by = @userId, updated_at = SYSUTCDATETIME()
+                 WHERE owner_type = 'INSPECTION_ITEM' AND owner_id = @ownerId AND kind = 'VIDEO'
+                   AND defect_id = @defectId AND ISNULL(part, '') = ISNULL(@part, '') AND storage_key = @storageKey;
+                IF @@ROWCOUNT = 0
+                  INSERT INTO dbo.media (owner_type, owner_id, kind, storage_key, mime, defect_id, part,
+                                         item_defect_result_id, created_by, updated_by)
+                  VALUES ('INSPECTION_ITEM', @ownerId, 'VIDEO', @storageKey, @mime, @defectId, @part,
+                          @finding, @userId, @userId)
+              `);
+          }
+          // Topic video
           if (answer.video && !knownMediaKeys?.has(answer.video.uri)) {
             await new sql.Request(transaction)
               .input("ownerId", sql.UniqueIdentifier, itemResultId)
@@ -1368,6 +1410,24 @@ export function createSqlInspectionStore(): InspectionStore {
 
         if (!correctionMeta) {
           await insertUnitPhotos(transaction, input.inspectionId, input.unitPhotos, input.inspectorId);
+        }
+        if (input.overviewVideo) {
+          await new sql.Request(transaction)
+            .input("ownerId", sql.UniqueIdentifier, input.inspectionId)
+            .input("storageKey", sql.NVarChar(sql.MAX), input.overviewVideo.uri)
+            .input("mime", sql.VarChar(100), input.overviewVideo.uri.startsWith("data:video/mp4") ? "video/mp4" : "video/webm")
+            .input("userId", sql.BigInt, Number(input.inspectorId))
+            .query(`
+              UPDATE dbo.media SET status = 'ARCHIVED', updated_by = @userId
+              WHERE owner_type = 'UNIT_INSPECTION' AND owner_id = @ownerId AND kind = 'VIDEO'
+                AND status = 'ACTIVE' AND storage_key <> @storageKey;
+              IF NOT EXISTS (
+                SELECT 1 FROM dbo.media WHERE owner_type = 'UNIT_INSPECTION' AND owner_id = @ownerId
+                  AND kind = 'VIDEO' AND status = 'ACTIVE' AND storage_key = @storageKey
+              )
+                INSERT INTO dbo.media (owner_type, owner_id, kind, storage_key, mime, created_by, updated_by)
+                VALUES ('UNIT_INSPECTION', @ownerId, 'VIDEO', @storageKey, @mime, @userId, @userId);
+            `);
         }
 
         // 4. Update work_orders.qty_done (for QC) or QA work_order + plan status (for QA)
@@ -1773,7 +1833,7 @@ export function createSqlInspectionStore(): InspectionStore {
           }>(`
             SELECT kind, storage_key, phash, created_at, defect_id, part
               FROM dbo.media
-             WHERE owner_type = 'INSPECTION_ITEM' AND owner_id = @itemResultId
+             WHERE owner_type = 'INSPECTION_ITEM' AND owner_id = @itemResultId AND status = 'ACTIVE'
           `);
 
         const photos = mediaRes.recordset
@@ -1793,7 +1853,7 @@ export function createSqlInspectionStore(): InspectionStore {
           ),
         }));
 
-        const videoRow = mediaRes.recordset.find((m) => m.kind === "VIDEO");
+        const videoRow = mediaRes.recordset.find((m) => m.kind === "VIDEO" && m.defect_id == null);
         const video = videoRow
           ? {
               uri: videoRow.storage_key,

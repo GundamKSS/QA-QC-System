@@ -1,3 +1,4 @@
+import { defectRowKey as templateDefectRowKey, isItemDone, matchesDefect } from "@/lib/inspections/rules";
 import {
   confirmedDraftIndex,
   emptyInspectionDraft,
@@ -50,11 +51,7 @@ export type MigratedDraftResult = {
   nextCurrentIndex: number;
 };
 
-/** Same row key format used by TopicDefectChecklist so migrated checks bind seamlessly. */
-export function templateDefectRowKey(defect: SelectedDefect, index?: number): string {
-  if (defect.itemDefectId != null) return `id:${defect.itemDefectId}`;
-  return `d:${defect.defectId}::${defect.part ?? ""}::${index ?? ""}`;
-}
+export { templateDefectRowKey };
 
 function normalizeCode(value: string | null | undefined): string {
   return (value ?? "").trim().toUpperCase();
@@ -282,7 +279,8 @@ function deriveOldChecksFromAnswer(
   if (!oldAnswer?.status || oldDefects.length === 0) return derived;
   if (oldAnswer.status === "NORMAL") {
     oldDefects.forEach((d, idx) => {
-      derived[templateDefectRowKey(d, idx)] = "PASS";
+      const key = templateDefectRowKey(d, idx);
+      derived[key] = oldAnswer.naDefectKeys?.includes(key) ? "NA" : "PASS";
     });
   } else if (oldAnswer.status === "NA") {
     oldDefects.forEach((d, idx) => {
@@ -292,7 +290,8 @@ function deriveOldChecksFromAnswer(
     const ngList = oldAnswer.defects ?? [];
     oldDefects.forEach((d, idx) => {
       const isNg = ngList.some((f) => findingMatchesOldDefect(f, d));
-      derived[templateDefectRowKey(d, idx)] = isNg ? "NG" : "PASS";
+      const key = templateDefectRowKey(d, idx);
+      derived[key] = isNg ? "NG" : oldAnswer.naDefectKeys?.includes(key) ? "NA" : "PASS";
     });
   }
   return derived;
@@ -339,6 +338,7 @@ export function migrateInspectionDraftToTemplate(
 
   const nextDraft: InspectionDraft = {
     ...emptyInspectionDraft(),
+    overviewVideo: currentDraft.overviewVideo,
     updatedAt: nowIso,
   };
   const oldConfirmed = new Set(currentDraft.confirmedItemIds);
@@ -445,17 +445,22 @@ export function migrateInspectionDraftToTemplate(
       if (oldAnswer || Object.keys(newChecks).length > 0) {
         nextDraft.answers[newItem.id] = {
           status: migratedStatus,
+          naDefectKeys: Object.keys(newChecks).filter((key) => newChecks[key] === "NA"),
           ...(oldAnswer?.value !== undefined ? { value: oldAnswer.value } : {}),
           ...(oldAnswer?.remark !== undefined ? { remark: oldAnswer.remark } : {}),
           ...(migratedFindings.length > 0 ? { defects: migratedFindings } : {}),
           ...(migratedPhotos && migratedPhotos.length > 0 ? { photos: migratedPhotos } : {}),
           ...(oldAnswer?.video !== undefined ? { video: oldAnswer.video } : {}),
+          defectVideos: defectMatches.flatMap(({ oldDefect, newDefect }) => {
+            const clip = oldAnswer?.defectVideos?.find((video) => matchesDefect(video, oldDefect));
+            return clip ? [{ ...clip, defectId: newDefect.defectId, itemDefectId: newDefect.itemDefectId, part: newDefect.part }] : [];
+          }),
         };
         preservedItemCount += 1;
       }
 
       if (oldConfirmed.has(oldItem.id)) {
-        if (allNewChecked && migratedStatus !== null) {
+        if (allNewChecked && migratedStatus !== null && isItemDone({ ...newItem, defectBindings: newDefects }, nextDraft.answers[newItem.id])) {
           nextDraft.confirmedItemIds.push(newItem.id);
         } else {
           reopenedSeqs.add(newItem.seq);

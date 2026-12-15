@@ -1,6 +1,11 @@
+import { overviewEvidenceRequired, readOverviewVideo } from "@/lib/inspections/overview-rules";
+import type { InspectionVideo } from "@/lib/inspections/types";
 import {
   evalUnitResult,
   formatMissingUnitPhotosMessage,
+  defectRowKey,
+  matchesDefect,
+  requiresDefectVideo,
   missingUnitPhotoSlots,
   normalizeUnitPhotos,
   unansweredRequiredItems,
@@ -124,6 +129,7 @@ export type SubmitInspectionInput = {
   answers: Record<number, ItemAnswer>;
   decision?: UnitAction | null;
   unitPhotos?: UnitWalkaroundPhoto[];
+  overviewVideo?: InspectionVideo | null;
 };
 
 export type SubmitInspectionResult =
@@ -162,7 +168,10 @@ export async function submitUnitInspection(
   const role = claim.role;
   const templateData = await store.getTemplate(claim.planId, role, claim.templateVersionId);
   if (!templateData?.items.length) return { kind: "not_found", message: "ไม่พบแบบตรวจที่ใช้จองเครื่องนี้" };
-  const items = templateData.items;
+  const items = templateData.items.map((item) => ({
+    ...item,
+    defectBindings: templateData.itemDefects[item.id],
+  }));
 
   // 1.5 Validate answer statuses before touching DB (avoids SQL CHECK constraint 503 on bad input)
   const VALID_ITEM_STATUSES = new Set(["NORMAL", "FAIL", "NA"]);
@@ -187,6 +196,23 @@ export async function submitUnitInspection(
   }
 
   // 2. Validate all required items are answered with adequate evidence
+  for (const item of items) {
+    const answer = input.answers[item.id];
+    if (answer?.defectVideos === undefined) continue;
+    const bindings = item.defectBindings ?? [];
+    const seen = new Set<number>();
+    const valid = Array.isArray(answer.defectVideos) && answer.defectVideos.every((clip) => {
+      if (!clip || !readOverviewVideo(clip)) return false;
+      const index = bindings.findIndex((binding) => matchesDefect(clip, binding));
+      const binding = bindings[index];
+      if (!binding || binding.defectId !== clip.defectId || (binding.part ?? "") !== (clip.part ?? "") ||
+          seen.has(index) || answer.status === "NA" || answer.naDefectKeys?.includes(defectRowKey(binding, index))) return false;
+      seen.add(index);
+      const choice = answer.status === "FAIL" && answer.defects?.some((d) => matchesDefect(d, binding)) ? "NG" : "PASS";
+      return requiresDefectVideo(binding, choice) || (binding.videoRule ?? (binding.requiresVideo ? "ON_FAIL" : "NONE")) === "NONE";
+    });
+    if (!valid) return { kind: "incomplete", message: `วิดีโอรายจุดไม่ตรงกับรายการตรวจในหัวข้อ ${item.seq}`, missingItemIds: [item.id] };
+  }
   const missing = unansweredRequiredItems(items, input.answers);
   if (missing.length > 0) {
     return {
@@ -201,13 +227,21 @@ export async function submitUnitInspection(
 
   // 3.5 Validate 4-side walkaround photos when PASS/CONCESSION on required role
   const unitPhotos = normalizeUnitPhotos(input.unitPhotos);
-  const missingSlots = missingUnitPhotoSlots(evaluation.result, unitPhotos, role);
+  if (templateData.overviewRules?.photoRule === "ALWAYS" && unitPhotos.length > 5) {
+    return { kind: "incomplete", message: "รูปหลักฐานภาพรวมต้องไม่เกิน 5 รูป", missingItemIds: [] };
+  }
+  const missingSlots = missingUnitPhotoSlots(evaluation.result, unitPhotos, role, templateData.overviewRules?.photoRule);
   if (missingSlots.length > 0) {
     return {
       kind: "missing_unit_photos",
       message: formatMissingUnitPhotosMessage(missingSlots)!,
       missingSlots,
     };
+  }
+
+  const overviewVideo = readOverviewVideo(input.overviewVideo);
+  if (overviewEvidenceRequired(templateData.overviewRules?.videoRule, evaluation.result) && !overviewVideo) {
+    return { kind: "incomplete", message: "กรุณาถ่ายวิดีโอภาพรวมก่อนส่งผลตรวจ", missingItemIds: [] };
   }
 
   // 4. Validate decision for NOT_PASSED
@@ -233,7 +267,8 @@ export async function submitUnitInspection(
     action,
     suggestedAction: evaluation.suggestedAction,
     inspectorId: context.actorId,
-    unitPhotos: evaluation.result === "NOT_PASSED" ? [] : unitPhotos,
+    unitPhotos: evaluation.result === "NOT_PASSED" && !templateData.overviewRules?.photoRule ? [] : unitPhotos,
+    overviewVideo,
   };
 
   const outcome = await store.submitResult(completedInput);

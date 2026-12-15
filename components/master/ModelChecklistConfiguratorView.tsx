@@ -2,18 +2,18 @@
 
 import { MasterFormDialog } from "@/components/master/MasterFormDialog";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
-import { StepMinimalAnimation } from "@/components/inspections/StepMinimalAnimation";
+import { StepAnimationPreview } from "@/components/inspections/StepMinimalAnimation";
+import { ChecklistAnimationGallery } from "@/components/master/ChecklistAnimationGallery";
+import { ChecklistReferencePhotoEditor } from "@/components/master/ChecklistReferencePhotoEditor";
 import { AppBack } from "@/components/ui/AppBack";
 import { SearchSelect } from "@/components/ui/SearchSelect";
 import { useApiRead } from "@/lib/api/client";
 import { invalidateApiReads } from "@/lib/api/invalidate";
 import { ANIMATION_TYPE_LABELS, getStepMeasurementConfig, inferItemAnimationType } from "@/lib/inspections/rules";
 import {
-  ANIMATION_TYPES,
-  type AnimationType,
   type InputType,
   type PhotoRule,
   type TemplateRole,
@@ -36,34 +36,55 @@ import {
 } from "./TemplateDefectModals";
 import { useModelChecklists } from "./useModelChecklists";
 
+type EditableChecklistItem = ModelChecklistItemInput & { editorId: number };
+
 type Props = {
   canEdit: boolean;
   initialTemplateId?: number;
   dialogReturnHref?: string;
   creating?: boolean;
-  onPublished?: (id: number) => void;
+  onCreated?: (id: number) => void;
   initialModelId?: number;
   initialRole?: TemplateRole;
   onBack?: () => void;
 };
 
 const INPUT_TYPE_OPTIONS: { value: InputType; label: string }[] = [
-  { value: "PASS_FAIL", label: "ปกติ / พบปัญหา (Pass/Fail)" },
-  { value: "NUMBER", label: "กรอกค่าตัวเลข (เช่น แรงดัน Bar / กระแส Amp)" },
-  { value: "TEXT", label: "กรอกข้อความ / หมายเหตุ" },
+  { value: "PASS_FAIL", label: "ปกติ / พบปัญหา" },
+  { value: "NUMBER", label: "กรอกตัวเลข" },
+  { value: "TEXT", label: "กรอกข้อความ" },
 ];
 
 const PHOTO_RULE_OPTIONS: { value: PhotoRule; label: string }[] = [
-  { value: "ON_FAIL", label: "บังคับถ่ายเมื่อพบปัญหา (On Fail)" },
-  { value: "ALWAYS", label: "บังคับถ่ายรูปทุกครั้ง (Always)" },
-  { value: "NONE", label: "ถ่ายประกอบได้ ไม่บังคับ (Optional)" },
+  { value: "ON_FAIL", label: "บังคับเมื่อพบปัญหา" },
+  { value: "ALWAYS", label: "บังคับทุกครั้ง" },
+  { value: "NONE", label: "ไม่บังคับ" },
+];
+
+const DEFECT_PHOTO_RULE_OPTIONS: { value: PhotoRule; label: string }[] = [
+  { value: "NONE", label: "ไม่บังคับ" },
+  { value: "ALWAYS", label: "ทุกครั้ง (Pass และ NG)" },
+  { value: "ON_FAIL", label: "เฉพาะ NG" },
 ];
 
 const VIDEO_RULE_OPTIONS: { value: VideoRule; label: string }[] = [
-  { value: "NONE", label: "ไม่บังคับวิดีโอ" },
-  { value: "ON_FAIL", label: "บังคับวิดีโอเมื่อพบปัญหา" },
-  { value: "ALWAYS", label: "บังคับวิดีโอทุกครั้ง" },
+  { value: "NONE", label: "ไม่บังคับ" },
+  { value: "ON_FAIL", label: "บังคับเมื่อพบปัญหา" },
+  { value: "ALWAYS", label: "บังคับทุกครั้ง" },
 ];
+
+const FINAL_PHOTO_RULE_HELP: Record<PhotoRule | "default", string> = {
+  default: "เมื่อผลตรวจรวมผ่านหรือผ่านแบบมีเงื่อนไข QC ต้องถ่าย 4 ด้าน ส่วน QA ถ่ายหรือข้ามได้ หากผลรวมไม่ผ่าน จะข้ามการถ่ายรูปรอบเครื่อง",
+  NONE: "ยืนยันผลได้โดยไม่มีรูปรอบตัวเครื่อง",
+  ON_FAIL: "ต้องถ่ายรูปรอบตัวเครื่อง 4 ด้าน เมื่อผลตรวจรวมไม่ผ่าน",
+  ALWAYS: "ต้องถ่ายรูปรอบตัวเครื่อง 4 ด้านทุกผลตรวจ ทั้ง QC และ QA",
+};
+
+const FINAL_VIDEO_RULE_HELP: Record<VideoRule, string> = {
+  NONE: "ยืนยันผลได้โดยไม่มีวิดีโอภาพรวม",
+  ON_FAIL: "ต้องถ่ายวิดีโอภาพรวม 1 คลิป เมื่อผลตรวจรวมไม่ผ่าน",
+  ALWAYS: "ต้องถ่ายวิดีโอภาพรวม 1 คลิปทุกผลตรวจ ทั้ง QC และ QA",
+};
 
 export function ModelChecklistConfiguratorView({
   canEdit,
@@ -72,7 +93,7 @@ export function ModelChecklistConfiguratorView({
   dialogReturnHref,
   initialRole = "QC",
   creating = false,
-  onPublished,
+  onCreated,
   onBack,
 }: Props) {
   const { data, loading, error, reload } = useModelChecklists(
@@ -82,8 +103,15 @@ export function ModelChecklistConfiguratorView({
   );
 
   const [isSaving, setIsSaving] = useState(false);
+  const [published, setPublished] = useState<{ editorVersion: number; versionNo: number } | null>(null);
+  const serverVersion = data?.activeVersionNo ?? 0;
+  // Keep the editor mounted when the API refreshes after one of its own publishes.
+  const ownPublish = published && serverVersion >= published.editorVersion && serverVersion <= published.versionNo
+    ? published
+    : null;
+  const editorVersion = ownPublish?.editorVersion ?? serverVersion;
   const content = (
-    <div className="min-w-0 w-full space-y-6 p-4 sm:p-6 lg:p-8 2xl:p-10 max-w-6xl mx-auto">
+    <div className={`mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 ${dialogReturnHref ? "sm:p-6" : "sm:p-6 lg:p-8"}`}>
       {!dialogReturnHref && <div className="flex flex-wrap items-center justify-between gap-3">
         {onBack ? (
           <button
@@ -128,14 +156,25 @@ export function ModelChecklistConfiguratorView({
         <p role="alert">ไม่พบเทมเพลตที่เลือก</p>
       ) : (
         <TemplateChecklistEditor
-          key={`tpl-${data.selectedTemplateId}-${data.role}-${data.activeVersionNo}`}
+          key={`tpl-${data.selectedTemplateId}-${editorVersion}`}
           isSaving={isSaving}
           setIsSaving={setIsSaving}
           creating={creating}
           data={data}
           canEdit={canEdit}
           loading={loading}
-          onPublished={onPublished}
+          activeVersionNo={ownPublish?.versionNo ?? serverVersion}
+          onPublished={(id, versionNo) => {
+            if (creating) {
+              onCreated?.(id);
+            } else {
+              setPublished({ editorVersion, versionNo });
+            }
+          }}
+          onVersionSwitched={() => {
+            setPublished(null);
+            reload();
+          }}
           onSaved={() => {
             reload();
           }}
@@ -147,7 +186,7 @@ export function ModelChecklistConfiguratorView({
   return (
     <MasterFormDialog wide title={creating ? "เพิ่มเทมเพลตเช็คลิสต์" : "แก้ไขเทมเพลตเช็คลิสต์"}
       cancelHref={dialogReturnHref} pending={isSaving} ready={Boolean(data)} failed={Boolean(error)}>
-      <div className="min-h-0 overflow-y-auto overscroll-contain">{content}</div>
+      <div className="master-checklist-scroll">{content}</div>
     </MasterFormDialog>
   );
 }
@@ -155,7 +194,9 @@ export function ModelChecklistConfiguratorView({
 function TemplateChecklistEditor({
   isSaving, setIsSaving,
   creating,
+  activeVersionNo,
   onPublished,
+  onVersionSwitched,
   data,
   canEdit,
   loading,
@@ -164,7 +205,9 @@ function TemplateChecklistEditor({
   isSaving: boolean;
   setIsSaving: (saving: boolean) => void;
   creating: boolean;
-  onPublished?: (id: number) => void;
+  activeVersionNo: number;
+  onPublished: (id: number, versionNo: number) => void;
+  onVersionSwitched: () => void;
   data: ModelChecklistPayload;
   canEdit: boolean;
   loading: boolean;
@@ -202,7 +245,8 @@ function TemplateChecklistEditor({
     [catalog],
   );
 
-  const [items, setItems] = useState<ModelChecklistItemInput[]>(() => {
+  const nextEditorId = useRef(data.items.length + 1);
+  const [items, setItems] = useState<EditableChecklistItem[]>(() => {
     if (creating) return [];
     const sourceItems: ModelChecklistItemInput[] =
       data.items.length > 0
@@ -218,14 +262,19 @@ function TemplateChecklistEditor({
             videoRule: it.videoRule,
             animationType: inferItemAnimationType(it),
             helpText: it.helpText ?? null,
+            referenceImage: it.referenceImage ?? null,
+            referenceCaption: it.referenceCaption ?? null,
             defects: (data.itemDefects?.[it.id] ?? []).map((d) => ({
               defectId: d.defectId,
               part: d.part ?? null,
+              photoRule: d.photoRule ?? "ON_FAIL",
+              videoRule: d.videoRule,
             })),
           }))
         : [];
     return sourceItems.map((it, i) => ({
       ...it,
+      editorId: i + 1,
       topicCode: it.topicCode ?? `CHK-${String(i + 1).padStart(2, "0")}`,
       defects: it.defects ?? [],
     }));
@@ -235,7 +284,13 @@ function TemplateChecklistEditor({
   const [assignSide, setAssignSide] = useState<TemplateRole>(initialRole);
   const [isAssigningModel, setIsAssigningModel] = useState(false);
 
-  const [previewStepIdx, setPreviewStepIdx] = useState<number | null>(0);
+  const [overviewRules, setOverviewRules] = useState(data.overviewRules ?? {});
+  const [showOverview, setShowOverview] = useState(false);
+  const [selectedEditorId, setSelectedEditorId] = useState<number | null>(1);
+  const selectedStep = items.find((item) => item.editorId === selectedEditorId) ?? items[0];
+  const [animationEditorId, setAnimationEditorId] = useState<number | null>(null);
+  const [pendingImages, setPendingImages] = useState(0);
+  const animationStepIndex = items.findIndex((item) => item.editorId === animationEditorId);
   const [defectPickerStepIdx, setDefectPickerStepIdx] = useState<number | null>(null);
   const [inspectGuideStepIdx, setInspectGuideStepIdx] = useState<number | null>(null);
   const [editingMasterDefect, setEditingMasterDefect] = useState<MasterDefectCatalogItem | null>(
@@ -269,18 +324,18 @@ function TemplateChecklistEditor({
     handleUpdateItem(index, { defects: nextDefects });
   }
 
-  function handleRemoveItemDefect(index: number, defectId: number) {
+  function handleRemoveItemDefect(index: number, bindingIndex: number) {
     const cur = items[index]?.defects ?? [];
     handleUpdateItem(index, {
-      defects: cur.filter((d) => d.defectId !== defectId),
+      defects: cur.filter((_, i) => i !== bindingIndex),
     });
   }
 
-  function resolveDefectsForItem(item: ModelChecklistItemInput): MasterDefectCatalogItem[] {
-    const out: MasterDefectCatalogItem[] = [];
-    for (const ref of item.defects ?? []) {
+  function resolveDefectsForItem(item: ModelChecklistItemInput) {
+    const out = [];
+    for (const [bindingIndex, ref] of (item.defects ?? []).entries()) {
       const found = catalogById.get(ref.defectId);
-      if (found) out.push(found);
+      if (found) out.push({ ...found, bindingIndex, binding: ref });
     }
     return out;
   }
@@ -289,6 +344,11 @@ function TemplateChecklistEditor({
     setItems((prev) =>
       prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item)),
     );
+    setSaveBanner(null);
+  }
+
+  function updateStepMedia(editorId: number, patch: Partial<ModelChecklistItemInput>) {
+    setItems((previous) => previous.map((item) => item.editorId === editorId ? { ...item, ...patch } : item));
     setSaveBanner(null);
   }
 
@@ -301,7 +361,6 @@ function TemplateChecklistEditor({
       copy.splice(target, 0, moved);
       return copy;
     });
-    setPreviewStepIdx(target);
     setSaveBanner(null);
   }
 
@@ -314,27 +373,31 @@ function TemplateChecklistEditor({
       return;
     }
     setItems((prev) => prev.filter((_, idx) => idx !== index));
-    setPreviewStepIdx(null);
+    setSelectedEditorId((items[index + 1] ?? items[index - 1]).editorId);
     setSaveBanner(null);
   }
 
   function handleAddFromMasterPool(poolItem: ModelChecklistItemInput) {
+    const editorId = nextEditorId.current++;
     setItems((prev) => [
       ...prev,
       {
         ...poolItem,
+        editorId,
         topicCode: `CHK-${String(prev.length + 1).padStart(2, "0")}`,
         defects: [],
       },
     ]);
-    setPreviewStepIdx(items.length);
+    setSelectedEditorId(editorId);
     setSaveBanner(null);
   }
 
   function handleAddCustomBlankItem() {
+    const editorId = nextEditorId.current++;
     setItems((prev) => [
       ...prev,
       {
+        editorId,
         topicCode: `CHK-${String(prev.length + 1).padStart(2, "0")}`,
         title: "",
         inputType: "PASS_FAIL",
@@ -346,11 +409,12 @@ function TemplateChecklistEditor({
         defects: [],
       },
     ]);
-    setPreviewStepIdx(items.length);
+    setSelectedEditorId(editorId);
     setSaveBanner(null);
   }
 
   async function handlePublishVersion() {
+    if (pendingImages) return;
     setIsSaving(true);
     setSaveBanner(null);
 
@@ -365,6 +429,7 @@ function TemplateChecklistEditor({
           templateName: templateName.trim(),
           scope: scope.trim() || null,
           role: templateRole,
+          overviewRules,
           items,
         }),
       });
@@ -372,18 +437,18 @@ function TemplateChecklistEditor({
         status?: string;
         message?: string;
         templateId?: number;
+        versionNo?: number;
       };
 
-      if (res.ok && json.status === "done") {
+      if (res.ok && json.status === "done" && json.templateId && json.versionNo) {
         setSaveBanner({
           tone: "pass",
           message:
             json.message ??
             "บันทึกและเผยแพร่เทมเพลตเช็คลิสต์เรียบร้อยแล้ว",
         });
+        onPublished(json.templateId, json.versionNo);
         invalidateApiReads();
-        if (onPublished && json.templateId) onPublished(json.templateId);
-        else onSaved(json.templateId);
       } else {
         setSaveBanner({
           tone: "fail",
@@ -463,9 +528,12 @@ function TemplateChecklistEditor({
   return (
     <div className="space-y-5" aria-busy={loading || isSaving || isAssigningModel}>
       {/* Active Template Header & 2 Tab Icon Buttons */}
-      <div className="rounded-panel border border-carbon-700 bg-carbon-800 p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-3 sm:p-4">
+        <div className="grid items-center gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="space-y-1.5 min-w-0">
+            <h1 className="text-lg font-bold leading-tight text-ti-50 sm:text-xl">
+              {currentTemplate?.templateName || templateName || "สร้างเทมเพลตเช็คลิสต์"}
+            </h1>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded bg-ember-500/20 border border-ember-500/40 px-2.5 py-0.5 font-mono text-xs sm:text-sm font-bold text-ember-300">
                 {currentTemplate?.templateCode ?? templateCode}
@@ -473,20 +541,9 @@ function TemplateChecklistEditor({
               <span className="rounded bg-carbon-700 px-2 py-0.5 text-xs font-semibold text-ti-200">
                 {TEMPLATE_ROLE_LABELS[templateRole]}
               </span>
-              {!creating && <><span className="rounded bg-carbon-700 px-2 py-0.5 font-mono text-xs text-ti-200">
-                เวอร์ชันปัจจุบัน v{data.activeVersionNo}
-              </span>
-              <button
-                type="button"
-                onClick={() => setActiveMainTab("history")}
-                className="text-[11px] text-ember-400 hover:text-ember-300 underline font-medium cursor-pointer"
-                title="กดเพื่อดูประวัติและเลือกสลับกลับไปใช้เวอร์ชันเดิม"
-              >
-                (สลับเวอร์ชันอื่น)
-              </button></>}
-              <span className="rounded bg-pass/15 border border-pass/30 px-2 py-0.5 font-mono text-xs text-pass">
-                {items.length} ขั้นตอน
-              </span>
+              {!creating && <span className="rounded bg-carbon-700 px-2 py-0.5 font-mono text-xs text-ti-200">
+                เวอร์ชันปัจจุบัน v{activeVersionNo}
+              </span>}
               {currentTemplate?.updatedAt && (
                 <span className="text-xs text-ti-400 flex items-center gap-1">
                   <span>· ปรับปรุงล่าสุด:</span>
@@ -503,22 +560,13 @@ function TemplateChecklistEditor({
                 </span>
               )}
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-ti-50">
-              {currentTemplate?.templateName || templateName || "สร้างเทมเพลตเช็คลิสต์"}
-            </h1>
-            <p className="text-xs text-ti-400">
-              จัดลำดับขั้นตอนการตรวจเช็คลิสต์ เพิ่ม ลบ แก้ไข และดูประวัติเวอร์ชันของรหัส{" "}
-              <strong className="font-mono text-ti-200">
-                {currentTemplate?.templateCode ?? templateCode}
-              </strong>
-            </p>
           </div>
 
           {/* 2 Tab Icon Buttons (Steps Ordering vs Version History) */}
           {!creating && <div
             role="tablist"
             aria-label="สลับมุมมองการจัดลำดับเช็คลิสต์และประวัติเวอร์ชัน"
-            className="inline-flex items-center gap-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-1"
+            className="inline-flex w-fit items-center gap-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-1"
           >
             <button
               type="button"
@@ -582,240 +630,208 @@ function TemplateChecklistEditor({
 
         {/* Editable Template Metadata & Publish Button when on Steps tab */}
         {activeMainTab === "steps" && (
-          <>
-            <div className="grid gap-3 sm:grid-cols-12 border-t border-carbon-700/70 pt-3.5 items-end">
-              <div className="sm:col-span-2 space-y-1">
-                <label className="block text-[11px] text-ti-400">
-                  รหัส Template (Code)
-                </label>
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  maxLength={64}
-                  value={templateCode}
-                  onChange={(e) => setTemplateCode(e.target.value)}
-                  className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 font-mono text-xs sm:text-sm text-ti-50 disabled:opacity-60"
-                />
-              </div>
-
-              <div className="sm:col-span-3 space-y-1">
-                <label className="block text-[11px] text-ti-400">
-                  ชื่อ Template เช็คลิสต์ *
-                </label>
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                  placeholder="เช่น Template 1 — ปั๊มลมลูกสูบมาตรฐาน"
-                  className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-xs sm:text-sm text-ti-50 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
-                />
-              </div>
-
-              <div className="sm:col-span-2 space-y-1">
-                <label className="block text-[11px] text-ti-400">
-                  ขอบเขต (Scope)
-                </label>
-                <input
-                  type="text"
-                  disabled={!canEdit}
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value)}
-                  placeholder="เช่น Piston, Oil-Free"
-                  className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-xs sm:text-sm text-ti-50 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
-                />
-              </div>
-
-              <fieldset className="sm:col-span-2 space-y-1">
-                <legend className="block text-[11px] text-ti-400">ฝั่งตรวจ *</legend>
-                <div className="flex h-10 items-center gap-1.5 rounded-control border border-carbon-600 bg-carbon-900 px-1.5">
-                  <label
-                    className={`flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded text-xs font-semibold transition-colors ${
-                      hasQcRole
-                        ? "bg-ember-500/20 text-ember-300 border border-ember-500/50"
-                        : "text-ti-400 hover:text-ti-200"
-                    } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={!canEdit}
-                      checked={hasQcRole}
-                      onChange={(e) => toggleRoleSide("QC", e.target.checked)}
-                      className="size-3.5 accent-ember-500"
-                    />
-                    <span>QC</span>
+          <details open={creating} className="rounded-control border border-carbon-700 bg-carbon-900/40">
+            <summary className="cursor-pointer px-3 py-2.5 text-xs font-semibold text-ti-200">ตั้งค่าเทมเพลตและรุ่นที่ใช้งาน</summary>
+            <div className="space-y-3 border-t border-carbon-700 p-3">
+              <div className="grid items-end gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-3 space-y-1">
+                  <label className="block text-[11px] text-ti-400">
+                    รหัส Template (Code)
                   </label>
-                  <label
-                    className={`flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded text-xs font-semibold transition-colors ${
-                      hasQaRole
-                        ? "bg-ember-500/20 text-ember-300 border border-ember-500/50"
-                        : "text-ti-400 hover:text-ti-200"
-                    } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
-                  >
-                    <input
-                      type="checkbox"
-                      disabled={!canEdit}
-                      checked={hasQaRole}
-                      onChange={(e) => toggleRoleSide("QA", e.target.checked)}
-                      className="size-3.5 accent-ember-500"
-                    />
-                    <span>QA</span>
-                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    maxLength={64}
+                    value={templateCode}
+                    onChange={(e) => setTemplateCode(e.target.value)}
+                    className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 font-mono text-xs sm:text-sm text-ti-50 disabled:opacity-60"
+                  />
                 </div>
-              </fieldset>
 
-              {canEdit && (
-                <div className="sm:col-span-3">
-                  <button
-                    type="button"
-                    disabled={isSaving || !templateName.trim() || !templateCode.trim() || !items.length}
-                    onClick={handlePublishVersion}
-                    className="h-10 w-full rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-carbon-900 shadow-sm disabled:opacity-50"
-                  >
-                    {isSaving
-                      ? "กำลังบันทึก..."
-                      : `บันทึกและเผยแพร่เป็น v${creating ? 1 : data.activeVersionNo + 1}`}
-                  </button>
+                <div className="sm:col-span-4 space-y-1">
+                  <label className="block text-[11px] text-ti-400">
+                    ชื่อ Template เช็คลิสต์ *
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={templateName}
+                    onChange={(e) => setTemplateName(e.target.value)}
+                    placeholder="เช่น Template 1 — ปั๊มลมลูกสูบมาตรฐาน"
+                    className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-xs sm:text-sm text-ti-50 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="block text-[11px] text-ti-400">
+                    ขอบเขต (Scope)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value)}
+                    placeholder="เช่น Piston, Oil-Free"
+                    className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-xs sm:text-sm text-ti-50 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
+                  />
+                </div>
+
+                <fieldset className="sm:col-span-2 space-y-1">
+                  <legend className="block text-[11px] text-ti-400">ฝั่งตรวจ *</legend>
+                  <div className="flex h-10 items-center gap-1.5 rounded-control border border-carbon-600 bg-carbon-900 px-1.5">
+                    <label
+                      className={`flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded text-xs font-semibold transition-colors ${
+                        hasQcRole
+                          ? "bg-ember-500/20 text-ember-300 border border-ember-500/50"
+                          : "text-ti-400 hover:text-ti-200"
+                      } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!canEdit}
+                        checked={hasQcRole}
+                        onChange={(e) => toggleRoleSide("QC", e.target.checked)}
+                        className="size-3.5 accent-ember-500"
+                      />
+                      <span>QC</span>
+                    </label>
+                    <label
+                      className={`flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded text-xs font-semibold transition-colors ${
+                        hasQaRole
+                          ? "bg-ember-500/20 text-ember-300 border border-ember-500/50"
+                          : "text-ti-400 hover:text-ti-200"
+                      } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={!canEdit}
+                        checked={hasQaRole}
+                        onChange={(e) => toggleRoleSide("QA", e.target.checked)}
+                        className="size-3.5 accent-ember-500"
+                      />
+                      <span>QA</span>
+                    </label>
+                  </div>
+                </fieldset>
+
+              </div>
+
+              {/* Linked Master Models Section */}
+              {currentTemplate && (
+                <div className="rounded-control border border-carbon-700 bg-carbon-900/60 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-ti-100">
+                      รุ่นปั๊ม (Master Model) ที่ใช้ Template นี้อยู่ ({currentTemplate.linkedModels.length} รุ่น)
+                    </span>
+                    <Link
+                      href="/master/models"
+                      className="text-[11px] font-semibold text-ember-400 hover:text-ember-300 underline"
+                    >
+                      จัดการที่หน้ารุ่นปั๊ม (Master Model) →
+                    </Link>
+                  </div>
+
+                  {currentTemplate.linkedModels.length === 0 ? (
+                    <p className="text-xs text-ti-400">
+                      ยังไม่มีรุ่นปั๊มที่เลือกใช้ Template นี้ — สามารถผูกจาก Dropdown ด้านล่าง หรือไปเลือกที่เมนู{" "}
+                      <Link href="/master/models" className="text-ember-400 underline">
+                        รุ่นปั๊ม (Model)
+                      </Link>
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {currentTemplate.linkedModels.map((m) => {
+                        const sideLabel =
+                          m.roles && m.roles.length === 2
+                            ? "QC + QA"
+                            : m.roles?.[0] ?? (currentTemplate.role === "BOTH" ? "QC + QA" : currentTemplate.role);
+                        const unassignRole: TemplateRole =
+                          m.roles && m.roles.length === 2
+                            ? "BOTH"
+                            : m.roles?.[0] ?? currentTemplate.role;
+                        return (
+                          <span
+                            key={m.modelId}
+                            className="inline-flex items-center gap-1.5 rounded bg-carbon-800 border border-carbon-600 px-2.5 py-1 text-xs text-ti-100"
+                          >
+                            <strong className="font-mono text-ember-300">{m.modelCode}</strong>
+                            <span className="text-ti-400 text-[11px]">({m.brandName})</span>
+                            <span className="rounded bg-carbon-700 px-1.5 py-0.2 font-mono text-[10px] text-ti-200">
+                              {sideLabel}
+                            </span>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                disabled={isAssigningModel}
+                                onClick={() => handleAssignModelToTemplate(m.modelId, null, unassignRole)}
+                                className="ml-0.5 text-ti-400 hover:text-fail"
+                                title={`ยกเลิกการผูก ${m.modelCode} (${sideLabel}) กับ Template นี้`}
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {canEdit && unlinkedModels.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {currentTemplate.role === "BOTH" && (
+                        <select
+                          value={assignSide}
+                          onChange={(e) => setAssignSide(e.target.value as TemplateRole)}
+                          aria-label="เลือกฝั่งที่ต้องการผูกรุ่นปั๊ม"
+                          className="h-9 rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
+                        >
+                          <option value="BOTH">ผูกทั้ง 2 ฝั่ง (QC + QA)</option>
+                          <option value="QC">ผูกเฉพาะฝั่ง QC</option>
+                          <option value="QA">ผูกเฉพาะฝั่ง QA</option>
+                        </select>
+                      )}
+                      <div className="min-w-0 flex-1 basis-56 max-w-md">
+                        <SearchSelect
+                          value={quickModelId}
+                          onChange={(v) => setQuickModelId(v)}
+                          className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
+                          options={[
+                            { value: "", label: "— เลือกรุ่นปั๊ม (Master Model) เพื่อผูกเข้ากับ Template นี้ —" },
+                            ...unlinkedModels.map((m) => ({
+                              value: String(m.modelId),
+                              label: `${m.modelCode} — ${m.modelDescription ?? m.brandName}`,
+                            })),
+                          ]}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!quickModelId || isAssigningModel}
+                        onClick={() =>
+                          handleAssignModelToTemplate(
+                            Number(quickModelId),
+                            currentTemplate.templateId,
+                            currentTemplate.role === "BOTH" ? assignSide : currentTemplate.role,
+                          )
+                        }
+                        className="h-9 rounded-control border border-ember-500/60 bg-ember-500/20 hover:bg-ember-500 hover:text-carbon-900 px-3.5 text-xs font-semibold text-ember-300 transition-colors disabled:opacity-40"
+                      >
+                        + ผูกรุ่นนี้เข้ากับ Template
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-
-            {/* Linked Master Models Section */}
-            {currentTemplate && (
-              <div className="rounded-control border border-carbon-700 bg-carbon-900/60 p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-ti-100">
-                    รุ่นปั๊ม (Master Model) ที่ใช้ Template นี้อยู่ ({currentTemplate.linkedModels.length} รุ่น)
-                  </span>
-                  <Link
-                    href="/master/models"
-                    className="text-[11px] font-semibold text-ember-400 hover:text-ember-300 underline"
-                  >
-                    จัดการที่หน้ารุ่นปั๊ม (Master Model) →
-                  </Link>
-                </div>
-
-                {currentTemplate.linkedModels.length === 0 ? (
-                  <p className="text-xs text-ti-400">
-                    ยังไม่มีรุ่นปั๊มที่เลือกใช้ Template นี้ — สามารถผูกจาก Dropdown ด้านล่าง หรือไปเลือกที่เมนู{" "}
-                    <Link href="/master/models" className="text-ember-400 underline">
-                      รุ่นปั๊ม (Model)
-                    </Link>
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {currentTemplate.linkedModels.map((m) => {
-                      const sideLabel =
-                        m.roles && m.roles.length === 2
-                          ? "QC + QA"
-                          : m.roles?.[0] ?? (currentTemplate.role === "BOTH" ? "QC + QA" : currentTemplate.role);
-                      const unassignRole: TemplateRole =
-                        m.roles && m.roles.length === 2
-                          ? "BOTH"
-                          : m.roles?.[0] ?? currentTemplate.role;
-                      return (
-                        <span
-                          key={m.modelId}
-                          className="inline-flex items-center gap-1.5 rounded bg-carbon-800 border border-carbon-600 px-2.5 py-1 text-xs text-ti-100"
-                        >
-                          <strong className="font-mono text-ember-300">{m.modelCode}</strong>
-                          <span className="text-ti-400 text-[11px]">({m.brandName})</span>
-                          <span className="rounded bg-carbon-700 px-1.5 py-0.2 font-mono text-[10px] text-ti-200">
-                            {sideLabel}
-                          </span>
-                          {canEdit && (
-                            <button
-                              type="button"
-                              disabled={isAssigningModel}
-                              onClick={() => handleAssignModelToTemplate(m.modelId, null, unassignRole)}
-                              className="ml-0.5 text-ti-400 hover:text-fail"
-                              title={`ยกเลิกการผูก ${m.modelCode} (${sideLabel}) กับ Template นี้`}
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {canEdit && unlinkedModels.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {currentTemplate.role === "BOTH" && (
-                      <select
-                        value={assignSide}
-                        onChange={(e) => setAssignSide(e.target.value as TemplateRole)}
-                        aria-label="เลือกฝั่งที่ต้องการผูกรุ่นปั๊ม"
-                        className="h-9 rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
-                      >
-                        <option value="BOTH">ผูกทั้ง 2 ฝั่ง (QC + QA)</option>
-                        <option value="QC">ผูกเฉพาะฝั่ง QC</option>
-                        <option value="QA">ผูกเฉพาะฝั่ง QA</option>
-                      </select>
-                    )}
-                    <div className="min-w-56 flex-1 max-w-md">
-                      <SearchSelect
-                        value={quickModelId}
-                        onChange={(v) => setQuickModelId(v)}
-                        className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
-                        options={[
-                          { value: "", label: "— เลือกรุ่นปั๊ม (Master Model) เพื่อผูกเข้ากับ Template นี้ —" },
-                          ...unlinkedModels.map((m) => ({
-                            value: String(m.modelId),
-                            label: `${m.modelCode} — ${m.modelDescription ?? m.brandName}`,
-                          })),
-                        ]}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!quickModelId || isAssigningModel}
-                      onClick={() =>
-                        handleAssignModelToTemplate(
-                          Number(quickModelId),
-                          currentTemplate.templateId,
-                          currentTemplate.role === "BOTH" ? assignSide : currentTemplate.role,
-                        )
-                      }
-                      className="h-9 rounded-control border border-ember-500/60 bg-ember-500/20 hover:bg-ember-500 hover:text-carbon-900 px-3.5 text-xs font-semibold text-ember-300 transition-colors disabled:opacity-40"
-                    >
-                      + ผูกรุ่นนี้เข้ากับ Template
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </>
+          </details>
         )}
       </div>
 
-      {/* Feedback Banner */}
-      {saveBanner && (
-        <div
-          role="alert"
-          className={`rounded-control border p-3.5 text-xs font-medium ${
-            saveBanner.tone === "pass"
-              ? "border-pass/60 bg-pass/10 text-pass"
-              : "border-fail/60 bg-fail/10 text-fail"
-          }`}
-        >
-          {saveBanner.message}
-        </div>
-      )}
-
       {/* TAB 1: CHECKLIST ORDERING & EDITING */}
       {activeMainTab === "steps" && (
-        <div className="space-y-3" role="tabpanel">
+        <div className="space-y-4" role="tabpanel">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold text-ti-100">
-                การจัดลำดับเช็คลิสต์ของ {currentTemplate?.templateCode ?? templateCode} ({items.length} ขั้นตอน)
-              </h2>
-              <p className="text-[11px] text-ti-400">
-                กดปุ่ม ▲ / ▼ เพื่อสลับลำดับ เพิ่มข้อใหม่ แก้ไขรายละเอียด หรือลบข้อตรวจ แล้วกดบันทึกเผยแพร่เวอร์ชัน
-              </p>
-            </div>
+            <h2 className="text-sm font-semibold text-ti-100">ขั้นตอนตรวจ ({items.length})</h2>
             {canEdit && (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -840,329 +856,445 @@ function TemplateChecklistEditor({
             )}
           </div>
 
-          {items.map((item, idx) => {
-            const isPreviewOpen = previewStepIdx === idx;
-            const boundDefects = resolveDefectsForItem(item);
-            const autoMeasurement = getStepMeasurementConfig({
-              id: idx + 1,
-              seq: idx + 1,
-              topicCode: item.topicCode,
-              title: item.title,
-              inputType: item.inputType,
-              isRequired: item.isRequired,
-              photoRule: item.photoRule,
-              videoRule: item.videoRule,
-              animationType: item.animationType,
-              helpText: item.helpText,
-            });
-            const defectsByCategory = new Map<string, typeof boundDefects>();
-            for (const defect of boundDefects) {
-              const category = defect.category?.trim() || "ไม่ระบุหมวดหมู่";
-              const group = defectsByCategory.get(category);
-              if (group) group.push(defect);
-              else defectsByCategory.set(category, [defect]);
-            }
-            return (
-              <div
-                key={idx}
-                className="rounded-panel border border-carbon-700 bg-carbon-800 p-4 space-y-3 transition-colors hover:border-carbon-600"
-              >
-                {/* Step Row Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex h-7 min-w-8 items-center justify-center rounded bg-ember-500/20 border border-ember-500/40 px-2 font-mono text-xs font-bold text-ember-300">
-                      ขั้นตอนที่ {idx + 1}
-                    </span>
-                    <span className="min-w-0 break-words text-sm font-medium text-ti-100">
-                      {item.title.trim() || "ยังไม่ได้ระบุชื่อหัวข้อตรวจ"}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setInspectGuideStepIdx(idx)}
-                      className="rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
-                      title="ดูรายการตรวจของหัวข้อนี้"
-                    >
-                      ตรวจอะไรบ้าง ({boundDefects.length})
-                    </button>
-
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => setDefectPickerStepIdx(idx)}
-                        className="rounded border border-ember-500/60 bg-ember-500/20 px-2.5 py-1 text-[11px] font-semibold text-ember-300 hover:bg-ember-500 hover:text-carbon-900 transition-colors"
-                        title="เพิ่มหรือเลือก Defect เฉพาะสำหรับหัวข้อนี้"
-                      >
-                        + Defect
+          {selectedStep ? (
+            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,16.5rem)_minmax(0,1fr)]">
+              <div className="lg:hidden">
+                <label className="block text-xs font-semibold text-ti-300">
+                  เลือกขั้นตอน
+                  <select value={showOverview ? "overview" : selectedStep.editorId} onChange={(event) => {
+                    setShowOverview(event.target.value === "overview");
+                    if (event.target.value !== "overview") setSelectedEditorId(Number(event.target.value));
+                  }}
+                    className="mt-1 min-h-11 w-full rounded-control border border-carbon-600 bg-carbon-800 px-3 text-sm text-ti-100">
+                    {items.map((step, index) => <option key={step.editorId} value={step.editorId}>{index + 1}. {step.title.replace(/^\s*\d+\.\s*/, "").trim() || "ขั้นตอนใหม่"}</option>)}
+                    <option value="overview">หลักฐานท้ายการตรวจ</option>
+                  </select>
+                </label>
+              </div>
+              <nav aria-label="รายการขั้นตอนตรวจ" className="hidden rounded-panel border border-carbon-700 bg-carbon-900/50 p-1.5 lg:sticky lg:top-2 lg:block">
+                <ol className="max-h-[55dvh] space-y-1 overflow-y-auto overscroll-contain">
+                  {items.map((step, index) => (
+                    <li key={step.editorId}>
+                      <button type="button" aria-current={!showOverview && step.editorId === selectedStep.editorId ? "step" : undefined}
+                        onClick={() => { setSelectedEditorId(step.editorId); setShowOverview(false); }}
+                        className="grid min-h-11 w-full grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-2 rounded-control border border-transparent px-2 py-2 text-left text-xs leading-5 text-ti-200 hover:bg-carbon-800 aria-[current=step]:border-ember-500/40 aria-[current=step]:bg-ember-500/10 aria-[current=step]:font-semibold aria-[current=step]:text-ti-50">
+                        <span className="text-center font-mono tabular-nums text-ti-400">{String(index + 1).padStart(2, "0")}</span>
+                        <span className="break-words">{step.title.replace(/^\s*\d+\.\s*/, "").trim() || "ขั้นตอนใหม่"}</span>
                       </button>
-                    )}
-
+                    </li>
+                  ))}
+                  <li className="border-t border-carbon-700 pt-1">
                     <button
                       type="button"
-                      onClick={() => setPreviewStepIdx(isPreviewOpen ? null : idx)}
-                      className="rounded border border-carbon-600 bg-carbon-900 px-2.5 py-1 text-[11px] text-ti-200 hover:border-ember-400"
+                      aria-current={showOverview ? "step" : undefined}
+                      onClick={() => setShowOverview(true)}
+                      className="min-h-11 w-full rounded-control border border-transparent px-2 py-2 text-left text-xs text-ti-200 hover:bg-carbon-800 aria-[current=step]:border-ember-500/40 aria-[current=step]:bg-ember-500/10 aria-[current=step]:font-semibold"
                     >
-                      {isPreviewOpen ? "ซ่อนพรีวิวอนิเมชั่น" : "▶ ดูอนิเมชั่น"}
+                      หลักฐานท้ายการตรวจ
                     </button>
-
-                    {canEdit && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => handleMoveItem(idx, -1)}
-                          className="size-7 rounded border border-carbon-600 bg-carbon-900 text-xs text-ti-300 hover:text-ti-50 disabled:opacity-30"
-                          title="เลื่อนลำดับขึ้น"
-                        >
-                          ▲
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === items.length - 1}
-                          onClick={() => handleMoveItem(idx, 1)}
-                          className="size-7 rounded border border-carbon-600 bg-carbon-900 text-xs text-ti-300 hover:text-ti-50 disabled:opacity-30"
-                          title="เลื่อนลำดับลง"
-                        >
-                          ▼
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          className="size-7 rounded border border-fail/40 bg-fail/10 text-xs text-fail hover:bg-fail hover:text-white"
-                          title="ลบขั้นตอนนี้"
-                        >
-                          ✕
-                        </button>
-                      </>
-                    )}
+                  </li>
+                </ol>
+              </nav>
+              {showOverview && (
+                <section className="space-y-4 rounded-panel border border-carbon-700 bg-carbon-800 p-4">
+                  <h3 className="text-sm font-bold text-ti-100">หลักฐานท้ายการตรวจ</h3>
+                  <p className="text-xs text-ti-300">กติกานี้ใช้กับขั้นถ่ายรูปรอบตัวเครื่องก่อนสรุปผลตรวจ</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="final-overview-photo-rule" className="text-xs text-ti-300">รูปรอบตัวเครื่อง</label>
+                      <SearchSelect id="final-overview-photo-rule" disabled={!canEdit}
+                        aria-describedby="final-overview-photo-help"
+                        value={overviewRules.photoRule ?? "default"}
+                        options={[{ value: "default", label: "ใช้กติกา QC และ QA ตามปกติ" }, ...PHOTO_RULE_OPTIONS]}
+                        className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2 text-xs text-ti-100"
+                        onChange={(value) => setOverviewRules((rules) => ({
+                          ...rules, photoRule: value === "default" ? undefined : value as PhotoRule,
+                        }))}
+                      />
+                      <p id="final-overview-photo-help" aria-live="polite" className="min-h-8 text-xs leading-relaxed text-ti-300">
+                        {FINAL_PHOTO_RULE_HELP[overviewRules.photoRule ?? "default"]}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="final-overview-video-rule" className="text-xs text-ti-300">วิดีโอภาพรวม</label>
+                      <SearchSelect id="final-overview-video-rule" disabled={!canEdit}
+                        aria-describedby="final-overview-video-help"
+                        value={overviewRules.videoRule ?? "NONE"} options={VIDEO_RULE_OPTIONS}
+                        className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2 text-xs text-ti-100"
+                        onChange={(value) => setOverviewRules((rules) => ({ ...rules, videoRule: value as VideoRule }))}
+                      />
+                      <p id="final-overview-video-help" aria-live="polite" className="min-h-8 text-xs leading-relaxed text-ti-300">
+                        {FINAL_VIDEO_RULE_HELP[overviewRules.videoRule ?? "NONE"]}
+                      </p>
+                    </div>
                   </div>
-                </div>
-
-                {/* Live Minimal Animation Preview */}
-                {isPreviewOpen && (
-                  <StepMinimalAnimation
-                    item={{
-                      id: idx + 1,
-                      seq: idx + 1,
-                      topicCode: item.topicCode,
-                      title: item.title || `ขั้นตอนที่ ${idx + 1}`,
-                      inputType: item.inputType,
-                      isRequired: item.isRequired,
-                      photoRule: item.photoRule,
-                      videoRule: item.videoRule,
-                      animationType: item.animationType,
-                      helpText: item.helpText,
-                    }}
-                    status={null}
-                    totalSteps={items.length}
-                  />
-                )}
-
-                {/* Editable Fields */}
-                <div className="grid gap-3 sm:grid-cols-12">
-                  <div className="sm:col-span-8 space-y-1">
-                    <label className="block text-[11px] text-ti-400">
-                      ชื่อหัวข้อตรวจ (แสดงในขั้นตอนที่ {idx + 1}) *
-                    </label>
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={item.title}
-                      onChange={(e) => handleUpdateItem(idx, { title: e.target.value })}
-                      placeholder="เช่น ตรวจสอบสภาพภายนอก ถังลม และสีเคลือบผิว"
-                      className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-xs sm:text-sm text-ti-50 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="block text-[11px] text-ti-400">
-                      อนิเมชั่นมินิมอลประจำขั้นตอน
+                </section>
+              )}
+              {!showOverview && items.map((item, idx) => {
+                if (item.editorId !== selectedStep.editorId) return null;
+                const boundDefects = resolveDefectsForItem(item);
+                const overviewPhotoRuleId = `overview-photo-rule-${item.editorId}`;
+                const overviewPhotoRuleField = (
+                  <div className="min-w-0 space-y-1">
+                    <label htmlFor={overviewPhotoRuleId} className="block text-[11px] text-ti-400">
+                      กติกาถ่ายรูปภาพรวม
                     </label>
                     <SearchSelect
-                      disabled={!canEdit}
-                      value={item.animationType}
-                      onChange={(v) => handleUpdateItem(idx, { animationType: v as AnimationType })}
-                      className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
-                      options={ANIMATION_TYPES.map((type) => ({ value: type, label: ANIMATION_TYPE_LABELS[type] }))}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="block text-[11px] text-ti-400">รูปแบบการตอบผล</label>
-                    <SearchSelect
-                      disabled={!canEdit}
-                      value={item.inputType}
-                      onChange={(v) => handleUpdateItem(idx, { inputType: v as InputType })}
-                      className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
-                      options={INPUT_TYPE_OPTIONS}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="block text-[11px] text-ti-400">กติกาถ่ายรูป</label>
-                    <SearchSelect
+                      id={overviewPhotoRuleId}
                       disabled={!canEdit}
                       value={item.photoRule}
-                      onChange={(v) => handleUpdateItem(idx, { photoRule: v as PhotoRule })}
+                      onChange={(value) => handleUpdateItem(idx, { photoRule: value as PhotoRule })}
                       className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
                       options={PHOTO_RULE_OPTIONS}
                     />
                   </div>
-
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="block text-[11px] text-ti-400">กติกาถ่ายวิดีโอ</label>
+                );
+                const topicVideoRuleId = `topic-video-rule-${item.editorId}`;
+                const topicVideoRuleField = (
+                  <div className="min-w-0 space-y-1">
+                    <label htmlFor={topicVideoRuleId} className="block text-[11px] text-ti-400">
+                      กติกาถ่ายวิดีโอของหัวข้อ
+                    </label>
                     <SearchSelect
+                      id={topicVideoRuleId}
                       disabled={!canEdit}
                       value={item.videoRule}
-                      onChange={(v) => handleUpdateItem(idx, { videoRule: v as VideoRule })}
+                      onChange={(value) => handleUpdateItem(idx, { videoRule: value as VideoRule })}
                       className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
                       options={VIDEO_RULE_OPTIONS}
                     />
                   </div>
-
-                  <div className="sm:col-span-12 space-y-2">
-                    {/* Measurement / Required Value Guidance & Toggle */}
-                    {item.inputType === "NUMBER" || item.inputType === "TEXT" ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs">
-                        <div className="space-y-0.5 min-w-0">
-                          <p className="font-semibold text-cyan-700 dark:text-cyan-300">
-                            {item.inputType === "NUMBER"
-                              ? "หัวข้อนี้แสดงช่องกรอกค่าตัวเลข (ใช้บันทึกค่าทุกเครื่อง)"
-                              : "หัวข้อนี้แสดงช่องกรอกข้อความ / หมายเหตุ"}
-                          </p>
-                          <p className="text-[11px] text-ti-300">
-                            ระบุชื่อค่าหรือหน่วยที่ต้องการในช่องคำแนะนำด้านล่าง (เช่น &quot;ค่าแรงดันตัด (bar)&quot; หรือ &quot;กระแสมอเตอร์ (A)&quot;)
-                          </p>
-                        </div>
-                        <label className={`inline-flex items-center gap-2 rounded-lg border border-carbon-600 bg-carbon-800 px-2.5 py-1.5 text-xs font-medium text-ti-100 shrink-0 ${canEdit ? "cursor-pointer" : "opacity-60"}`}>
-                          <input
-                            type="checkbox"
-                            disabled={!canEdit}
-                            checked={item.isRequired}
-                            onChange={(e) => handleUpdateItem(idx, { isRequired: e.target.checked })}
-                            className="size-3.5 accent-ember-500"
-                          />
-                          <span>บังคับกรอกค่าก่อนไปข้อถัดไป</span>
-                        </label>
-                      </div>
-                    ) : autoMeasurement ? (
-                      <div className="flex flex-wrap items-center gap-2 rounded-control border border-pass/40 bg-pass/10 px-3 py-2 text-[11px] text-ti-200">
-                        <span className="font-semibold text-pass">ช่องกรอกค่ามาตรฐานอัตโนมัติ:</span>
-                        <span>
-                          {autoMeasurement.fields.map((f) => `${f.label} (${f.unit})`).join(" · ")}
+                );
+                const autoMeasurement = getStepMeasurementConfig({
+                  id: idx + 1,
+                  seq: idx + 1,
+                  topicCode: item.topicCode,
+                  title: item.title,
+                  inputType: item.inputType,
+                  isRequired: item.isRequired,
+                  photoRule: item.photoRule,
+                  videoRule: item.videoRule,
+                  animationType: item.animationType,
+                  helpText: item.helpText,
+                });
+                const defectsByCategory = new Map<string, typeof boundDefects>();
+                for (const defect of boundDefects) {
+                  const category = defect.category?.trim() || "ไม่ระบุหมวดหมู่";
+                  const group = defectsByCategory.get(category);
+                  if (group) group.push(defect);
+                  else defectsByCategory.set(category, [defect]);
+                }
+                return (
+                  <div
+                    key={item.editorId}
+                    className="rounded-panel border border-carbon-700 bg-carbon-800 p-4 space-y-3 transition-colors hover:border-carbon-600"
+                  >
+                    {/* Step Row Header */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex h-7 min-w-8 items-center justify-center rounded bg-ember-500/20 border border-ember-500/40 px-2 font-mono text-xs font-bold text-ember-300">
+                          ขั้นตอนที่ {idx + 1}
                         </span>
-                        <span className="text-ti-400">(ไม่บังคับกรอก)</span>
+                        <span className="min-w-0 break-words text-sm font-medium text-ti-100">
+                          {item.title.trim() || "ยังไม่ได้ระบุชื่อหัวข้อตรวจ"}
+                        </span>
                       </div>
-                    ) : (
-                      <p className="text-[11px] text-ti-400">
-                        ต้องการช่องกรอกค่าตัวเลขประจำหัวข้อนี้ทุกเครื่อง? เปลี่ยน &quot;รูปแบบการตอบผล&quot; เป็น <strong className="text-ti-200">กรอกค่าตัวเลข</strong> · หากต้องการกรอกค่าเฉพาะตอนพบปัญหา NG ให้กดปุ่มดินสอ (✎) ที่ Defect ด้านล่างแล้วติ๊ก <strong className="text-ti-200">ต้องใส่ค่า</strong>
-                      </p>
-                    )}
 
-                    <input
-                      type="text"
-                      disabled={!canEdit}
-                      value={item.helpText ?? ""}
-                      onChange={(e) =>
-                        handleUpdateItem(idx, { helpText: e.target.value })
-                      }
-                      placeholder={
-                        item.inputType === "NUMBER"
-                          ? "ระบุชื่อค่าและหน่วยที่ต้องการให้ผู้ตรวจกรอก (เช่น ค่าแรงดันตัด bar หรือ กระแสมอเตอร์ A)"
-                          : "คำแนะนำวิธีตรวจสำหรับขั้นตอนนี้ (เช่น ตรวจดูรอยถลอก รอยเชื่อม หรือระดับน้ำมันกึ่งกลางตาแมว)"
-                      }
-                      className="h-9 w-full rounded-control border border-carbon-700 bg-carbon-900/60 px-3 text-xs text-ti-200 placeholder:text-ti-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Bound Defects for this Topic (เจาะจง Defect เฉพาะหัวข้อนี้) */}
-                <div className="rounded-control border border-carbon-700/80 bg-carbon-900/50 p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-ti-200">
-                      Defect ประจำหัวข้อนี้ ({boundDefects.length} รายการ)
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {canEdit && (
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setDefectPickerStepIdx(idx)}
-                          className="rounded border border-ember-500/50 bg-ember-500/15 px-2.5 py-1 text-[11px] font-semibold text-ember-300 hover:bg-ember-500 hover:text-carbon-900 transition-colors"
+                          onClick={() => setInspectGuideStepIdx(idx)}
+                          className="rounded border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                          title="ดูรายการตรวจของหัวข้อนี้"
                         >
-                          + Defect
+                          ตรวจอะไรบ้าง ({boundDefects.length})
                         </button>
-                      )}
-                    </div>
-                  </div>
 
-                  {boundDefects.length === 0 ? (
-                    <p className="text-[11px] text-ti-400">
-                      ยังไม่ผูก Defect — กด <strong className="text-ember-300">+ Defect</strong> เพื่อเลือก (หากไม่ผูกจะใช้อาการทั่วไป)
-                    </p>
-                  ) : (
-                    <div className="space-y-3">
-                      {Array.from(defectsByCategory, ([category, defects]) => (
-                        <div key={category} className="space-y-1.5">
-                          <h3 className="text-xs font-medium text-ti-400">{category}</h3>
-                          <ul aria-label={category} className="flex flex-wrap gap-2">
-                            {defects.map((defect, bIdx) => (
-                              <li
-                                key={`${defect.defectId}-${bIdx}`}
-                                className="inline-flex min-h-9 max-w-full items-center gap-1 rounded-xl border border-carbon-600 bg-carbon-800 px-2"
-                              >
-                                <span className="min-w-0 break-words px-1 py-1 text-xs font-semibold text-ti-100">
-                                  {defect.nameTh}
-                                </span>
-                                {canEdit && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingMasterDefect(defect)}
-                                      className="grid size-8 shrink-0 place-items-center rounded-md text-ember-300 hover:bg-ember-500/15"
-                                      title="แก้ไขค่าของ Defect นี้ (จะอัปเดตไปที่ Master Defect ด้วย)"
-                                      aria-label={`แก้ไขค่า ${defect.nameTh}`}
-                                    >
-                                      <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="m14 5 5 5M4 20l4.5-1 12-12a1.4 1.4 0 0 0 0-2l-3.5-3.5-13 13z" />
-                                      </svg>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveItemDefect(idx, defect.defectId)}
-                                      className="grid size-8 shrink-0 place-items-center rounded-md text-sm text-fail hover:bg-fail/15"
-                                      aria-label={`นำ ${defect.nameTh} ออกจากหัวข้อนี้`}
-                                    >
-                                      <span aria-hidden="true">×</span>
-                                    </button>
-                                  </>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
+                        {canEdit && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveItem(idx, -1)}
+                              className="size-7 rounded border border-carbon-600 bg-carbon-900 text-xs text-ti-300 hover:text-ti-50 disabled:opacity-30"
+                              title="เลื่อนลำดับขึ้น"
+                            >
+                              ▲
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === items.length - 1}
+                              onClick={() => handleMoveItem(idx, 1)}
+                              className="size-7 rounded border border-carbon-600 bg-carbon-900 text-xs text-ti-300 hover:text-ti-50 disabled:opacity-30"
+                              title="เลื่อนลำดับลง"
+                            >
+                              ▼
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(idx)}
+                              className="size-7 rounded border border-fail/40 bg-fail/10 text-xs text-fail hover:bg-fail hover:text-white"
+                              title="ลบขั้นตอนนี้"
+                            >
+                              ✕
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,17rem)]">
+                      <div className="grid content-start gap-3">
+                        <div className="sm:col-span-full space-y-1">
+                          <label className="block text-[11px] text-ti-400">
+                            ชื่อหัวข้อตรวจ *
+                          </label>
+                          <input
+                            type="text"
+                            disabled={!canEdit}
+                            value={item.title}
+                            onChange={(e) => handleUpdateItem(idx, { title: e.target.value })}
+                            placeholder="เช่น ตรวจสอบสภาพภายนอก ถังลม และสีเคลือบผิว"
+                            className="h-10 w-full rounded-control border border-carbon-600 bg-carbon-900 px-3 text-xs sm:text-sm text-ti-50 focus:outline-none focus:ring-1 focus:ring-ember-500 disabled:opacity-60"
+                          />
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
 
-          {/* Bottom Add Step Card */}
-          {canEdit && (
+                        <div className="min-w-0 space-y-1">
+                          <label className="block text-[11px] text-ti-400">รูปแบบการตอบผล</label>
+                          <SearchSelect
+                            disabled={!canEdit}
+                            value={item.inputType}
+                            onChange={(v) => handleUpdateItem(idx, { inputType: v as InputType })}
+                            className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
+                            options={INPUT_TYPE_OPTIONS}
+                          />
+                        </div>
+
+                        <div className="sm:col-span-full space-y-2">
+                          {/* Measurement / Required Value Guidance & Toggle */}
+                          {item.inputType === "NUMBER" || item.inputType === "TEXT" ? (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-cyan-500/40 bg-cyan-500/10 px-3 py-2 text-xs">
+                              <div className="space-y-0.5 min-w-0">
+                                <p className="font-semibold text-cyan-700 dark:text-cyan-300">
+                                  {item.inputType === "NUMBER"
+                                    ? "หัวข้อนี้แสดงช่องกรอกค่าตัวเลข (ใช้บันทึกค่าทุกเครื่อง)"
+                                    : "หัวข้อนี้แสดงช่องกรอกข้อความ / หมายเหตุ"}
+                                </p>
+                                <p className="text-[11px] text-ti-300">
+                                  ระบุชื่อค่าหรือหน่วยที่ต้องการในช่องคำแนะนำด้านล่าง (เช่น &quot;ค่าแรงดันตัด (bar)&quot; หรือ &quot;กระแสมอเตอร์ (A)&quot;)
+                                </p>
+                              </div>
+                              <label className={`inline-flex items-center gap-2 rounded-lg border border-carbon-600 bg-carbon-800 px-2.5 py-1.5 text-xs font-medium text-ti-100 shrink-0 ${canEdit ? "cursor-pointer" : "opacity-60"}`}>
+                                <input
+                                  type="checkbox"
+                                  disabled={!canEdit}
+                                  checked={item.isRequired}
+                                  onChange={(e) => handleUpdateItem(idx, { isRequired: e.target.checked })}
+                                  className="size-3.5 accent-ember-500"
+                                />
+                                <span>บังคับกรอกค่าก่อนไปข้อถัดไป</span>
+                              </label>
+                            </div>
+                          ) : autoMeasurement ? (
+                            <div className="flex flex-wrap items-center gap-2 rounded-control border border-pass/40 bg-pass/10 px-3 py-2 text-[11px] text-ti-200">
+                              <span className="font-semibold text-pass">ช่องกรอกค่ามาตรฐานอัตโนมัติ:</span>
+                              <span>
+                                {autoMeasurement.fields.map((f) => `${f.label} (${f.unit})`).join(" · ")}
+                              </span>
+                              <span className="text-ti-400">(ไม่บังคับกรอก)</span>
+                            </div>
+                          ) : null}
+
+                          <label className="block text-[11px] text-ti-400">
+                            คำแนะนำวิธีตรวจ
+                            <input
+                              type="text"
+                              disabled={!canEdit}
+                              value={item.helpText ?? ""}
+                              onChange={(e) =>
+                                handleUpdateItem(idx, { helpText: e.target.value })
+                              }
+                              placeholder={
+                                item.inputType === "NUMBER"
+                                  ? "ระบุชื่อค่าและหน่วยที่ต้องการให้ผู้ตรวจกรอก (เช่น ค่าแรงดันตัด bar หรือ กระแสมอเตอร์ A)"
+                                  : "คำแนะนำวิธีตรวจสำหรับขั้นตอนนี้ (เช่น ตรวจดูรอยถลอก รอยเชื่อม หรือระดับน้ำมันกึ่งกลางตาแมว)"
+                              }
+                              className="h-9 w-full rounded-control border border-carbon-700 bg-carbon-900/60 px-3 text-xs text-ti-200 placeholder:text-ti-500"
+                            />
+                          </label>
+                        </div>
+                        {/* Bound Defects for this Topic (เจาะจง Defect เฉพาะหัวข้อนี้) */}
+                        <div className="space-y-2 rounded-control border border-carbon-700 bg-carbon-900/40 p-3 sm:col-span-full">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-ti-200">
+                              Defect ประจำหัวข้อนี้ ({boundDefects.length} รายการ)
+                            </span>
+                            <div className="flex items-center gap-2">
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDefectPickerStepIdx(idx)}
+                                  className="rounded border border-ember-500/50 bg-ember-500/15 px-2.5 py-1 text-[11px] font-semibold text-ember-300 hover:bg-ember-500 hover:text-carbon-900 transition-colors"
+                                >
+                                  + Defect
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {boundDefects.length > 0 && (
+                            <div className="space-y-3">
+                              {Array.from(defectsByCategory, ([category, defects]) => (
+                                <div key={category} className="space-y-1.5">
+                                  <h3 className="text-xs font-medium text-ti-400">{category}</h3>
+                                  <ul aria-label={category} className="space-y-2">
+                                    {defects.map((defect, bIdx) => (
+                                      <li
+                                        key={`${defect.defectId}-${bIdx}`}
+                                        className="flex flex-wrap items-center gap-1 rounded-xl border border-carbon-600 bg-carbon-800 p-2"
+                                      >
+                                        <span id={`defect-label-${item.editorId}-${defect.bindingIndex}`} className="min-w-28 flex-1 wrap-anywhere px-1 py-1 text-xs font-semibold text-ti-100">
+                                          {defect.nameTh}{defect.binding.part && ` · ${defect.binding.part}`}
+                                        </span>
+                                        <div className="grid w-full gap-2 sm:grid-cols-2 xl:w-80">
+                                          <label className="min-w-0 space-y-1">
+                                            <span id={`photo-label-${item.editorId}-${defect.bindingIndex}`} className="block text-[11px] text-ti-400">
+                                              รูปถ่าย
+                                            </span>
+                                            <SearchSelect
+                                              id={`photo-rule-${item.editorId}-${defect.bindingIndex}`}
+                                              aria-labelledby={`defect-label-${item.editorId}-${defect.bindingIndex} photo-label-${item.editorId}-${defect.bindingIndex} photo-rule-${item.editorId}-${defect.bindingIndex}`}
+                                              disabled={!canEdit}
+                                              className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
+                                              value={defect.binding.photoRule ?? "ON_FAIL"}
+                                              options={DEFECT_PHOTO_RULE_OPTIONS}
+                                              onChange={(value) => handleUpdateItemDefects(idx, (item.defects ?? []).map((row, i) =>
+                                                i === defect.bindingIndex ? { ...row, photoRule: value as PhotoRule } : row,
+                                              ))}
+                                            />
+                                          </label>
+                                          <label className="min-w-0 space-y-1">
+                                            <span id={`video-label-${item.editorId}-${defect.bindingIndex}`} className="block text-[11px] text-ti-400">
+                                              วิดีโอ
+                                            </span>
+                                            <SearchSelect
+                                              id={`video-rule-${item.editorId}-${defect.bindingIndex}`}
+                                              aria-labelledby={`defect-label-${item.editorId}-${defect.bindingIndex} video-label-${item.editorId}-${defect.bindingIndex} video-rule-${item.editorId}-${defect.bindingIndex}`}
+                                              disabled={!canEdit}
+                                              className="h-9 w-full rounded-control border border-carbon-600 bg-carbon-900 px-2.5 text-xs text-ti-100"
+                                              value={defect.binding.videoRule ?? (defect.requiresVideo ? "ON_FAIL" : "NONE")}
+                                              options={VIDEO_RULE_OPTIONS}
+                                              onChange={(value) => handleUpdateItemDefects(idx, (item.defects ?? []).map((row, i) =>
+                                                i === defect.bindingIndex ? { ...row, videoRule: value as VideoRule } : row,
+                                              ))}
+                                            />
+                                          </label>
+                                        </div>
+                                        {canEdit && (
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => setEditingMasterDefect(defect)}
+                                              className="grid size-8 shrink-0 place-items-center rounded-md text-ember-300 hover:bg-ember-500/15"
+                                              title="แก้ไขค่าของ Defect นี้ (จะอัปเดตไปที่ Master Defect ด้วย)"
+                                              aria-label={`แก้ไขค่า ${defect.nameTh}`}
+                                            >
+                                              <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                                                <path d="m14 5 5 5M4 20l4.5-1 12-12a1.4 1.4 0 0 0 0-2l-3.5-3.5-13 13z" />
+                                              </svg>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRemoveItemDefect(idx, defect.bindingIndex)}
+                                              className="grid size-8 shrink-0 place-items-center rounded-md text-sm text-fail hover:bg-fail/15"
+                                              aria-label={`นำ ${defect.nameTh} ออกจากหัวข้อนี้`}
+                                            >
+                                              <span aria-hidden="true">×</span>
+                                            </button>
+                                          </>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <section className="space-y-2 rounded-control border border-carbon-700 bg-carbon-900/40 p-3">
+                          <h3 className="text-xs font-semibold text-ti-200">กติกาภาพรวมของหัวข้อนี้</h3>
+                          <p className="text-xs text-ti-400">เมื่อบังคับถ่าย ให้ถ่ายภาพรวม 1–5 รูปต่อหัวข้อ</p>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {overviewPhotoRuleField}
+                            {topicVideoRuleField}
+                          </div>
+                        </section>
+                      </div>
+                      <aside aria-label="สื่อประกอบขั้นตอน" className="min-w-0 space-y-3 rounded-control border border-carbon-700 bg-carbon-900/35 p-3">
+                        <div className="space-y-2">
+                          <p className="text-[11px] text-ti-400">แอนิเมชันประจำขั้นตอน</p>
+                          {canEdit ? (
+                            <button type="button" aria-haspopup="dialog" onClick={() => setAnimationEditorId(item.editorId)}
+                              className="flex min-h-10 w-full items-center justify-between gap-2 rounded-control border border-carbon-600 bg-carbon-900 px-2.5 py-1.5 text-left text-xs text-ti-100 hover:border-ember-500">
+                              <span>{ANIMATION_TYPE_LABELS[item.animationType]}</span>
+                              <span className="shrink-0 font-semibold text-ember-400">เลือกแบบ</span>
+                            </button>
+                          ) : <p className="text-sm text-ti-100">{ANIMATION_TYPE_LABELS[item.animationType]}</p>}
+                          <StepAnimationPreview type={item.animationType} compact />
+                        </div>
+
+                        <div>
+                          <ChecklistReferencePhotoEditor
+                            image={item.referenceImage}
+                            caption={item.referenceCaption}
+                            editable={canEdit}
+                            onImage={(referenceImage) => updateStepMedia(item.editorId, {
+                              referenceImage,
+                              ...(!referenceImage ? { referenceCaption: null } : {}),
+                            })}
+                            onCaption={(referenceCaption) => updateStepMedia(item.editorId, { referenceCaption })}
+                            onPending={(delta) => setPendingImages((count) => count + delta)}
+                          />
+                        </div>
+
+                      </aside>
+                    </div>
+
+                  </div>
+                );
+              })}
+            </div>
+          ) : <p className="rounded-panel border border-dashed border-carbon-600 p-6 text-center text-sm text-ti-300">เพิ่มข้อตรวจเพื่อเริ่มสร้างเช็คลิสต์</p>}
+
+        </div>
+      )}
+
+      {activeMainTab === "steps" && (canEdit || saveBanner) && (
+        <div className="sticky bottom-0 z-10 space-y-2 border-t border-carbon-700 bg-carbon-800 px-3 py-3">
+          {saveBanner && (
+            <div
+              role="alert"
+              className={`rounded-control border p-3.5 text-xs font-medium ${
+                saveBanner.tone === "pass"
+                  ? "border-pass/60 bg-pass/10 text-pass"
+                  : "border-fail/60 bg-fail/10 text-fail"
+              }`}
+            >
+              {saveBanner.message}
+            </div>
+          )}
+          {canEdit && <div className="flex justify-end">
             <button
               type="button"
-              onClick={handleAddCustomBlankItem}
-              className="w-full py-3.5 px-4 rounded-panel border-2 border-dashed border-carbon-600 hover:border-ember-500/80 bg-carbon-800/40 hover:bg-carbon-800/80 text-ti-200 hover:text-ember-300 transition-all flex items-center justify-center gap-2 group font-semibold text-xs sm:text-sm shadow-sm"
+              disabled={isSaving || pendingImages > 0 || !templateName.trim() || !templateCode.trim() || !items.length}
+              onClick={handlePublishVersion}
+              className="min-h-10 w-full sm:w-auto rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 px-4 text-xs font-semibold text-carbon-900 shadow-sm disabled:opacity-50"
             >
-              <span className="w-6 h-6 rounded-full bg-carbon-700 group-hover:bg-ember-500 group-hover:text-carbon-900 flex items-center justify-center text-sm font-bold transition-colors">
-                +
-              </span>
-              <span>สร้างขั้นตอนใหม่ต่อท้าย (ขั้นตอนที่ {items.length + 1})</span>
+              {isSaving
+                ? "กำลังบันทึก..."
+                : "บันทึกและเผยแพร่"}
             </button>
-          )}
+          </div>}
         </div>
       )}
 
@@ -1172,7 +1304,7 @@ function TemplateChecklistEditor({
           templateId={currentTemplate.templateId}
           role={data.role}
           templateCode={currentTemplate.templateCode}
-          currentVersionNo={data.activeVersionNo}
+          currentVersionNo={activeVersionNo}
           canEdit={canEdit}
           onSwitchedVersion={(switchedVerNo) => {
             setSaveBanner({
@@ -1180,7 +1312,19 @@ function TemplateChecklistEditor({
               message: `สลับกลับมาใช้เวอร์ชัน v${switchedVerNo} เป็นเวอร์ชันปัจจุบันเรียบร้อยแล้ว`,
             });
             setActiveMainTab("steps");
-            onSaved(currentTemplate.templateId);
+            onVersionSwitched();
+          }}
+        />
+      )}
+
+      {animationStepIndex >= 0 && (
+        <ChecklistAnimationGallery
+          value={items[animationStepIndex].animationType}
+          step={animationStepIndex + 1}
+          onClose={() => setAnimationEditorId(null)}
+          onSelect={(animationType) => {
+            handleUpdateItem(animationStepIndex, { animationType });
+            setAnimationEditorId(null);
           }}
         />
       )}

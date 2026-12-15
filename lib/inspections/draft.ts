@@ -1,3 +1,5 @@
+import { readOverviewVideo } from "@/lib/inspections/overview-rules";
+import type { InspectionVideo } from "@/lib/inspections/types";
 import { isItemDone, normalizeUnitPhotos } from "@/lib/inspections/rules";
 import type { InspectionItem, ItemAnswer, UnitWalkaroundPhoto } from "@/lib/inspections/types";
 
@@ -8,6 +10,7 @@ export type InspectionDraft = {
   checksByItem: Record<number, Record<string, DraftCheckChoice>>;
   currentItemId: number | null;
   confirmedItemIds: number[];
+  overviewVideo?: InspectionVideo | null;
   updatedAt?: string;
 };
 
@@ -48,6 +51,7 @@ export function parseInspectionDraft(raw: string): InspectionDraft {
       }
     }
     if (parsed.version !== 2) return draft;
+    if ("overviewVideo" in parsed) draft.overviewVideo = readOverviewVideo(parsed.overviewVideo);
     if (Number.isSafeInteger(parsed.currentItemId)) draft.currentItemId = parsed.currentItemId as number;
     if (Array.isArray(parsed.confirmedItemIds)) {
       draft.confirmedItemIds = parsed.confirmedItemIds.filter((id): id is number => Number.isSafeInteger(id));
