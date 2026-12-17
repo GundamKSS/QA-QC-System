@@ -386,3 +386,17 @@ describe("Excel Export API Routes", () => {
     );
   });
 });
+
+it("adds a correction history sheet only when history was selected", () => {
+  const corrected = buildInspectionReportExcel({
+    ...sampleReport,
+    qcCorrections: [{
+      id: "1", planNo: "QP-2612-0001", serialPump: "SN-1", at: "2026-12-01T10:00:00Z",
+      roundNo: 1, itemTitle: "ตรวจ", actor: "DEV", reason: "แก้ตามหลักฐาน <1>",
+    }],
+  });
+  expect(readZipEntries(buildInspectionReportExcel(sampleReport))["xl/workbook.xml"]).not.toContain("เหตุผลการแก้ไข QC");
+  const files = readZipEntries(corrected);
+  expect(files["xl/workbook.xml"]).toContain("เหตุผลการแก้ไข QC");
+  expect(Object.values(files).join("\n")).toContain("แก้ตามหลักฐาน &lt;1&gt;");
+});

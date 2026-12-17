@@ -15,8 +15,10 @@ export async function actorIdOf(actor: { id: string }) {
 export function revalidateInspections(planId?: number) {
   if (planId) {
     revalidatePath(`/plans/${planId}`);
+    revalidatePath(`/plans/${planId}/report`);
   }
   revalidatePath("/plans");
+  revalidatePath("/reports");
   revalidatePath("/jobs");
   revalidatePath("/qa-queue");
   revalidatePath("/home");

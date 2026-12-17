@@ -19,7 +19,12 @@ export async function POST(request: Request) {
   const { user: actor } = guard;
 
   const fields = await readFields(request);
+  const entryMode = (fields.get("entryMode") as EntryMode) || "LIVE";
+  const isOfflineSync = entryMode === "PAPER_BACKFILL" || fields.get("offlineSync") === "true";
   const expectedEmployee = fields.text("employeeCode").trim();
+  if (isOfflineSync && !expectedEmployee) {
+    return apiError(422, "กรุณาระบุรหัสผู้ตรวจเจ้าของรายการออฟไลน์เพื่อตรวจสอบก่อนซิงก์");
+  }
   if (expectedEmployee && expectedEmployee !== actor.employeeCode) {
     return apiError(403, "กรุณาเข้าสู่ระบบด้วยบัญชีที่จองเครื่องนี้");
   }
@@ -45,7 +50,6 @@ export async function POST(request: Request) {
   const serialMotor = fields.get("serialMotor")?.trim() || null;
   const serialSupplier = fields.get("serialSupplier")?.trim() || null;
   const serialEntryMode = (fields.get("serialEntryMode") as SerialEntryMode) || "MANUAL";
-  const entryMode = (fields.get("entryMode") as EntryMode) || "LIVE";
   const inspectionId = fields.get("inspectionId")?.trim() || undefined;
   const existingSerials = fields.all("existingSerials");
 

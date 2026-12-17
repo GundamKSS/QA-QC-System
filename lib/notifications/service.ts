@@ -3,7 +3,8 @@ import { canAccessPage } from "@/lib/auth/page-access";
 import type { SessionUser } from "@/lib/auth/types";
 import { resolveActorId } from "@/lib/db/actor";
 import { dbConfigured } from "@/lib/db/config";
-import { getPool } from "@/lib/db/pool";
+import { CORRECTION_ACTION, parseAdminOrderFlag } from "@/lib/inspections/correction";
+import { getPool, sql } from "@/lib/db/pool";
 import { getPlanStore } from "@/lib/plans/runtime";
 import { QA_HEAD_WORKSPACE_HREF } from "@/lib/plans/qa-links";
 import { computeCorrectionOverdue, parseReturnedForCorrection } from "@/lib/reports/workflow-rules";
@@ -251,11 +252,166 @@ async function loadReturnedCorrectionNotifications(actorId: string): Promise<Wor
   }
 }
 
+async function loadAdminReworkNotifications(
+  user: SessionUser,
+  actorId: string,
+): Promise<WorkNotification[]> {
+  if (!dbConfigured() || !/^\d+$/.test(actorId)) return [];
+  const isQcLead =
+    user.programRole === "DEV" ||
+    user.roles.some((r) => r === "ADMIN" || r === "QC_HEAD");
+  const isQcInspector = user.roles.includes("QC_INSPECTOR");
+  if (!isQcLead && !isQcInspector) return [];
+
+  try {
+    const pool = await getPool();
+    const res = await pool
+      .request()
+      .input("actor", sql.BigInt, Number(actorId))
+      .input("lead", sql.Bit, isQcLead)
+      .query<{
+        id: string;
+        plan_no: string;
+        model_code: string;
+        serial_pump: string;
+        wo_no: string;
+        flags: string | null;
+      }>(`
+        SELECT TOP (25)
+          CAST(ui.id AS VARCHAR(36)) AS id,
+          p.plan_no,
+          m.code AS model_code,
+          ui.serial_pump,
+          COALESCE(wo.wo_no, p.plan_no) AS wo_no,
+          ui.flags
+        FROM dbo.unit_inspections ui
+        JOIN dbo.plans p ON p.id = ui.plan_id
+        JOIN dbo.models m ON m.id = p.model_id
+        LEFT JOIN dbo.work_orders wo ON wo.id = ui.work_order_id
+        WHERE ui.status = 'COMPLETED'
+          AND ui.result = 'NOT_PASSED'
+          AND ui.action = 'REWORK'
+          AND ui.flags LIKE N'%"adminOrder"%'
+          AND NOT EXISTS (
+            SELECT 1 FROM dbo.unit_inspections child
+             WHERE child.parent_inspection_id = ui.id
+               AND child.status IN ('COMPLETED', 'IN_PROGRESS')
+          )
+          AND (
+            @lead = 1
+            OR ui.inspector_id = @actor
+            OR TRY_CAST(JSON_VALUE(CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags END, '$.adminOrder.assignedInspectorId') AS BIGINT) = @actor
+            OR EXISTS (
+              SELECT 1 FROM dbo.work_order_assignees wa
+               WHERE wa.work_order_id = COALESCE(
+                       TRY_CONVERT(UNIQUEIDENTIFIER, JSON_VALUE(CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags END, '$.adminOrder.qcWorkOrderId')),
+                       ui.work_order_id
+                     )
+                 AND wa.user_id = @actor
+            )
+          )
+        ORDER BY ui.updated_at DESC
+      `);
+
+    const items: WorkNotification[] = [];
+    for (const row of res.recordset) {
+      const order = parseAdminOrderFlag(row.flags);
+      if (order?.kind !== "REWORK") continue;
+      const at = order.orderedAt;
+      items.push({
+        id: `admin-rework:${row.id}:${at.slice(0, 19)}`,
+        workOrderId: row.id,
+        kind: "returned",
+        status: "RETURNED",
+        title: `Admin สั่งตรวจซ้ำ Rework เครื่อง ${row.serial_pump}`,
+        body: `${row.plan_no} (${row.model_code}) · โดย ${order.orderedBy}${
+          order.reason ? ` · ${order.reason}` : ""
+        }`,
+        href: `/inspections/${row.id}/rework`,
+        createdAt: at,
+        woNo: order.qcWoNo ?? row.wo_no,
+        modelCode: row.model_code,
+        calledDate: at.slice(0, 10),
+        qtyNeed: 1,
+        qtyDone: 0,
+        type: "QC",
+      });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+async function loadQcCorrectionNotifications(user: SessionUser, actorId: string): Promise<WorkNotification[]> {
+  const isLead = user.programRole === "DEV" || user.roles.some((role) => role === "ADMIN" || role === "QA_HEAD");
+  if (!dbConfigured() || (!isLead && !user.roles.includes("QA_INSPECTOR"))) return [];
+  const pool = await getPool();
+  const result = await pool.request().input("action", sql.VarChar(64), CORRECTION_ACTION)
+    .input("actor", sql.BigInt, actorId).input("lead", sql.Bit, isLead)
+    .query<{
+      id: string;
+      at: Date;
+      planId: number;
+      planNo: string;
+      modelCode: string;
+      serialPump: string;
+      decision: string | null;
+      actorName: string | null;
+    }>(`
+      SELECT TOP (50)
+             CAST(a.id AS VARCHAR(20)) AS id,
+             a.[at],
+             p.id AS planId,
+             p.plan_no AS planNo,
+             m.code AS modelCode,
+             ui.serial_pump AS serialPump,
+             JSON_VALUE(a.detail_json, '$.decision') AS decision,
+             JSON_VALUE(a.detail_json, '$.actorName') AS actorName
+        FROM dbo.audit_logs a
+        JOIN dbo.unit_inspections ui ON ui.id = TRY_CONVERT(UNIQUEIDENTIFIER, a.entity_id)
+        JOIN dbo.plans p ON p.id = ui.plan_id
+        JOIN dbo.models m ON m.id = p.model_id
+       WHERE a.[action] = @action AND a.entity_type = 'unit_inspections'
+         AND JSON_VALUE(a.detail_json, '$.qaReview') = 'true'
+         AND (@lead = 1 OR EXISTS (
+           SELECT 1 FROM dbo.work_orders wo JOIN dbo.work_order_assignees wa ON wa.work_order_id = wo.id
+            WHERE wo.plan_id = p.id AND wo.type = 'QA' AND wo.status <> 'CANCELLED'
+              AND wa.user_id = @actor
+         ))
+       ORDER BY a.id DESC
+    `);
+  return result.recordset.map((row) => {
+    const at = row.at.toISOString();
+    const isRework = row.decision === "REWORK";
+    return {
+      id: `qc-correction:${row.id}`,
+      kind: "qa_handover",
+      status: "IN_PROGRESS",
+      workOrderId: `${row.planId}-QC-correction`,
+      title: isRework
+        ? `Admin สั่งตรวจซ้ำ Rework เครื่อง ${row.serialPump}`
+        : `ผลตรวจเครื่อง ${row.serialPump} มีการแก้ไขโดย Admin`,
+      body: `แผน ${row.planNo} · ${row.modelCode} · ${
+        isRework ? "กำลังรอ QC ตรวจซ้ำตามคำสั่ง Admin" : "กรุณาตรวจทานผลที่อัปเดต"
+      }`,
+      href: `/plans/${row.planId}/report`,
+      createdAt: at,
+      woNo: row.planNo,
+      modelCode: row.modelCode,
+      calledDate: at.slice(0, 10),
+      qtyNeed: 0,
+      qtyDone: 0,
+      type: "QA",
+    };
+  });
+}
+
 /** The caller supplies the verified session user; identity is never accepted from a request parameter. */
 export async function getWorkNotifications(user: SessionUser, dependencies?: NotificationDependencies): Promise<NotificationSnapshot> {
   const empty = { userId: user.id, items: [], total: 0 };
-  const hasJobs = canAccessPage(user.roles, "jobs");
-  const hasQaQueue = canAccessPage(user.roles, "qa-queue");
+  const hasJobs = canAccessPage(user.roles, "jobs", user.programRole);
+  const hasQaQueue = canAccessPage(user.roles, "qa-queue", user.programRole);
   if (user.mustChangePassword || (!hasJobs && !hasQaQueue)) return empty;
 
   const resolveUserId = dependencies?.resolveUserId ?? (async (id: string) => dbConfigured() ? resolveActorId(id) : id);
@@ -277,11 +433,13 @@ export async function getWorkNotifications(user: SessionUser, dependencies?: Not
   }
 
   if (!dependencies) {
-    const [handovers, returnedCorrections] = await Promise.all([
+    const [handovers, returnedCorrections, adminReworks, qcCorrections] = await Promise.all([
       loadHandoverNotifications(user),
       loadReturnedCorrectionNotifications(actorId),
+      loadAdminReworkNotifications(user, actorId),
+      loadQcCorrectionNotifications(user, actorId),
     ]);
-    items.push(...returnedCorrections, ...handovers);
+    items.push(...adminReworks, ...qcCorrections, ...returnedCorrections, ...handovers);
   }
 
   const readLoader = dependencies ? dependencies.readStore?.load : loadNotificationReads;

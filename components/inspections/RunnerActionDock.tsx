@@ -71,59 +71,7 @@ export function RunnerActionDock({
                         ? "เลือกอาการและถ่ายรูปหลักฐานอย่างน้อย 1 รูป"
                         : "เลือกผลตรวจ (Pass, NG หรือ N/A)"}
             </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={onPass}
-                aria-pressed={isNormal}
-                className={`min-h-13 rounded-2xl border-2 px-1 py-2 text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pass ${
-                  isNormal
-                    ? "border-pass bg-pass/20 text-pass ring-2 ring-pass/20 font-bold"
-                    : "border-pass/40 bg-pass/5 text-pass hover:bg-pass/10"
-                }`}
-              >
-                <div className="flex flex-col items-center justify-center leading-tight">
-                  <span className="flex items-center gap-1 text-sm font-bold">
-                    <span aria-hidden="true" className="text-base">✓</span> Pass
-                  </span>
-                  <span className="text-[10px] font-medium opacity-80 mt-0.5">ปกติ</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={onFail}
-                aria-pressed={isFail}
-                className={`min-h-13 rounded-2xl border-2 px-1 py-2 text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fail ${
-                  isFail
-                    ? "border-fail bg-fail/20 text-fail ring-2 ring-fail/20 font-bold"
-                    : "border-fail/40 bg-fail/5 text-fail hover:bg-fail/10"
-                }`}
-              >
-                <div className="flex flex-col items-center justify-center leading-tight">
-                  <span className="flex items-center gap-1 text-sm font-bold">
-                    <span aria-hidden="true" className="text-base">✕</span> NG
-                  </span>
-                  <span className="text-[10px] font-medium opacity-80 mt-0.5">พบปัญหา</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={onNA}
-                aria-pressed={isNA}
-                className={`min-h-13 rounded-2xl border-2 px-1 py-2 text-center transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
-                  isNA
-                    ? "border-amber-500 bg-amber-500/20 text-amber-700 dark:text-amber-300 ring-2 ring-amber-400/20 font-bold"
-                    : "border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-                }`}
-              >
-                <div className="flex flex-col items-center justify-center leading-tight">
-                  <span className="flex items-center gap-1 text-sm font-bold">
-                    <span aria-hidden="true" className="text-base">⊘</span> N/A
-                  </span>
-                  <span className="text-[10px] font-medium opacity-80 mt-0.5">ไม่มีในรุ่นนี้</span>
-                </div>
-              </button>
-            </div>
+            <InspectionResultChoices status={answer?.status} onPass={onPass} onFail={onFail} onNA={onNA} />
           </div>
         )}
 
@@ -161,5 +109,76 @@ export function RunnerActionDock({
         ) : null}
       </div>
     </>
+  );
+}
+
+
+export function InspectionResultChoices({ status, onPass, onFail, onNA, disabled = false }: {
+  status: ItemAnswer["status"];
+  onPass: () => void;
+  onFail: () => void;
+  onNA?: () => void;
+  disabled?: boolean;
+}) {
+  const isNormal = status === "NORMAL";
+  const isFail = status === "FAIL";
+  const isNA = status === "NA";
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      <button
+        type="button"
+          disabled={disabled}
+        onClick={onPass}
+        aria-pressed={isNormal}
+        className={`min-h-13 rounded-2xl border-2 px-1 py-2 text-center transition-all cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pass ${
+          isNormal
+            ? "border-pass bg-pass/20 text-pass ring-2 ring-pass/20 font-bold"
+            : "border-pass/40 bg-pass/5 text-pass hover:bg-pass/10"
+        }`}
+      >
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <span className="flex items-center gap-1 text-sm font-bold">
+            <span aria-hidden="true" className="text-base">✓</span> Pass
+          </span>
+          <span className="text-[10px] font-medium opacity-80 mt-0.5">ปกติ</span>
+        </div>
+      </button>
+      <button
+        type="button"
+          disabled={disabled}
+        onClick={onFail}
+        aria-pressed={isFail}
+        className={`min-h-13 rounded-2xl border-2 px-1 py-2 text-center transition-all cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fail ${
+          isFail
+            ? "border-fail bg-fail/20 text-fail ring-2 ring-fail/20 font-bold"
+            : "border-fail/40 bg-fail/5 text-fail hover:bg-fail/10"
+        }`}
+      >
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <span className="flex items-center gap-1 text-sm font-bold">
+            <span aria-hidden="true" className="text-base">✕</span> NG
+          </span>
+          <span className="text-[10px] font-medium opacity-80 mt-0.5">พบปัญหา</span>
+        </div>
+      </button>
+      <button
+        type="button"
+          disabled={disabled}
+        onClick={onNA}
+        aria-pressed={isNA}
+        className={`min-h-13 rounded-2xl border-2 px-1 py-2 text-center transition-all cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 ${
+          isNA
+            ? "border-amber-500 bg-amber-500/20 text-amber-700 dark:text-amber-300 ring-2 ring-amber-400/20 font-bold"
+            : "border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+        }`}
+      >
+        <div className="flex flex-col items-center justify-center leading-tight">
+          <span className="flex items-center gap-1 text-sm font-bold">
+            <span aria-hidden="true" className="text-base">⊘</span> N/A
+          </span>
+          <span className="text-[10px] font-medium opacity-80 mt-0.5">ไม่มีในรุ่นนี้</span>
+        </div>
+      </button>
+    </div>
   );
 }

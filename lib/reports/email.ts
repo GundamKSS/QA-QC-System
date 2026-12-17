@@ -31,6 +31,7 @@ export type ValidatedSendReportEmailPayload = {
   attachPdf: boolean;
   bundleMode: ReportEmailBundleMode;
   includePhotos: boolean;
+  showCorrections: boolean;
 };
 
 /** Formats byte count as human-readable MB / KB string for real-time UI feedback. */
@@ -247,6 +248,7 @@ export function validateSendReportEmailPayload(
       attachPdf,
       bundleMode,
       includePhotos,
+      showCorrections: rec.showCorrections === true,
     },
   };
 }
@@ -284,9 +286,42 @@ export function buildReportEmailHtml(params: {
     timeStyle: "short",
   }).format(new Date());
 
-  const reportCards = params.reports.map(({ plan, qcSummary, qaSummary, defectBreakdown }) => {
-    const reportUrl = escapeHtml(`${params.originUrl.replace(/\/$/, "")}/plans/${plan.id}/report`);
+  const reportCards = params.reports.map(({ plan, qcSummary, qaSummary, defectBreakdown, inspectedUnits, qcCorrections }) => {
+    const reportUrl = escapeHtml(`${params.originUrl.replace(/\/$/, "")}/plans/${plan.id}/report${qcCorrections ? "?showCorrections=1" : ""}`);
     const statusColor = plan.status === "COMPLETED" ? "#1e6b47" : "#78350f";
+    const adminEditingUnits = (inspectedUnits ?? []).filter((u) => u.adminStatus?.phase === "EDITING");
+    const adminReworkUnits = (inspectedUnits ?? []).filter((u) => u.adminStatus?.phase === "REWORK_PENDING");
+    const adminCompletedUnits = (inspectedUnits ?? []).filter((u) => u.adminStatus?.phase === "REWORK_COMPLETED");
+    const adminAdjustedUnits = (inspectedUnits ?? []).filter((u) => u.adminStatus?.phase === "ADJUSTED");
+
+    const adminCalloutHtml =
+      adminEditingUnits.length > 0 ||
+      adminReworkUnits.length > 0 ||
+      adminCompletedUnits.length > 0 ||
+      adminAdjustedUnits.length > 0
+        ? `<div style="margin:0 0 12px;padding:10px 12px;background:#fff3e0;border:1px solid #e6a23c;border-radius:6px;font-size:12.5px;line-height:1.5;color:#5c2d0c;">
+            ${
+              adminEditingUnits.length > 0
+                ? `<div><strong>กำลังแก้ไขโดย Admin:</strong> ${escapeHtml(adminEditingUnits.map((u) => u.serialPump).join(", "))}</div>`
+                : ""
+            }
+            ${
+              adminReworkUnits.length > 0
+                ? `<div><strong>รอตรวจซ้ำ Rework (คำสั่ง Admin):</strong> ${escapeHtml(adminReworkUnits.map((u) => `${u.serialPump}${u.adminStatus?.assignedInspectorName ? ` → ${u.adminStatus.assignedInspectorName}` : ""}${u.adminStatus?.reason ? ` (${u.adminStatus.reason})` : ""}`).join(", "))}</div>`
+                : ""
+            }
+            ${
+              adminCompletedUnits.length > 0 && adminEditingUnits.length === 0 && adminReworkUnits.length === 0
+                ? `<div style="color:#1e6b47;"><strong>ตรวจซ้ำแล้ว · คำสั่ง Admin:</strong> ${escapeHtml(adminCompletedUnits.map((u) => u.serialPump).join(", "))}</div>`
+                : ""
+            }
+            ${
+              adminAdjustedUnits.length > 0
+                ? `<div style="color:#263c2e;"><strong>แก้ไขผลโดย Admin:</strong> ${escapeHtml(adminAdjustedUnits.map((u) => u.serialPump).join(", "))}</div>`
+                : ""
+            }
+          </div>`
+        : "";
 
     return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff9ed" style="border:1px solid #d5d5c5;border-radius:8px;">
@@ -316,6 +351,14 @@ export function buildReportEmailHtml(params: {
         <tr>
           <td style="padding:14px 18px 16px;">
             <p style="margin:0 0 10px;font-size:13px;line-height:1.45;color:#53624c;">สถานะ <strong style="color:${statusColor};">${escapeHtml(planStatusLabel(plan.status as PlanStatus))}</strong></p>
+            ${adminCalloutHtml}
+            ${qcCorrections?.length ? `<div style="margin-bottom:12px;color:#263c2e;">
+              <strong>ประวัติการแก้ไขผลตรวจและคำสั่ง Admin</strong>
+              <ul>${qcCorrections.map((row) => `<li>${escapeHtml(row.serialPump)} · ${escapeHtml(row.itemTitle)}${row.decisionLabel ? ` [${escapeHtml(row.decisionLabel)}]` : ""}${row.assignedInspectorName ? ` → มอบหมาย ${escapeHtml(row.assignedInspectorName)}` : ""}
+                · ${escapeHtml(row.actor)} · ${escapeHtml(new Intl.DateTimeFormat("th-TH", {
+                  timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short",
+                }).format(new Date(row.at)))}: ${escapeHtml(row.reason)}</li>`).join("")}</ul>
+              </div>` : ""}
             <table role="presentation" cellpadding="0" cellspacing="0">
               <tr><td align="center" bgcolor="#a34922" style="border-radius:5px;mso-padding-alt:11px 18px;">
                 <a href="${reportUrl}" style="display:inline-block;padding:11px 18px;mso-padding-alt:0;border-radius:5px;background-color:#a34922;color:#fff9ed;font-size:14px;line-height:20px;font-weight:700;text-decoration:none;">เปิดรายงาน</a>

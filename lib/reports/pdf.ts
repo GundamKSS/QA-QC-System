@@ -1,3 +1,4 @@
+import type { ReportQcCorrection } from "@/lib/reports/types";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -478,6 +479,18 @@ function officialA4Stylesheet(): string {
 /**
  * Renders the exact 6-section Official A4 Print Certificate HTML (`FM-QA-S15 Rev.02`) for a single plan.
  */
+function correctionHistoryHtml(entries: readonly ReportQcCorrection[] = []): string {
+  if (!entries.length) return "";
+  return `<section class="sec"><div class="sec-head"><h3 class="sec-title">ประวัติการแก้ไขผลตรวจและคำสั่ง Admin</h3></div>
+    <table class="tbl tbl-xs"><thead><tr><th>แผน / Serial / รอบ</th><th>หัวข้อตรวจ / การตัดสินใจ</th><th>ผู้แก้ไข / วันที่แก้ไข</th><th>เหตุผล</th></tr></thead>
+    <tbody>${entries.map((row) => `<tr>
+      <td class="mono font-semibold">${escapeHtml(row.planNo)} / ${escapeHtml(row.serialPump)} / #${row.roundNo}</td>
+      <td>${escapeHtml(row.itemTitle)}${row.decisionLabel ? ` <span class="badge badge-amber">${escapeHtml(row.decisionLabel)}</span>` : ""}</td>
+      <td>${escapeHtml(row.actor)} · ${escapeHtml(formatThaiDateTime(row.at))}</td>
+      <td style="overflow-wrap:anywhere;white-space:pre-wrap">${escapeHtml(row.reason)}</td></tr>`).join("")}</tbody></table>
+    </section>`;
+}
+
 export function renderInspectionReportA4BodyHtml(
   report: InspectionReportData,
   options: PdfBuildOptions = {},
@@ -592,16 +605,33 @@ export function renderInspectionReportA4BodyHtml(
                 const unitMedia = getMediaForUnit(unit, defectPhotos, unitPhotosAsReport);
                 const resultText = unit.result === "PASS" ? "PASS" : unit.failureDecision ?? "FAIL";
                 const resultClass = unit.result === "PASS" ? "text-emerald" : "text-red";
+                const adminBadgeClass =
+                  unit.adminStatus?.phase === "EDITING"
+                    ? "badge-amber"
+                    : unit.adminStatus?.phase === "REWORK_PENDING"
+                      ? "badge-red"
+                      : unit.adminStatus?.phase === "REWORK_COMPLETED"
+                        ? "badge-green"
+                        : "badge-slate";
+                const reworkCellText =
+                  unit.adminStatus?.phase === "REWORK_PENDING" && unit.adminStatus.reason
+                    ? unit.fixNotes
+                      ? `${unit.fixNotes} (คำสั่ง Admin: ${unit.adminStatus.reason})`
+                      : `คำสั่ง Admin (${unit.adminStatus.actorName}): ${unit.adminStatus.reason}`
+                    : (unit.fixNotes ?? "-");
                 return `
                   <tr class="avoid-break">
                     <td class="text-center mono">${idx + 1}</td>
-                    <td class="mono font-bold">${escapeHtml(unit.serialPump)}</td>
+                    <td class="mono font-bold">
+                      ${escapeHtml(unit.serialPump)}
+                      ${unit.adminStatus ? `<div style="margin-top:2px;"><span class="badge ${adminBadgeClass}">${escapeHtml(unit.adminStatus.label)}</span></div>` : ""}
+                    </td>
                     <td class="mono text-muted">${escapeHtml(unit.serialMotor || "-")}</td>
                     <td class="text-center mono font-semibold">${escapeHtml(unit.role)}</td>
                     <td class="text-center mono">${unit.roundNo > 1 ? `Rework (#${unit.roundNo})` : "รอบปกติ (#1)"}</td>
                     <td class="text-center mono font-bold ${resultClass}">${escapeHtml(resultText)}</td>
                     <td>${escapeHtml(unit.defectsList ?? "-")}</td>
-                    <td>${escapeHtml(unit.fixNotes ?? "-")}</td>
+                    <td>${escapeHtml(reworkCellText)}</td>
                     <td class="text-muted">${escapeHtml(formatMediaCountText(unitMedia))}</td>
                     <td>${escapeHtml(unit.inspectorName)}</td>
                     <td class="mono text-muted">${escapeHtml(formatThaiDateTime(unit.completedAt))}</td>
@@ -794,7 +824,16 @@ export function renderInspectionReportA4BodyHtml(
             </tr>
             <tr>
               <td class="lbl">สถานะแผน (Lot Status)</td>
-              <td class="font-bold">${escapeHtml(planStatusLabel(plan.status as PlanStatus))}</td>
+              <td class="font-bold">
+                ${escapeHtml(planStatusLabel(plan.status as PlanStatus))}
+                ${
+                  inspectedUnits.some((u) => u.adminStatus?.phase === "EDITING")
+                    ? ` <span class="badge badge-amber">กำลังแก้ไขโดย Admin</span>`
+                    : inspectedUnits.some((u) => u.adminStatus?.phase === "REWORK_PENDING")
+                      ? ` <span class="badge badge-red">รอตรวจซ้ำ Rework (คำสั่ง Admin)</span>`
+                      : ""
+                }
+              </td>
             </tr>
           </tbody>
         </table>
@@ -904,6 +943,7 @@ export function renderInspectionReportA4BodyHtml(
         </div>
       </section>
 
+      ${correctionHistoryHtml(report.qcCorrections)}
       <footer class="doc-footer">
         <span>บริษัท ธีรวัฒน์ เครื่องอัดลม จำกัด (TIRAWAT AIR COMPRESSORS LIMITED) · ระบบบริหารและควบคุมคุณภาพ QA &amp; QC System (FM-QA-S15)</span>
         <span class="mono">พิมพ์เมื่อ: ${escapeHtml(printedAt)}</span>
@@ -1028,7 +1068,16 @@ export function renderReportsSummaryA4BodyHtml(reports: readonly ReportsListItem
                     <td class="text-center mono">${rep.qaDoneTotal}/${rep.qaRequired}</td>
                     <td class="text-center mono font-bold ${rep.defectsCount > 0 ? "text-red" : "text-emerald"}">${rep.defectsCount}</td>
                     <td class="text-center">${slaBadge}</td>
-                    <td class="text-center"><span class="badge ${statusBadgeClass}">${escapeHtml(planStatusLabel(rep.status as PlanStatus))}</span></td>
+                    <td class="text-center">
+                      <span class="badge ${statusBadgeClass}">${escapeHtml(planStatusLabel(rep.status as PlanStatus))}</span>
+                      ${
+                        (rep.adminEditingCount ?? 0) > 0
+                          ? `<div style="margin-top:2px;"><span class="badge badge-amber">กำลังแก้ไขโดย Admin (${rep.adminEditingCount})</span></div>`
+                          : (rep.adminReworkCount ?? 0) > 0
+                            ? `<div style="margin-top:2px;"><span class="badge badge-red">รอตรวจซ้ำ Rework (คำสั่ง Admin)</span></div>`
+                            : ""
+                      }
+                    </td>
                   </tr>
                 `;
               })
@@ -1245,8 +1294,8 @@ export async function buildInspectionReportPdf(
 }
 
 /** Builds an Official A4 Thai Sarabun Summary Index PDF for a batch of selected plans. */
-export async function buildReportsIndexPdf(reports: readonly ReportsListItem[]): Promise<Buffer> {
-  const bodyHtml = renderReportsSummaryA4BodyHtml(reports);
+export async function buildReportsIndexPdf(reports: readonly ReportsListItem[], corrections: readonly ReportQcCorrection[] = []): Promise<Buffer> {
+  const bodyHtml = renderReportsSummaryA4BodyHtml(reports) + correctionHistoryHtml(corrections);
   const fallbackLines = [
     `QUALITY INSPECTION REPORTS SUMMARY (${reports.length} plans)`,
     ...reports.map(

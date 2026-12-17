@@ -99,6 +99,12 @@ export async function POST(
           `ยังมีเครื่องที่ตีกลับให้ผู้ตรวจแก้ไขค้างอยู่ ${outcome.count} เครื่อง — ต้องรอให้ผู้ตรวจส่งกลับก่อน`,
           { at },
         );
+      case "admin_editing_pending":
+        return apiError(
+          409,
+          `มีเครื่องกำลังแก้ไขเช็กลิสต์โดย Admin ค้างอยู่ ${outcome.count} เครื่อง — ต้องรอให้ Admin บันทึกเสร็จก่อนดำเนินการ`,
+          { at },
+        );
       case "done": {
         audit(
           {

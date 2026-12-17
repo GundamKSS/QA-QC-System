@@ -40,7 +40,25 @@ export function getReportWorkflowIslandBadge(
   planStatus: string,
   pendingReturnCount = 0,
   pendingReworkCount = 0,
+  pendingAdminEditCount = 0,
+  pendingAdminReworkCount = 0,
 ): IslandStatusBadge {
+  if (pendingAdminEditCount > 0) {
+    return {
+      label: `กำลังแก้ไขโดย Admin (${pendingAdminEditCount})`,
+      tone: "warning",
+      pulse: true,
+      title: `${planStatusLabel(planStatus as PlanStatus)} · มีเครื่องกำลังแก้ไขโดย Admin ${pendingAdminEditCount} เครื่อง`,
+    };
+  }
+  if (pendingAdminReworkCount > 0) {
+    return {
+      label: `Rework คำสั่ง Admin (${pendingAdminReworkCount})`,
+      tone: "danger",
+      pulse: true,
+      title: `${planStatusLabel(planStatus as PlanStatus)} · รอตรวจซ้ำ Rework ตามคำสั่ง Admin ${pendingAdminReworkCount} เครื่อง`,
+    };
+  }
   if (pendingReturnCount > 0) {
     return {
       label: `ตีกลับแก้ ${pendingReturnCount}`,

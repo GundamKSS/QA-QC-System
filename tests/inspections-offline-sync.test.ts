@@ -14,10 +14,13 @@ describe("offline-sync — automatic ping detection and background upload", () =
   const originalFetch = globalThis.fetch;
   const originalWindow = globalThis.window;
   const originalNavigator = globalThis.navigator;
+  const originalDocument = globalThis.document;
   const storage = new Map<string, string>();
+  let activeEmployeeCode: string | undefined = "QC001";
 
   beforeEach(() => {
     storage.clear();
+    activeEmployeeCode = "QC001";
     globalThis.fetch = vi.fn();
 
     const mockLocalStorage = {
@@ -43,6 +46,15 @@ describe("offline-sync — automatic ping detection and background upload", () =
       },
     });
 
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      writable: true,
+      value: {
+        querySelector: () =>
+          activeEmployeeCode ? { dataset: { qcheckEmployee: activeEmployeeCode } } : null,
+      },
+    });
+
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
       writable: true,
@@ -56,6 +68,11 @@ describe("offline-sync — automatic ping detection and background upload", () =
       configurable: true,
       writable: true,
       value: originalWindow,
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      writable: true,
+      value: originalDocument,
     });
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
@@ -182,7 +199,7 @@ describe("offline-sync — automatic ping detection and background upload", () =
     expect(getOfflineInspection(first.id)?.serialPump).toBe("FIRST-SERIAL");
   });
 
-  it("acknowledges legacy entries once and retains their original draft", async () => {
+  it("acknowledges legacy entries with owner once and retains their original draft", async () => {
     const inspection = await startQueued();
     const pending = readOfflineOutbox();
     storage.clear();
@@ -192,5 +209,48 @@ describe("offline-sync — automatic ping detection and background upload", () =
     await processOutboxGradually();
     expect(readOfflineOutbox()).toEqual([]);
     expect(getOfflineInspection(inspection.id)?.serialPump).toBe(inspection.serialPump);
+  });
+
+  it("refuses to enqueue a new offline claim when inspector employeeCode is missing", () => {
+    activeEmployeeCode = undefined;
+    expect(() =>
+      enqueueOfflineClaim({
+        role: "QC",
+        workOrderId: "wo-1",
+        planId: 5,
+        serialPump: "SN-NO-OWNER",
+        serialEntryMode: "MANUAL",
+      }),
+    ).toThrow("ไม่พบรหัสผู้ตรวจ");
+    expect(readOfflineOutbox()).toHaveLength(0);
+  });
+
+  it("holds ownerless legacy offline entries for review without uploading under another user", async () => {
+    const inspection = await startQueued("SN-LEGACY-001");
+    const legacyWithoutOwner = readOfflineOutbox().map((item) => {
+      const { employeeCode: _dropped, ...rest } = item;
+      void _dropped;
+      return rest;
+    });
+    storage.clear();
+    storage.set("qcheck.offlineOutbox.v1", JSON.stringify(legacyWithoutOwner));
+    storage.set("qcheck.offlineInspections.v1", JSON.stringify({ [inspection.id]: inspection }));
+
+    // Next user signs in on the shared device
+    activeEmployeeCode = "QC002";
+    vi.mocked(fetch).mockReset();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ status: "ok" }));
+
+    const snapshot = await checkNetworkAndSync();
+
+    // Only the ping request was made; claim API was NEVER called for the ownerless legacy item
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(snapshot.status).toBe("online");
+    expect(snapshot.pendingCount).toBe(1);
+    expect(snapshot.syncError).toContain("SN-LEGACY-001");
+    expect(snapshot.syncError).toContain("ตรวจสอบก่อนส่ง");
+    // Data is preserved locally for review
+    expect(readOfflineOutbox().map((item) => item.id)).toEqual([inspection.id]);
+    expect(getOfflineInspection(inspection.id)?.serialPump).toBe("SN-LEGACY-001");
   });
 });

@@ -17,6 +17,7 @@ import { SendReportEmailModal } from "@/components/reports/SendReportEmailModal"
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useApiRead } from "@/lib/api/client";
+import { canCorrectQcInspection } from "@/lib/auth/roles";
 import type { ProgramRole, Role } from "@/lib/auth/types";
 import { planStatusLabel, type PlanStatus } from "@/lib/plans/rules";
 import { formatSeverityLabel } from "@/lib/reports/metrics";
@@ -26,12 +27,14 @@ import type {
   InspectionReportOverview,
   ReportDefectItem,
   ReportPhoto,
+  ReportQcCorrection,
   ReportUnitItem,
   ReportUnitPhoto,
 } from "@/lib/reports/types";
 
 type Props = {
   planId: number;
+  initialShowCorrections?: boolean;
   canViewPlan?: boolean;
   canEditSummary?: boolean;
   userRoles?: readonly Role[];
@@ -115,14 +118,16 @@ export function InspectionReportView({ planId, ...permissions }: Props) {
 }
 
 function InspectionReportContent({
-  data, url, canViewPlan = true, canEditSummary = false, userRoles = [], programRole, overviewError, reloadOverview,
+  data, url, canViewPlan = true, canEditSummary = false, userRoles = [], programRole, overviewError, reloadOverview, initialShowCorrections = false,
 }: Omit<Props, "planId"> & {
   data: InspectionReportOverview;
   url: string;
   overviewError: string | null;
   reloadOverview: () => void;
 }) {
-  const details = useApiRead<InspectionReportDetails>(`${url}?section=details`);
+  const [showCorrections, setShowCorrections] = useState(initialShowCorrections);
+  const details = useApiRead<InspectionReportDetails>(`${url}?section=details${showCorrections ? "&showCorrections=1" : ""}`);
+  const corrections = showCorrections ? details.data?.qcCorrections : undefined;
   const { collapse: collapseIsland } = useDynamicIslandActions();
   const [pendingJumpSection, setPendingJumpSection] = useState<ReportJumpSectionId | null>(null);
   const [returnTargetUnitId, setReturnTargetUnitId] = useState<string | null>(null);
@@ -142,7 +147,7 @@ function InspectionReportContent({
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarySavedNotice, setSummarySavedNotice] = useState(false);
 
-  const canPrint = details.data !== null;
+  const canPrint = details.data !== null && (!showCorrections || Boolean(corrections));
   useEffect(() => {
     if (!canPrint) return;
     const beforePrint = () => flushSync(() => setPrinting(true));
@@ -322,10 +327,10 @@ function InspectionReportContent({
     );
   });
 
-  const excelHref =
-    reportScope === "ALL"
-      ? `/api/plans/${plan.id}/report/excel`
-      : `/api/plans/${plan.id}/report/excel?scope=${reportScope}`;
+  const excelParams = new URLSearchParams();
+  if (reportScope !== "ALL") excelParams.set("scope", reportScope);
+  if (showCorrections) excelParams.set("showCorrections", "1");
+  const excelHref = `/api/plans/${plan.id}/report/excel?${excelParams}`;
 
   const scrollToReportSection = (sectionId: ReportJumpSectionId) => {
     const target = document.getElementById(sectionId);
@@ -359,6 +364,16 @@ function InspectionReportContent({
     details.data?.workflow?.pendingReturnCount ??
     inspectedUnits.filter((u) => Boolean(u.correctionStatus)).length;
   const pendingReworkCount = details.data?.workflow?.pendingReworkCount ?? 0;
+  const pendingAdminEditCount =
+    details.data?.workflow?.pendingAdminEditCount ??
+    inspectedUnits.filter((u) => u.adminStatus?.phase === "EDITING").length;
+  const pendingAdminReworkCount =
+    details.data?.workflow?.pendingAdminReworkCount ??
+    inspectedUnits.filter((u) => u.adminStatus?.phase === "REWORK_PENDING").length;
+  const canAdminCorrect = canCorrectQcInspection({
+    roles: [...(userRoles ?? [])],
+    programRole,
+  });
 
   const hasWorkflowAction = (
     ["qc_review", "submit_report_review", "approve", "reopen", "return_unit"] as const
@@ -372,6 +387,8 @@ function InspectionReportContent({
     plan.status,
     pendingReturnCount,
     pendingReworkCount,
+    pendingAdminEditCount,
+    pendingAdminReworkCount,
   );
   const activeIslandFilters =
     (reportScope !== "ALL" ? 1 : 0) +
@@ -517,6 +534,12 @@ function InspectionReportContent({
         </div>
       </div>
 
+      <label className="flex w-fit items-center gap-2 text-sm text-ti-200 print:hidden">
+        <input type="checkbox" checked={showCorrections} onChange={(event) => setShowCorrections(event.target.checked)} />
+        แสดงเหตุผลการแก้ไขผลตรวจ QC ในรายงานและไฟล์ส่งออก
+      </label>
+      {showCorrections && details.loading && !corrections && <p role="status" className="text-sm text-ti-400">กำลังโหลดเหตุผลการแก้ไข…</p>}
+      {showCorrections && details.error && !corrections && <LoadError message={details.error} onRetry={details.reload} />}
       {overviewError && <LoadError message={overviewError} onRetry={reloadOverview} />}
 
       {/* Report Review / Approval / Lock / Reopen / Return-Unit Workflow Panel (FR-RPT-05 / FR-RPT-06) */}
@@ -1331,8 +1354,9 @@ function InspectionReportContent({
                           <th className="whitespace-nowrap px-3 py-2 font-medium print:hidden">หลักฐานที่ถ่าย</th>
                           <th className="whitespace-nowrap px-3 py-2 font-medium">ผู้ตรวจสอบ</th>
                           <th className="whitespace-nowrap px-3 py-2 font-medium">เวลาบันทึก</th>
-                          {canPerformReportAction(userRoles, "return_unit", programRole) &&
-                            isPlanStatusAllowedForAction(plan.status, "return_unit") && (
+                          {(canAdminCorrect ||
+                            (canPerformReportAction(userRoles, "return_unit", programRole) &&
+                              isPlanStatusAllowedForAction(plan.status, "return_unit"))) && (
                               <th className="whitespace-nowrap px-3 py-2 text-right font-medium print:hidden">จัดการ</th>
                             )}
                         </tr>
@@ -1341,14 +1365,35 @@ function InspectionReportContent({
                         {filteredUnits.map((unit, idx) => {
                           const unitMedia = getMediaForUnit(unit);
                           const firstUnitMedia = unitMedia[0];
-                          const showReturnCol =
+                          const canReturnRow =
                             canPerformReportAction(userRoles, "return_unit", programRole) &&
                             isPlanStatusAllowedForAction(plan.status, "return_unit");
+                          const showActionCol = canAdminCorrect || canReturnRow;
                           return (
                             <tr key={unit.id} className="hover:bg-carbon-800/30 print:hover:bg-transparent">
                               <td className="px-3 py-1.5 font-mono text-ti-500 print:text-gray-600">{idx + 1}</td>
                               <td className="whitespace-nowrap px-3 py-1.5 font-mono font-semibold text-ti-100 print:text-black">
                                 <div>{unit.serialPump}</div>
+                                {unit.adminStatus && (
+                                  <span
+                                    className={`mt-0.5 mr-1 inline-block rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold ${
+                                      unit.adminStatus.phase === "EDITING"
+                                        ? "bg-ember-500/20 text-ember-300 animate-pulse print:text-amber-800"
+                                        : unit.adminStatus.phase === "REWORK_PENDING"
+                                          ? "bg-fail/20 text-fail print:text-red-700"
+                                          : unit.adminStatus.phase === "REWORK_COMPLETED"
+                                            ? "bg-pass/20 text-pass print:text-green-700"
+                                            : "bg-amber-500/20 text-amber-300 print:text-amber-800"
+                                    }`}
+                                    title={
+                                      unit.adminStatus.reason
+                                        ? `${unit.adminStatus.actorName}: ${unit.adminStatus.reason}`
+                                        : `ดำเนินการโดย ${unit.adminStatus.actorName}`
+                                    }
+                                  >
+                                    {unit.adminStatus.label}
+                                  </span>
+                                )}
                                 {unit.correctionStatus ? (
                                   <span
                                     className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -1437,22 +1482,33 @@ function InspectionReportContent({
                               <td className="whitespace-nowrap px-3 py-1.5 font-mono text-[11px] text-ti-400 print:text-gray-600">
                                 {unit.completedAt ? new Date(unit.completedAt).toLocaleString("th-TH") : "-"}
                               </td>
-                              {showReturnCol && (
+                              {showActionCol && (
                                 <td className="whitespace-nowrap px-3 py-1.5 text-right print:hidden">
-                                  {unit.correctionStatus ? (
-                                    <span className="text-[11px] text-amber-400">รอผู้ตรวจส่ง</span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setReturnTargetUnitId(unit.id);
-                                        window.scrollTo({ top: 0, behavior: "smooth" });
-                                      }}
-                                      className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500 hover:text-black"
-                                    >
-                                      ↩ ตีกลับแก้
-                                    </button>
-                                  )}
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                    {canAdminCorrect && (unit.status ?? "COMPLETED") === "COMPLETED" && (
+                                      <Link
+                                        href={`/inspections/${unit.id}/correction?planId=${plan.id}&from=report`}
+                                        className="rounded border border-ember-500/45 bg-ember-500/10 px-2 py-1 text-[11px] font-semibold text-ember-300 transition hover:bg-ember-500 hover:text-black"
+                                      >
+                                        แก้ไขเช็กลิสต์
+                                      </Link>
+                                    )}
+                                    {canReturnRow &&
+                                      (unit.correctionStatus ? (
+                                        <span className="text-[11px] text-amber-400">รอผู้ตรวจส่ง</span>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setReturnTargetUnitId(unit.id);
+                                            window.scrollTo({ top: 0, behavior: "smooth" });
+                                          }}
+                                          className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500 hover:text-black"
+                                        >
+                                          ↩ ตีกลับแก้
+                                        </button>
+                                      ))}
+                                  </div>
                                 </td>
                               )}
                             </tr>
@@ -1498,6 +1554,8 @@ function InspectionReportContent({
               </>
             )}
           </div>
+
+          {corrections && <QcCorrectionHistory entries={corrections} />}
 
           {/* Footer Note */}
           <footer className="mt-8 border-t border-carbon-800 pt-4 text-center text-[10px] text-ti-500 print:border-gray-300 print:text-gray-500">
@@ -1810,7 +1868,12 @@ function InspectionReportContent({
                           <tr key={unit.id} className="break-inside-avoid">
                             <td className="border border-slate-400 px-2 py-1 text-center font-mono">{idx + 1}</td>
                             <td className="border border-slate-400 px-2 py-1 font-mono font-bold text-slate-950">
-                              {unit.serialPump}
+                              <div>{unit.serialPump}</div>
+                              {unit.adminStatus && (
+                                <div className="mt-0.5 font-sans text-[9px] font-semibold text-amber-800">
+                                  [{unit.adminStatus.label}]
+                                </div>
+                              )}
                             </td>
                             <td className="border border-slate-400 px-2 py-1 font-mono text-slate-700">
                               {unit.serialMotor}
@@ -2086,6 +2149,8 @@ function InspectionReportContent({
                     ))}
                   </div>
                 </section>
+
+                {corrections && <QcCorrectionHistory entries={corrections} />}
 
                 {/* Official Document Footer */}
                 <footer className="mt-6 flex items-center justify-between border-t-2 border-slate-900 pt-2 text-[9.5px] text-slate-600">
@@ -2519,6 +2584,7 @@ function InspectionReportContent({
       {/* Send Single Report by Email Modal */}
       {emailModalOpen && (
         <SendReportEmailModal
+          initialShowCorrections={showCorrections}
           targets={[
             {
               id: plan.id,
@@ -2532,4 +2598,27 @@ function InspectionReportContent({
       )}
     </div>
   );
+}
+
+const correctionDate = new Intl.DateTimeFormat("th-TH", {
+  timeZone: "Asia/Bangkok", dateStyle: "medium", timeStyle: "short",
+});
+
+function QcCorrectionHistory({ entries }: { entries: readonly ReportQcCorrection[] }) {
+  return <section className="mt-6 space-y-2 text-xs">
+    <h2 className="font-bold">เหตุผลการแก้ไขผลตรวจและคำสั่ง Admin</h2>
+    {entries.length ? <ul className="divide-y divide-current/20">
+      {entries.map((row) => <li key={row.id} className="break-inside-avoid py-2">
+        <p className="font-semibold">
+          {row.serialPump} · รอบ {row.roundNo} · {row.itemTitle}
+          {row.decisionLabel ? ` · [${row.decisionLabel}]` : ""}
+        </p>
+        <p>
+          {row.actor} · {correctionDate.format(new Date(row.at))}
+          {row.assignedInspectorName ? ` · มอบหมาย QC: ${row.assignedInspectorName}` : ""}
+        </p>
+        <p className="whitespace-pre-wrap break-words">{row.reason}</p>
+      </li>)}
+    </ul> : <p>ไม่มีประวัติการแก้ไขผลตรวจ</p>}
+  </section>;
 }

@@ -1,10 +1,13 @@
 import "server-only";
 import { getCurrentUser } from "@/lib/auth/dal";
+import { isAuthStateUnavailableError } from "@/lib/auth/errors";
 import { canAccessPage, type AppPage } from "@/lib/auth/page-access";
 import { hasAppAccess } from "@/lib/auth/roles";
 import { isSameOriginRequest } from "@/lib/auth/same-origin";
 import type { SessionUser } from "@/lib/auth/types";
 import { authPolicy } from "@/lib/config/auth";
+import { dbProblem, dbProblemMessages, isDbError } from "@/lib/db/errors";
+import { dbFailure } from "./db";
 import { apiMessages } from "./messages";
 import { apiError } from "./response";
 
@@ -40,7 +43,20 @@ export async function guardApi(request: Request, options: ApiGuardOptions = {}):
   if (!SAFE_METHODS.has(request.method) && !isSameOriginRequest(request.headers)) {
     return { response: apiError(403, apiMessages.origin) };
   }
-  const user = await getCurrentUser();
+  let user: SessionUser | null;
+  try {
+    user = await getCurrentUser();
+  } catch (error) {
+    if (isAuthStateUnavailableError(error)) {
+      const cause = error.cause;
+      const message = isDbError(cause) ? dbProblemMessages[dbProblem(cause)] : dbProblemMessages.other;
+      return { response: apiError(503, message) };
+    }
+    if (isDbError(error)) {
+      return { response: dbFailure(error, "auth session check") };
+    }
+    throw error;
+  }
   if (!user) return { response: apiError(401, apiMessages.signedOut, { redirectTo: loginUrl(options.returnTo) }) };
   if (user.mustChangePassword && !options.allowPasswordChange) {
     return { response: apiError(403, apiMessages.passwordChange, { redirectTo: authPolicy.changePasswordPath }) };

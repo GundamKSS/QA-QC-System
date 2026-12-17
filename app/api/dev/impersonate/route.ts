@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/dal";
+import { isAuthStateUnavailableError } from "@/lib/auth/errors";
 import { createImpersonateHandoffToken } from "@/lib/auth/impersonate-handoff";
 import { mockUsers } from "@/lib/auth/mock-users";
 import { knownProgramRole, knownRoles, resolveEffectiveRoles } from "@/lib/auth/roles";
@@ -7,6 +8,7 @@ import { isSameOriginRequest } from "@/lib/auth/same-origin";
 import { createSession } from "@/lib/auth/session";
 import { ROLES, type ProgramRole, type Role } from "@/lib/auth/types";
 import { dbConfigured } from "@/lib/db/config";
+import { dbProblem, dbProblemMessages, isDbError } from "@/lib/db/errors";
 import { getPool } from "@/lib/db/pool";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, private" } as const;
@@ -16,12 +18,28 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store, private" } as const;
  * may list personas or switch identities. Unauthenticated callers get 401; non-DEV users get 403.
  */
 async function requireDevImpersonator() {
-  const currentUser = await getCurrentUser();
+  let currentUser;
+  try {
+    currentUser = await getCurrentUser();
+  } catch (error) {
+    if (isAuthStateUnavailableError(error)) {
+      const cause = error.cause;
+      const message = isDbError(cause) ? dbProblemMessages[dbProblem(cause)] : dbProblemMessages.other;
+      return { ok: false as const, error: NextResponse.json({ error: message }, { status: 503, headers: NO_STORE_HEADERS }) };
+    }
+    if (isDbError(error)) {
+      return {
+        ok: false as const,
+        error: NextResponse.json({ error: dbProblemMessages[dbProblem(error)] }, { status: 503, headers: NO_STORE_HEADERS }),
+      };
+    }
+    throw error;
+  }
   if (!currentUser) {
-    return { ok: false as const, error: NextResponse.json({ error: "Unauthenticated" }, { status: 401 }) };
+    return { ok: false as const, error: NextResponse.json({ error: "Unauthenticated" }, { status: 401, headers: NO_STORE_HEADERS }) };
   }
   if (currentUser.programRole !== "DEV" && !currentUser.impersonatedByDev) {
-    return { ok: false as const, error: NextResponse.json({ error: "Dev role required" }, { status: 403 }) };
+    return { ok: false as const, error: NextResponse.json({ error: "Dev role required" }, { status: 403, headers: NO_STORE_HEADERS }) };
   }
   return { ok: true as const, currentUser };
 }

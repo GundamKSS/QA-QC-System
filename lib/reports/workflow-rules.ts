@@ -283,3 +283,33 @@ export function completeCorrectionFlags(
   }
   return Object.keys(next).length > 0 ? JSON.stringify(next) : null;
 }
+
+export type HydratedDefectRef<T extends { defectId: number; part?: string | null }> = {
+  itemDefectResultId?: string | null;
+  defect: T;
+};
+
+/**
+ * Matches a saved item photo back to its exact defect finding when hydrating a draft for return/correction:
+ * 1. Direct match by `itemDefectResultId` (case-insensitive UUID). If an ID is present on the photo
+ *    but no defect has that ID, returns `null` rather than guessing another finding.
+ * 2. Legacy fallback (no `itemDefectResultId`): match by `(defectId, part)` ONLY when a single
+ *    defect matches uniquely. Ambiguous or unmatched photos return `null` and stay at item level.
+ */
+export function matchHydratedPhotoToDefect<T extends { defectId: number; part?: string | null }>(
+  defects: readonly HydratedDefectRef<T>[],
+  photo: { itemDefectResultId?: string | null; defectId?: number | null; part?: string | null },
+): T | null {
+  const resultId = photo.itemDefectResultId?.trim().toLowerCase();
+  if (resultId) {
+    const exact = defects.find((entry) => entry.itemDefectResultId?.trim().toLowerCase() === resultId);
+    return exact ? exact.defect : null;
+  }
+  if (photo.defectId == null) return null;
+  const targetDefectId = Number(photo.defectId);
+  const targetPart = (photo.part ?? "").trim();
+  const candidates = defects.filter(
+    (entry) => entry.defect.defectId === targetDefectId && (entry.defect.part ?? "").trim() === targetPart,
+  );
+  return candidates.length === 1 ? candidates[0].defect : null;
+}

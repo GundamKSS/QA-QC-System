@@ -58,6 +58,13 @@ export async function POST(
         { at },
       );
     }
+    if (outcome.kind === "admin_editing_pending") {
+      return apiError(
+        409,
+        `มีเครื่องกำลังแก้ไขเช็กลิสต์โดย Admin ค้างอยู่ ${outcome.editingCount} เครื่อง กรุณารอให้ Admin บันทึกเสร็จก่อนส่งต่อ QA`,
+        { at },
+      );
+    }
     if (outcome.kind === "rework_pending") {
       return apiError(
         422,

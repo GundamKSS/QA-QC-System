@@ -96,6 +96,7 @@ function MailDispatchStage({ phase, stage, highlightStage, targetCount, recipien
 }
 
 type Props = {
+  initialShowCorrections?: boolean;
   targets: EmailReportTarget[];
   onRemoveTarget?: (planId: number) => void;
   onClose: () => void;
@@ -302,7 +303,7 @@ function RecipientPicker({
   );
 }
 
-export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent }: Props) {
+export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent, initialShowCorrections = false }: Props) {
   const { notify } = useDynamicIslandActions();
   const [toList, setToList] = useState<SelectedRecipient[]>([]);
   const [ccList, setCcList] = useState<SelectedRecipient[]>([]);
@@ -314,6 +315,7 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
   const [note, setNote] = useState("");
   const [attachExcel, setAttachExcel] = useState(true);
   const [attachPdf, setAttachPdf] = useState(true);
+  const [showCorrections, setShowCorrections] = useState(initialShowCorrections);
   const [includePhotos, setIncludePhotos] = useState(true);
   const [bundleMode, setBundleMode] = useState<ReportEmailBundleMode>("combined");
   const [estimatesById, setEstimatesById] = useState<Record<number, ReportEmailPlanSizeEstimate>>({});
@@ -423,6 +425,7 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
           attachPdf,
           bundleMode,
           includePhotos,
+          showCorrections,
         }),
       });
       const json = await readReportEmailResult(res, (stage) => {
@@ -686,6 +689,10 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent 
               </div>
             )}
 
+            <label className="flex items-center gap-2 text-sm text-ti-100">
+              <input type="checkbox" checked={showCorrections} onChange={(event) => setShowCorrections(event.target.checked)} />
+              แสดงเหตุผลการแก้ไขผลตรวจ QC ในอีเมลและไฟล์แนบ
+            </label>
             {/* Include Evidence Photos toggle when Excel or PDF is checked */}
             {(attachExcel || attachPdf) && (
               <label className="flex cursor-pointer items-center justify-between gap-2 rounded-control border border-carbon-700/80 bg-carbon-900/40 px-2.5 py-1.5 text-[11px] text-ti-200">

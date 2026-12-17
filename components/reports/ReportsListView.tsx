@@ -97,12 +97,18 @@ function MatchedSerialBadges({ serials }: { serials?: string[] }) {
   );
 }
 
+function planReportHref(planId: number, showCorrections: boolean) {
+  return `/plans/${planId}/report${showCorrections ? "?showCorrections=1" : ""}`;
+}
+
 function ReportMobileCard({
   rep,
+  href,
   selected,
   onToggleSelect,
 }: {
   rep: ReportsListItem;
+  href: string;
   selected: boolean;
   onToggleSelect: (rep: ReportsListItem) => void;
 }) {
@@ -122,7 +128,7 @@ function ReportMobileCard({
             className="mt-1 size-4 shrink-0 cursor-pointer accent-ember-500"
           />
           <div className="min-w-0">
-            <Link href={`/plans/${rep.id}/report`} className="font-mono text-sm font-bold text-ember-400 hover:underline">
+            <Link href={href} className="font-mono text-sm font-bold text-ember-400 hover:underline">
               {rep.planNo}
             </Link>
             <p className="text-[11px] text-ti-400">
@@ -143,6 +149,16 @@ function ReportMobileCard({
           >
             {planStatusLabel(rep.status as PlanStatus)}
           </span>
+          {(rep.adminEditingCount ?? 0) > 0 && (
+            <span className="inline-block whitespace-nowrap rounded-full border border-ember-500/60 bg-ember-500/20 px-2 py-0.5 text-[10px] font-semibold text-ember-300 animate-pulse">
+              กำลังแก้ไขโดย Admin ({rep.adminEditingCount})
+            </span>
+          )}
+          {(rep.adminReworkCount ?? 0) > 0 && (
+            <span className="inline-block whitespace-nowrap rounded-full border border-fail/60 bg-fail/20 px-2 py-0.5 text-[10px] font-semibold text-fail">
+              รอตรวจซ้ำ Rework (คำสั่ง Admin)
+            </span>
+          )}
           <SlaAgeBadge status={rep.status} ageDays={rep.ageDays} />
         </div>
       </div>
@@ -179,7 +195,7 @@ function ReportMobileCard({
           )}
         </div>
         <Link
-          href={`/plans/${rep.id}/report`}
+          href={href}
           className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap rounded-lg border border-ember-500/35 bg-ember-500/10 px-3 text-xs font-medium text-ember-400 transition-colors hover:bg-ember-500 hover:text-black"
         >
           <span>เปิดดูรายงาน</span>
@@ -205,6 +221,7 @@ export function ReportsListView() {
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedMap, setSelectedMap] = useState<Record<number, EmailReportTarget>>({});
+  const [showCorrections, setShowCorrections] = useState(false);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [cachedOptions, setCachedOptions] = useState<ReportsFilterOptions>({
     vendors: [],
@@ -231,7 +248,9 @@ export function ReportsListView() {
   }, [activeTab, debouncedQ, vendorId, modelId, pumpTypeId, dateFrom, dateTo, overdueOnly]);
 
   const url = `/api/reports${queryString ? `?${queryString}` : ""}`;
-  const exportUrl = `/api/reports/export${queryString ? `?${queryString}` : ""}`;
+  const exportParams = new URLSearchParams(queryString);
+  if (showCorrections) exportParams.set("showCorrections", "1");
+  const exportUrl = `/api/reports/export?${exportParams}`;
 
   const { data, loading, error, reload } = useApiRead<ReportsListResponse>(url);
 
@@ -644,7 +663,7 @@ export function ReportsListView() {
             </button>
           </nav>
 
-          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto lg:flex-nowrap">
+          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
             <div className="relative min-w-[220px] flex-1 lg:w-72">
               <input
                 type="search"
@@ -771,18 +790,29 @@ export function ReportsListView() {
       {/* Active Result Summary */}
       {data && !loading && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ti-400">
-          <span>
-            แสดง <strong className="font-mono text-ti-100">{data.reports.length}</strong> รายการ
-            {debouncedQ ? (
-              <>
-                {" "}
-                สำหรับคำค้น <span className="font-mono text-ember-400">&quot;{debouncedQ}&quot;</span>
-              </>
-            ) : null}
-          </span>
-          {overdueOnly && (
-            <span className="text-fail">กำลังแสดงเฉพาะรายงานที่ยังไม่อนุมัติเกิน {REPORT_SLA_DAYS} วัน</span>
-          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              แสดง <strong className="font-mono text-ti-100">{data.reports.length}</strong> รายการ
+              {debouncedQ ? (
+                <>
+                  {" "}
+                  สำหรับคำค้น <span className="wrap-anywhere font-mono text-ember-400">&quot;{debouncedQ}&quot;</span>
+                </>
+              ) : null}
+            </span>
+            {overdueOnly && (
+              <span className="text-fail">กำลังแสดงเฉพาะรายงานที่ยังไม่อนุมัติเกิน {REPORT_SLA_DAYS} วัน</span>
+            )}
+          </div>
+          <label className="ml-auto inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-control border border-carbon-700 bg-carbon-800/80 px-3 py-1.5 font-medium text-ti-200 hover:border-ember-500/50">
+            <input
+              type="checkbox"
+              checked={showCorrections}
+              onChange={(event) => setShowCorrections(event.target.checked)}
+              className="size-4 shrink-0 cursor-pointer accent-ember-500"
+            />
+            รวมเหตุผลการแก้ไขในรายงาน ไฟล์ และอีเมล
+          </label>
         </div>
       )}
 
@@ -816,6 +846,7 @@ export function ReportsListView() {
               <ReportMobileCard
                 key={rep.id}
                 rep={rep}
+                href={planReportHref(rep.id, showCorrections)}
                 selected={Boolean(selectedMap[rep.id])}
                 onToggleSelect={toggleSelect}
               />
@@ -866,7 +897,7 @@ export function ReportsListView() {
                       />
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
-                      <Link href={`/plans/${rep.id}/report`} className="font-mono font-bold text-ember-400 hover:underline">
+                      <Link href={planReportHref(rep.id, showCorrections)} className="font-mono font-bold text-ember-400 hover:underline">
                         {rep.planNo}
                       </Link>
                       <p className="text-[11px] text-ti-400">
@@ -926,18 +957,30 @@ export function ReportsListView() {
                     </td>
 
                     <td className="whitespace-nowrap px-3 py-3">
-                      <span
-                        className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium ${statusBadgeClass(
-                          rep.status
-                        )}`}
-                      >
-                        {planStatusLabel(rep.status as PlanStatus)}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium ${statusBadgeClass(
+                            rep.status
+                          )}`}
+                        >
+                          {planStatusLabel(rep.status as PlanStatus)}
+                        </span>
+                        {(rep.adminEditingCount ?? 0) > 0 && (
+                          <span className="inline-block whitespace-nowrap rounded-full border border-ember-500/60 bg-ember-500/20 px-2 py-0.5 text-[10px] font-semibold text-ember-300 animate-pulse">
+                            กำลังแก้ไขโดย Admin ({rep.adminEditingCount})
+                          </span>
+                        )}
+                        {(rep.adminReworkCount ?? 0) > 0 && (
+                          <span className="inline-block whitespace-nowrap rounded-full border border-fail/60 bg-fail/20 px-2 py-0.5 text-[10px] font-semibold text-fail">
+                            รอตรวจซ้ำ Rework (คำสั่ง Admin)
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     <td className="whitespace-nowrap px-3 py-3 text-right">
                       <Link
-                        href={`/plans/${rep.id}/report`}
+                        href={planReportHref(rep.id, showCorrections)}
                         className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-ember-500/30 bg-ember-500/10 px-2.5 py-1.5 text-xs font-medium text-ember-400 transition-colors hover:bg-ember-500 hover:text-black"
                       >
                         <span>เปิดดูรายงาน</span>
@@ -954,6 +997,7 @@ export function ReportsListView() {
 
       {emailModalOpen && selectedTargets.length > 0 && (
         <SendReportEmailModal
+          initialShowCorrections={showCorrections}
           targets={selectedTargets}
           onRemoveTarget={(planId) =>
             setSelectedMap((prev) => {

@@ -238,6 +238,7 @@ describe("Report email validation, real-time 25MB calculator & A4 FM-QA-S15 PDF 
         attachPdf: true,
         bundleMode: "separate",
         includePhotos: false,
+        showCorrections: false,
       },
     });
   });
@@ -489,4 +490,24 @@ describe("GET /api/reports/email/estimate & POST /api/reports/email", () => {
     const jsonLinkOnly = await resLinkOnly.json();
     expect(jsonLinkOnly.attachmentNames).toEqual([]);
   });
+});
+
+it("includes opted-in correction reasons in PDF HTML and email, while default reports omit them", () => {
+  const plain = makeReport(1, "QP-ONE", "MODEL1");
+  const withReason: InspectionReportData = {
+    ...plain,
+    qcCorrections: [{
+      id: "1", planNo: "QP-ONE", serialPump: "SN-1", roundNo: 2, itemTitle: "ตรวจ",
+      reason: "แก้ตามหลักฐาน <1>", at: "2026-12-01T10:00:00Z", actor: "DEV",
+    }],
+  };
+  const email = (report: InspectionReportData) => buildReportEmailHtml({
+    reports: [report], senderName: "DEV", senderCode: "001", note: null, originUrl: "https://example.test",
+    attachmentNames: [],
+  });
+  expect(renderInspectionReportA4BodyHtml(plain)).not.toContain("เหตุผลการแก้ไขผลตรวจ QC");
+  expect(email(plain)).not.toContain("showCorrections=1");
+  expect(renderInspectionReportA4BodyHtml(withReason)).toContain("แก้ตามหลักฐาน &lt;1&gt;");
+  expect(email(withReason)).toContain("แก้ตามหลักฐาน &lt;1&gt;");
+  expect(email(withReason)).toContain("showCorrections=1");
 });

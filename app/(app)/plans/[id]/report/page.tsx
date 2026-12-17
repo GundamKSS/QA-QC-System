@@ -10,25 +10,29 @@ export const metadata = {
 };
 
 export default function PlanReportPage({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ showCorrections?: string }>;
 }) {
   return (
     <Suspense fallback={<InspectionReportLoading />}>
-      <PlanReportContent params={params} />
+      <PlanReportContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
 async function PlanReportContent({
-  params,
+  params, searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ showCorrections?: string }>;
 }) {
   const { id } = await params;
   if (!/^\d{1,12}$/.test(id)) notFound();
-  const user = await requirePageAccess("reports", `/plans/${id}/report`);
+  const showCorrections = (await searchParams).showCorrections === "1";
+  const reportHref = `/plans/${id}/report${showCorrections ? "?showCorrections=1" : ""}`;
+  const user = await requirePageAccess("reports", reportHref);
   const canViewPlan = user.roles.some((r) => ["QC_HEAD", "QA_HEAD", "ADMIN"].includes(r));
   const canEditSummary =
     user.programRole === "DEV" ||
@@ -36,8 +40,9 @@ async function PlanReportContent({
 
   return (
     <InspectionReportView
-      key={id}
+      key={reportHref}
       planId={Number(id)}
+      initialShowCorrections={showCorrections}
       canViewPlan={canViewPlan}
       canEditSummary={canEditSummary}
       userRoles={user.roles}

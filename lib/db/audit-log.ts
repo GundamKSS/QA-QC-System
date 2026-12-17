@@ -7,10 +7,9 @@ import type { AuditRow } from "./audit-row";
  * The time is stamped by the database (`DEFAULT SYSUTCDATETIME()`): passing a DateTime2 parameter
  * failed inside the Next server ("type.validate is not a function") although it works in plain Node.
  */
-export async function insertAuditRow(row: AuditRow): Promise<void> {
-  const pool = await getPool();
-  await pool
-    .request()
+export async function insertAuditRow(row: AuditRow, transaction?: sql.Transaction): Promise<void> {
+  const connection = transaction ?? await getPool();
+  await connection.request()
     .input("action", sql.VarChar(64), row.action)
     .input("actor_id", sql.BigInt, row.actorId)
     .input("actor_code", sql.NVarChar(64), row.actorCode)

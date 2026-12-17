@@ -1,3 +1,5 @@
+import type { UnitAdminStatusInfo } from "@/lib/inspections/types";
+
 export type ReportApproval = {
   role: "PREPARED_BY" | "REVIEWED_BY" | "APPROVED_BY";
   title: string;
@@ -102,6 +104,7 @@ export type ReportUnitItem = {
   defectsList: string | null;
   fixNotes?: string | null;
   correctionStatus?: ReportUnitCorrectionStatus | null;
+  adminStatus?: UnitAdminStatusInfo | null;
   revisionCount?: number;
 };
 
@@ -119,6 +122,8 @@ export type ReportWorkflowState = {
   isLocked: boolean;
   pendingReturnCount: number;
   pendingReworkCount: number;
+  pendingAdminEditCount?: number;
+  pendingAdminReworkCount?: number;
   history: ReportWorkflowEvent[];
 };
 
@@ -167,7 +172,21 @@ export type InspectionReportOverview = {
   defectBreakdown: ReportDefectItem[];
 };
 
+export type ReportQcCorrection = {
+  id: string;
+  planNo: string;
+  at: string;
+  actor: string;
+  serialPump: string;
+  roundNo: number;
+  itemTitle: string;
+  reason: string;
+  decisionLabel?: string | null;
+  assignedInspectorName?: string | null;
+};
+
 export type InspectionReportDetails = {
+  qcCorrections?: ReportQcCorrection[];
   defectPhotos: ReportPhoto[];
   unitPhotos?: ReportUnitPhoto[];
   inspectedUnits: ReportUnitItem[];
@@ -201,6 +220,8 @@ export type ReportsListItem = {
   qcCompletedAt: string | null;
   defectsCount: number;
   ageDays: number;
+  adminEditingCount?: number;
+  adminReworkCount?: number;
   matchedSerials?: string[];
 };
 

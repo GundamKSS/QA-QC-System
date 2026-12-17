@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { getCurrentUser } = vi.hoisted(() => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUser }));
 
+import { AuthStateUnavailableError } from "@/lib/auth/errors";
 import { guardApi } from "@/lib/api/guard";
 
 const head = { id: "11", employeeCode: "TRW0001", fullName: "หัวหน้า QC", roles: ["QC_HEAD"], mustChangePassword: false };
@@ -74,5 +75,21 @@ describe("guardApi", () => {
   it("takes any signed-in user when no page is named", async () => {
     getCurrentUser.mockResolvedValue({ ...head, roles: ["QC_INSPECTOR"] });
     expect(await guardApi(post())).toHaveProperty("user");
+  });
+
+  it("answers 503 without redirectTo when DB account verification is unavailable", async () => {
+    const cause = Object.assign(new Error("connect ECONNREFUSED"), {
+      name: "ConnectionError",
+      code: "ECONNREFUSED",
+    });
+    getCurrentUser.mockRejectedValue(new AuthStateUnavailableError(cause));
+    const guard = await guardApi(post(), { page: "plan-open", returnTo: "/plans/new" });
+    if (!("response" in guard)) throw new Error("expected a response");
+    expect(guard.response.status).toBe(503);
+    expect(guard.response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(guard.response.headers.get("Set-Cookie")).toBeNull();
+    const body = await guard.response.json();
+    expect(body).toMatchObject({ status: "error" });
+    expect(body.redirectTo).toBeUndefined();
   });
 });

@@ -47,6 +47,7 @@ const ACTION_LABELS: Record<string, string> = {
   "work_order.cancel": "ยกเลิกใบงาน",
   "unit_inspection.claim": "เริ่มตรวจเครื่อง (Claim Serial)",
   "unit_inspection.cancel_claim": "ยกเลิก/พักการตรวจเครื่อง",
+  "unit_inspection.correct": "แอดมินแก้ไขเช็กลิสต์ QC",
   "unit_inspection.submit": "บันทึกผลตรวจเครื่องเสร็จสิ้น",
   "unit_inspection.rework": "บันทึกผลตรวจซ้ำ (Rework)",
   "qa.set_aql_level": "กำหนดระดับสุ่มตรวจ AQL",

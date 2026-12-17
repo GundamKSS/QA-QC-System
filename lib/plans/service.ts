@@ -351,6 +351,7 @@ export type SubmitToQaOutcome =
   | { kind: "no_work_orders" }
   | { kind: "quota_not_met"; qcDone: number; qcRequired: number }
   | { kind: "rework_pending"; reworkCount: number }
+  | { kind: "admin_editing_pending"; editingCount: number }
   | { kind: "work_orders_incomplete"; incompleteWorkOrders: IncompleteWorkOrderInfo[] }
   | { kind: "invalid_status"; status: PlanStatus }
   | { kind: "changed" };
@@ -385,8 +386,11 @@ export async function submitPlanToQa(
     return { kind: "quota_not_met", qcDone: plan.qcDoneTotal, qcRequired: plan.qcRequired };
   }
 
-  // 2. Overall rework check: no open rework on any machine
+  // 2. Overall rework & Admin active edit check
   const summary = await inspectionStore.getPlanInspectionSummary(input.planId);
+  if ((summary.adminEditingCount ?? 0) > 0) {
+    return { kind: "admin_editing_pending", editingCount: summary.adminEditingCount ?? 1 };
+  }
   if (summary.reworkCount > 0) {
     return { kind: "rework_pending", reworkCount: summary.reworkCount };
   }

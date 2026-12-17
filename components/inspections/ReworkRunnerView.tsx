@@ -52,26 +52,41 @@ type Props = {
  */
 export function ReworkRunnerView({ details, inspectorName }: Props) {
   const router = useRouter();
-  const { inspection, planNo, modelCode, description, failedItems, template, previousAnswers = {} } = details;
+  const { inspection, planNo, modelCode, description, failedItems, template, previousAnswers = {}, adminOrder } = details;
   const nextRoundNo = inspection.roundNo + 1;
   const resolvedInspectorName = inspectorName || inspection.inspectorName || "ผู้ตรวจ";
   const photoDraftKey = `rework_${inspection.id}`;
 
-  // Build the complete items list from template or fallback to failedItems
+  // Build the complete items list from template, failedItems, or previousAnswers fallback
   const allItems: InspectionItem[] = useMemo(() => {
     if (template?.items && template.items.length > 0) {
       return template.items;
     }
-    return failedItems.map((f) => ({
-      id: f.itemId,
-      seq: f.seq,
-      topicCode: f.topicCode,
-      title: f.title,
-      videoRule: f.videoRule,
-      inputType: "PASS_FAIL" as const,
-      isRequired: true,
-    }));
-  }, [template, failedItems]);
+    if (failedItems.length > 0) {
+      return failedItems.map((f) => ({
+        id: f.itemId,
+        seq: f.seq,
+        topicCode: f.topicCode,
+        title: f.title,
+        videoRule: f.videoRule,
+        inputType: "PASS_FAIL" as const,
+        isRequired: true,
+      }));
+    }
+    return Object.keys(previousAnswers)
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0)
+      .sort((a, b) => a - b)
+      .map((itemId, idx) => ({
+        id: itemId,
+        seq: idx + 1,
+        topicCode: null,
+        title: `หัวข้อตรวจที่ ${idx + 1}`,
+        videoRule: "NONE" as const,
+        inputType: "PASS_FAIL" as const,
+        isRequired: true,
+      }));
+  }, [template, failedItems, previousAnswers]);
 
   const failedItemMap = useMemo(
     () => new Map(failedItems.map((fi) => [fi.itemId, fi])),
@@ -440,12 +455,45 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
     <div className="min-w-0 w-full max-w-3xl mx-auto p-4 sm:p-6 space-y-6 pb-28">
       {/* Top App Bar & Context Header */}
       <header className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <AppBack href="/jobs">กลับไปงานของฉัน</AppBack>
-          <span className="rounded-full border border-fail/60 bg-fail/10 px-2.5 py-0.5 text-xs font-semibold text-fail">
-            ตรวจแก้ไข Rework (รอบ {nextRoundNo})
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+              adminOrder
+                ? "border-ember-500/70 bg-ember-500/15 text-ember-300"
+                : "border-fail/60 bg-fail/10 text-fail"
+            }`}
+          >
+            {adminOrder
+              ? `${adminOrder.label} (รอบ ${nextRoundNo})`
+              : `ตรวจแก้ไข Rework (รอบ ${nextRoundNo})`}
           </span>
         </div>
+
+        {adminOrder && (
+          <div className="rounded-panel border border-ember-500/60 bg-ember-500/10 p-3.5 text-xs space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-ember-300">
+                คำสั่งตรวจซ้ำจาก Admin ({adminOrder.actorName})
+              </span>
+              {adminOrder.assignedInspectorName && (
+                <span className="text-[11px] text-ti-300">
+                  มอบหมายให้: <strong className="text-ti-100">{adminOrder.assignedInspectorName}</strong>
+                </span>
+              )}
+            </div>
+            {adminOrder.reason && (
+              <p className="text-ti-100 leading-relaxed whitespace-pre-wrap break-words">
+                เหตุผล / สิ่งที่ต้องตรวจเช็ค: {adminOrder.reason}
+              </p>
+            )}
+            {failedItems.length === 0 && (
+              <p className="text-[11px] text-amber-300">
+                กรุณาตรวจสอบยืนยันทุกหัวข้อเช็กลิสต์อีกครั้ง และถ่ายรูปยืนยันรอบตัวเครื่องก่อนกดส่งผล
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="rounded-panel border border-carbon-700 bg-carbon-800 p-4 space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

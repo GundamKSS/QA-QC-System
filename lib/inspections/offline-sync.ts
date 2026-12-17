@@ -135,7 +135,13 @@ export function readOfflineInspections(): Record<string, StoredInspection> {
 
 export function finishOfflineInspection(id: string, status: "CANCELLED" | "COMPLETED") {
   const inspection = getOfflineInspection(id);
-  if (inspection) persistClaim({ inspection: { ...inspection, status }, pending: null, employeeCode: employeeCode() });
+  if (!inspection) return;
+  const existing = localClaims().find((record) => record.inspection.id.toLowerCase() === id.toLowerCase());
+  persistClaim({
+    inspection: { ...inspection, status },
+    pending: null,
+    employeeCode: existing?.employeeCode ?? employeeCode(),
+  });
 }
 
 export function getOfflineInspection(id: string): StoredInspection | null {
@@ -190,7 +196,12 @@ export function enqueueOfflineClaim(input: {
   serialMotor?: string | null;
   serialEntryMode: SerialEntryMode;
   inspectionNo?: number;
+  employeeCode?: string;
 }): StoredInspection {
+  const owner = (input.employeeCode ?? employeeCode())?.trim();
+  if (!owner) {
+    throw new Error("ไม่พบรหัสผู้ตรวจสำหรับบันทึกคิวออฟไลน์");
+  }
   const id = input.inspectionId ?? newInspectionId();
   const nowIso = new Date().toISOString();
   const role = input.role;
@@ -206,7 +217,7 @@ export function enqueueOfflineClaim(input: {
     serialMotor: input.serialMotor ?? null,
     serialEntryMode: input.serialEntryMode,
     createdAt: nowIso,
-    employeeCode: employeeCode(),
+    employeeCode: owner,
   };
 
   const outbox = readOfflineOutbox();
@@ -317,7 +328,14 @@ export async function processOutboxGradually(): Promise<void> {
   try {
     let failure: string | null = null;
     for (const item of initialOutbox) {
-      if (item.employeeCode && item.employeeCode !== employeeCode()) {
+      const owner = item.employeeCode?.trim();
+      if (!owner) {
+        failure = `${item.serialPump} · ไม่พบรหัสเจ้าของรายการออฟไลน์รุ่นเก่า เก็บไว้เพื่อตรวจสอบก่อนส่ง`;
+        needsReview.set(item.id, failure);
+        continue;
+      }
+      const currentOwner = employeeCode()?.trim();
+      if (!currentOwner || owner !== currentOwner) {
         failure = "มีรายการรอส่งของผู้ตรวจอีกบัญชี กรุณาเข้าสู่ระบบด้วยบัญชีเดิม";
         continue;
       }
@@ -332,7 +350,8 @@ export async function processOutboxGradually(): Promise<void> {
       try {
         const res = await claimUnitApi({
           inspectionId: item.id,
-          employeeCode: item.employeeCode,
+          employeeCode: owner,
+          offlineSync: true,
           planId: item.planId,
           workOrderId: item.workOrderId,
           role: item.role,

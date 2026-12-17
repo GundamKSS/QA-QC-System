@@ -17,6 +17,7 @@ type Props = {
   onSelectStep: (targetIndex: number) => void;
   onBlockedJump?: (reason: string) => void;
   compact?: boolean;
+  review?: boolean;
   expanded?: boolean;
 };
 
@@ -36,6 +37,7 @@ export function StepPillsTrack({
   onSelectStep,
   onBlockedJump,
   compact = false,
+  review = false,
   expanded = true,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -44,7 +46,7 @@ export function StepPillsTrack({
   const shakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reducedMotion = useReducedMotion();
 
-  const maxUnlocked = maxUnlockedIndex ?? maxUnlockedStepIndex(items, answers);
+  const maxUnlocked = review ? items.length - 1 : maxUnlockedIndex ?? maxUnlockedStepIndex(items, answers);
 
   // Auto-scroll track to keep the current active step centered
   useEffect(() => {
@@ -75,6 +77,10 @@ export function StepPillsTrack({
   function handlePillClick(targetIndex: number) {
     if (targetIndex === currentIndex) return;
 
+    if (review) {
+      onSelectStep(targetIndex);
+      return;
+    }
     const check = canJumpToStep(items, answers, currentIndex, targetIndex, { maxUnlocked });
     if (!check.allowed) {
       setShakingIndex(targetIndex);
@@ -103,7 +109,7 @@ export function StepPillsTrack({
         {items.map((item, idx) => {
           const stepNum = idx + 1;
           const answer = answers[item.id];
-          const isDone = isItemDone(item, answer);
+          const isDone = review ? Boolean(answer?.status) : isItemDone(item, answer);
           const isFail = answer?.status === "FAIL";
           const isNA = answer?.status === "NA";
           const isNormalDone = isDone && !isFail && !isNA;

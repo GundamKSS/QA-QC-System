@@ -1,7 +1,13 @@
 import { parseOverviewRules } from "@/lib/inspections/overview-rules";
 import "server-only";
 import { hasDraftColumns } from "@/lib/db/inspection-drafts";
-import { reworkFixDescription } from "@/lib/inspections/rework";
+import { reworkFixDescription, reworkResult } from "@/lib/inspections/rework";
+import {
+  parseAdminEditingFlag,
+  parseAdminOrderFlag,
+  resolveUnitAdminStatus,
+  type AdminOrderCompletedFlag,
+} from "@/lib/inspections/correction";
 import { completeCorrectionFlags, parseReturnedForCorrection } from "@/lib/reports/workflow-rules";
 import { getPool, sql } from "./pool";
 import { parseStoredInspectionDraft, type StoredInspectionDraft } from "@/lib/inspections/draft";
@@ -1626,7 +1632,23 @@ export function createSqlInspectionStore(): InspectionStore {
       `;
       if (inspectorId && /^\d+$/.test(String(inspectorId))) {
         req.input("inspectorId", sql.BigInt, Number(inspectorId));
-        where += ` AND ui.inspector_id = @inspectorId`;
+        where += `
+          AND (
+            ui.inspector_id = @inspectorId
+            OR TRY_CAST(JSON_VALUE(CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags END, '$.adminOrder.assignedInspectorId') AS BIGINT) = @inspectorId
+            OR (
+              ui.flags LIKE N'%"adminOrder"%'
+              AND EXISTS (
+                SELECT 1 FROM dbo.work_order_assignees wa
+                 WHERE wa.work_order_id = COALESCE(
+                         TRY_CONVERT(UNIQUEIDENTIFIER, JSON_VALUE(CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags END, '$.adminOrder.qcWorkOrderId')),
+                         ui.work_order_id
+                       )
+                   AND wa.user_id = @inspectorId
+              )
+            )
+          )
+        `;
       }
 
       const res = await req.query<{
@@ -1643,6 +1665,7 @@ export function createSqlInspectionStore(): InspectionStore {
         submitted_at: string | null;
         inspector_id: string;
         inspector_name: string;
+        flags: string | null;
         failed_item_count: number;
         defect_names: string | null;
       }>(`
@@ -1660,6 +1683,7 @@ export function createSqlInspectionStore(): InspectionStore {
           CONVERT(VARCHAR(33), ui.submitted_at, 126) AS submitted_at,
           CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
           COALESCE(u.full_name, u.employee_code, '') AS inspector_name,
+          ui.flags,
           (
             SELECT COUNT(DISTINCT ir.item_id)
               FROM dbo.item_results ir
@@ -1678,26 +1702,34 @@ export function createSqlInspectionStore(): InspectionStore {
         LEFT JOIN dbo.models m ON m.id = p.model_id
         LEFT JOIN dbo.users u ON u.id = ui.inspector_id
         ${where}
-        ORDER BY ui.submitted_at DESC
+        ORDER BY ui.updated_at DESC, ui.submitted_at DESC
       `);
 
-      return res.recordset.map((row) => ({
-        id: row.id,
-        workOrderId: row.work_order_id,
-        woNo: row.wo_no,
-        planId: Number(row.plan_id),
-        planNo: row.plan_no,
-        modelCode: row.model_code,
-        description: row.description,
-        serialPump: row.serial_pump,
-        roundNo: row.round_no,
-        failedItemCount: Number(row.failed_item_count || 0),
-        defectNames: row.defect_names || null,
-        role: row.role,
-        submittedAt: row.submitted_at,
-        inspectorId: row.inspector_id,
-        inspectorName: row.inspector_name,
-      }));
+      return res.recordset.map((row) => {
+        const adminStatus = resolveUnitAdminStatus(row.flags, {
+          hasChildInspection: false,
+          action: "REWORK",
+        });
+        const adminOrder = adminStatus?.phase === "REWORK_PENDING" ? adminStatus : null;
+        return {
+          id: row.id,
+          workOrderId: adminOrder?.qcWorkOrderId || row.work_order_id,
+          woNo: adminOrder?.qcWoNo || row.wo_no,
+          planId: Number(row.plan_id),
+          planNo: row.plan_no,
+          modelCode: row.model_code,
+          description: row.description,
+          serialPump: row.serial_pump,
+          roundNo: row.round_no,
+          failedItemCount: Number(row.failed_item_count || 0),
+          defectNames: row.defect_names || null,
+          role: row.role,
+          submittedAt: row.submitted_at,
+          inspectorId: adminOrder?.assignedInspectorId || row.inspector_id,
+          inspectorName: adminOrder?.assignedInspectorName || row.inspector_name,
+          ...(adminOrder ? { adminOrder } : {}),
+        };
+      });
     },
 
     async getReworkDetails(inspectionId: string): Promise<ReworkDetails | null> {
@@ -1716,7 +1748,7 @@ export function createSqlInspectionStore(): InspectionStore {
                  CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
                  COALESCE(u.full_name, u.employee_code) AS inspector_name,
                  ui.started_at, ui.submitted_at,
-                 ui.result, ui.action, ui.suggested_action, ui.status,
+                 ui.result, ui.action, ui.suggested_action, ui.status, ui.flags,
                  COALESCE(p.plan_no, '') AS plan_no,
                  COALESCE(m.code, '') AS model_code,
                  p.description
@@ -1909,6 +1941,11 @@ export function createSqlInspectionStore(): InspectionStore {
         console.error("Failed to load template for rework", r.plan_id, r.role, err);
       }
 
+      const adminStatus = resolveUnitAdminStatus(r.flags, {
+        hasChildInspection: false,
+        action: r.action,
+      });
+
       return {
         inspection: stored,
         planNo: r.plan_no,
@@ -1917,6 +1954,7 @@ export function createSqlInspectionStore(): InspectionStore {
         failedItems,
         template,
         previousAnswers,
+        ...(adminStatus?.phase === "REWORK_PENDING" ? { adminOrder: adminStatus } : {}),
       };
     },
 
@@ -1932,10 +1970,15 @@ export function createSqlInspectionStore(): InspectionStore {
       try {
         const inspectRes = await new sql.Request(transaction)
           .input("id", sql.UniqueIdentifier, input.parentInspectionId)
+          .input("submittingInspector", sql.BigInt, Number(inspectorId))
           .query(`
             SELECT id, plan_id, work_order_id, role, cycle_no, round_no, inspection_no,
                    serial_pump, serial_motor, serial_supplier, serial_entry_mode, entry_mode,
-                   template_version_id, status, action
+                   template_version_id, status, action, flags,
+                   COALESCE(
+                     (SELECT COALESCE(NULLIF(LTRIM(RTRIM(full_name)), N''), employee_code) FROM dbo.users WHERE id = @submittingInspector),
+                     N'ผู้ตรวจ QC'
+                   ) AS submitting_inspector_name
               FROM dbo.unit_inspections WITH (UPDLOCK, ROWLOCK)
              WHERE id = @id
           `);
@@ -1950,10 +1993,23 @@ export function createSqlInspectionStore(): InspectionStore {
           return { kind: "not_in_progress", message: "รายการตรวจนี้ไม่ได้อยู่ในสถานะส่งซ่อม (Rework)" };
         }
 
-        const allPassed = Object.values(input.answers).every((a) => a.status === "NORMAL" || a.status === "NA");
-        const result = allPassed ? "PASS" : "NOT_PASSED";
+        const result = reworkResult(input.answers);
+        const allPassed = result === "PASS";
         const action = allPassed ? null : (input.decision ?? "REWORK");
         const nextRoundNo = parent.round_no + 1;
+        const parentAdminOrder = parseAdminOrderFlag(parent.flags);
+        const childFlags =
+          parentAdminOrder?.kind === "REWORK"
+            ? JSON.stringify({
+                adminOrderCompleted: {
+                  orderedBy: parentAdminOrder.orderedBy,
+                  orderedAt: parentAdminOrder.orderedAt,
+                  reason: parentAdminOrder.reason,
+                  completedBy: String(parent.submitting_inspector_name ?? "ผู้ตรวจ QC"),
+                  completedAt: new Date().toISOString(),
+                } satisfies AdminOrderCompletedFlag,
+              })
+            : null;
 
         const insertRes = await new sql.Request(transaction)
           .input("planId", sql.BigInt, parent.plan_id)
@@ -1972,19 +2028,20 @@ export function createSqlInspectionStore(): InspectionStore {
           .input("inspectorId", sql.BigInt, Number(inspectorId))
           .input("result", sql.VarChar(16), result)
           .input("action", sql.VarChar(10), action)
+          .input("flags", sql.NVarChar(sql.MAX), childFlags)
           .query(`
             INSERT INTO dbo.unit_inspections (
               plan_id, work_order_id, role, cycle_no, round_no, parent_inspection_id, inspection_no,
               serial_pump, serial_motor, serial_supplier, serial_entry_mode, entry_mode,
               template_version_id, inspector_id, started_at, submitted_at, result, action,
-              suggested_action, status, created_by, updated_by
+              suggested_action, flags, status, created_by, updated_by
             )
             OUTPUT INSERTED.id
             VALUES (
               @planId, @workOrderId, @role, @cycleNo, @roundNo, @parentId, @inspectionNo,
               @serialPump, @serialMotor, @serialSupplier, @serialEntryMode, @entryMode,
               @templateVersionId, @inspectorId, SYSUTCDATETIME(), SYSUTCDATETIME(), @result, @action,
-              @action, 'COMPLETED', @inspectorId, @inspectorId
+              @action, @flags, 'COMPLETED', @inspectorId, @inspectorId
             )
           `);
 
@@ -2097,29 +2154,88 @@ export function createSqlInspectionStore(): InspectionStore {
           await insertUnitPhotos(transaction, String(childId), input.unitPhotos, inspectorId);
         }
 
-        await new sql.Request(transaction)
-          .input("workOrderId", sql.UniqueIdentifier, parent.work_order_id)
-          .query(`
-            UPDATE dbo.work_orders
-               SET status = 'SUBMITTED', updated_at = SYSUTCDATETIME()
-             WHERE id = @workOrderId
-               AND status = 'IN_PROGRESS'
-               AND type = 'QC'
-               AND qty_done >= qty_need
-               AND NOT EXISTS (
-                 SELECT 1 FROM dbo.unit_inspections ui
-                  WHERE ui.work_order_id = @workOrderId
-                    AND ui.status = 'COMPLETED'
-                    AND ui.result = 'NOT_PASSED'
-                    AND ui.action = 'REWORK'
-                    AND NOT EXISTS (
-                      SELECT 1 FROM dbo.unit_inspections child
-                       WHERE child.parent_inspection_id = ui.id
-                         AND child.status = 'COMPLETED'
-                         AND child.result IN ('PASS', 'CONCESSION')
-                    )
-               );
-          `);
+        const targetQcWoId = parentAdminOrder?.qcWorkOrderId ?? parent.work_order_id;
+        if (targetQcWoId) {
+          await new sql.Request(transaction)
+            .input("workOrderId", sql.UniqueIdentifier, targetQcWoId)
+            .query(`
+              UPDATE dbo.work_orders
+                 SET status = 'SUBMITTED', updated_at = SYSUTCDATETIME()
+               WHERE id = @workOrderId
+                 AND status = 'IN_PROGRESS'
+                 AND type = 'QC'
+                 AND qty_done >= qty_need
+                 AND NOT EXISTS (
+                   SELECT 1 FROM dbo.unit_inspections ui
+                    WHERE (
+                            ui.work_order_id = @workOrderId
+                            OR TRY_CONVERT(UNIQUEIDENTIFIER, JSON_VALUE(CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags END, '$.adminOrder.qcWorkOrderId')) = @workOrderId
+                          )
+                      AND ui.status = 'COMPLETED'
+                      AND ui.result = 'NOT_PASSED'
+                      AND ui.action = 'REWORK'
+                      AND NOT EXISTS (
+                        SELECT 1 FROM dbo.unit_inspections child
+                         WHERE child.parent_inspection_id = ui.id
+                           AND child.status IN ('COMPLETED', 'IN_PROGRESS')
+                      )
+                 );
+            `);
+        }
+
+        // If this resolved an Admin-ordered Rework and zero pending reworks / returns remain on the plan,
+        // restore the plan's previous review/QA status (mapping COMPLETED -> REPORT_REVIEW so QA Head / Report Review can sign off).
+        const mappedRestoreStatus =
+          parentAdminOrder?.previousPlanStatus === "COMPLETED"
+            ? "REPORT_REVIEW"
+            : parentAdminOrder?.previousPlanStatus;
+        if (
+          action !== "REWORK" &&
+          parentAdminOrder?.kind === "REWORK" &&
+          mappedRestoreStatus &&
+          ["QC_REVIEW", "QA_PENDING", "QA_IN_PROGRESS", "REPORT_REVIEW"].includes(
+            mappedRestoreStatus,
+          )
+        ) {
+          const restoreReason = `ตรวจซ้ำ Rework ตามคำสั่ง Admin เครื่อง ${parent.serial_pump} เสร็จสิ้น (${result}) — คืนสถานะแผนสู่ ${mappedRestoreStatus}`.slice(
+            0,
+            400,
+          );
+          await new sql.Request(transaction)
+            .input("planId", sql.BigInt, parent.plan_id)
+            .input("restoreStatus", sql.VarChar(16), mappedRestoreStatus)
+            .input("inspectorId", sql.BigInt, Number(inspectorId))
+            .input("reason", sql.NVarChar(400), restoreReason)
+            .query(`
+              IF NOT EXISTS (
+                SELECT 1 FROM dbo.unit_inspections ui
+                 WHERE ui.plan_id = @planId
+                   AND (
+                     (ui.status = 'COMPLETED' AND ui.result = 'NOT_PASSED' AND ui.action = 'REWORK'
+                       AND NOT EXISTS (
+                         SELECT 1 FROM dbo.unit_inspections c
+                          WHERE c.parent_inspection_id = ui.id AND c.status IN ('COMPLETED', 'IN_PROGRESS')
+                       ))
+                     OR (ui.status = 'IN_PROGRESS' AND ui.flags LIKE N'%"returnedForCorrection"%')
+                   )
+              )
+              BEGIN
+                DECLARE @cur VARCHAR(16);
+                SELECT @cur = status FROM dbo.plans WHERE id = @planId;
+                IF @cur = 'QC_IN_PROGRESS' AND @cur <> @restoreStatus
+                BEGIN
+                  UPDATE dbo.plans
+                     SET status = @restoreStatus,
+                         updated_at = SYSUTCDATETIME(),
+                         updated_by = @inspectorId
+                   WHERE id = @planId;
+
+                  INSERT INTO dbo.plan_status_history (plan_id, from_status, to_status, by_user_id, reason)
+                  VALUES (@planId, @cur, @restoreStatus, @inspectorId, @reason);
+                END
+              END
+            `);
+        }
 
         await transaction.commit();
 
@@ -2161,12 +2277,19 @@ export function createSqlInspectionStore(): InspectionStore {
       const res = await pool
         .request()
         .input("planId", sql.BigInt, planId)
-        .query(`
+        .query<{
+          pass_count: number;
+          rework_count: number;
+          reject_count: number;
+          in_progress_count: number;
+          admin_rework_count: number;
+        }>(`
           SELECT
             COUNT(CASE WHEN ui.result = 'PASS' THEN 1 END) AS pass_count,
             COUNT(CASE WHEN ui.result = 'NOT_PASSED' AND ui.action = 'REWORK' AND child.parent_inspection_id IS NULL THEN 1 END) AS rework_count,
             COUNT(CASE WHEN ui.result = 'NOT_PASSED' AND ui.action = 'REJECT' THEN 1 END) AS reject_count,
-            COUNT(CASE WHEN ui.status = 'IN_PROGRESS' THEN 1 END) AS in_progress_count
+            COUNT(CASE WHEN ui.status = 'IN_PROGRESS' THEN 1 END) AS in_progress_count,
+            COUNT(CASE WHEN ui.result = 'NOT_PASSED' AND ui.action = 'REWORK' AND child.parent_inspection_id IS NULL AND ui.flags LIKE N'%"adminOrder"%' THEN 1 END) AS admin_rework_count
           FROM dbo.unit_inspections ui
           LEFT JOIN (
             SELECT DISTINCT parent_inspection_id
@@ -2176,12 +2299,32 @@ export function createSqlInspectionStore(): InspectionStore {
           WHERE ui.plan_id = @planId AND ui.status <> 'CANCELLED'
         `);
 
-      const row = res.recordset[0] ?? {};
+      const flagsRes = await pool
+        .request()
+        .input("planId", sql.BigInt, planId)
+        .query<{ flags: string | null }>(`
+          SELECT flags FROM dbo.unit_inspections
+           WHERE plan_id = @planId AND status = 'COMPLETED' AND flags LIKE N'%"adminEditing"%'
+        `);
+      const now = new Date();
+      const adminEditingCount = flagsRes.recordset.filter((r) =>
+        Boolean(parseAdminEditingFlag(r.flags, now)),
+      ).length;
+
+      const row = res.recordset[0] ?? {
+        pass_count: 0,
+        rework_count: 0,
+        reject_count: 0,
+        in_progress_count: 0,
+        admin_rework_count: 0,
+      };
       return {
         passCount: Number(row.pass_count ?? 0),
         reworkCount: Number(row.rework_count ?? 0),
         rejectCount: Number(row.reject_count ?? 0),
         inProgressCount: Number(row.in_progress_count ?? 0),
+        adminEditingCount,
+        adminReworkCount: Number(row.admin_rework_count ?? 0),
       };
     },
 
@@ -2209,6 +2352,12 @@ export function createSqlInspectionStore(): InspectionStore {
             CONVERT(VARCHAR(33), ui.started_at, 126) AS started_at,
             CONVERT(VARCHAR(33), ui.submitted_at, 126) AS submitted_at,
             ui.status,
+            ui.flags,
+            CAST(CASE WHEN EXISTS (
+              SELECT 1 FROM dbo.unit_inspections child
+               WHERE child.parent_inspection_id = ui.id
+                 AND child.status IN ('COMPLETED', 'IN_PROGRESS')
+            ) THEN 1 ELSE 0 END AS BIT) AS has_child,
             (
               SELECT COUNT(DISTINCT ir.item_id)
                 FROM dbo.item_results ir
@@ -2248,6 +2397,10 @@ export function createSqlInspectionStore(): InspectionStore {
         status: row.status as "IN_PROGRESS" | "COMPLETED" | "CANCELLED",
         failedItemCount: Number(row.failed_count ?? 0),
         defectNames: row.defect_names ? String(row.defect_names) : null,
+        adminStatus: resolveUnitAdminStatus(row.flags ? String(row.flags) : null, {
+          hasChildInspection: Boolean(row.has_child),
+          action: row.failure_decision ? String(row.failure_decision) : null,
+        }),
       }));
     },
 

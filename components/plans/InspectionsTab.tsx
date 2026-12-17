@@ -9,6 +9,7 @@ import { dateText, when } from "./PlanBits";
 
 type Props = {
   planId: number;
+  canCorrect: boolean;
 };
 
 type InspectionPayload = {
@@ -18,7 +19,7 @@ type InspectionPayload = {
 
 type FilterKey = "all" | "pass" | "rework" | "reject";
 
-export function InspectionsTab({ planId }: Props) {
+export function InspectionsTab({ planId, canCorrect }: Props) {
   const { data, loading, error, reload } = useApiRead<InspectionPayload>(`/api/plans/${planId}/inspections`);
   const [filter, setFilter] = useState<FilterKey>("all");
 
@@ -38,6 +39,15 @@ export function InspectionsTab({ planId }: Props) {
     if (filter === "reject") return item.result === "NOT_PASSED" && item.failureDecision === "REJECT";
     return true;
   });
+
+  const editButton = (item: PlanUnitInspectionItem) =>
+    canCorrect && item.status === "COMPLETED" && (
+      <Link href={`/inspections/${item.id}/correction?planId=${planId}`}
+        className="inline-flex min-h-9 items-center justify-center rounded-control border border-carbon-600 px-3 text-xs font-medium text-ti-100 hover:border-ember-400"
+        aria-label={`แก้ไขเช็กลิสต์ ${item.serialPump ?? item.woNo}`}>
+        แก้ไขเช็กลิสต์
+      </Link>
+    );
 
   return (
     <section aria-label="รายการตรวจในแผน" aria-busy={loading} className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
@@ -169,7 +179,7 @@ export function InspectionsTab({ planId }: Props) {
                       )}
                     </td>
                     <td className="px-3 py-2.5">
-                      <ResultBadge result={item.result} decision={item.failureDecision} status={item.status} />
+                      <ResultBadge result={item.result} decision={item.failureDecision} status={item.status} adminStatus={item.adminStatus} />
                     </td>
                     <td className="px-3 py-2.5 text-xs">
                       {item.defectNames ? (
@@ -184,7 +194,8 @@ export function InspectionsTab({ planId }: Props) {
                     <td className="px-3 py-2.5 text-xs text-ti-400">
                       {item.submittedAt ? when.format(new Date(item.submittedAt)) : dateText(item.startedAt)}
                     </td>
-                    <td className="px-3 py-2.5 text-right">
+                    <td className="space-y-2 px-3 py-2.5 text-right">
+                      {editButton(item)}
                       {needsRework && (
                         <Link
                           href={`/inspections/${item.id}/rework`}
@@ -221,7 +232,7 @@ export function InspectionsTab({ planId }: Props) {
                     </div>
                     {item.serialMotor && <p className="text-xs font-mono text-ti-400">Motor: {item.serialMotor}</p>}
                   </div>
-                  <ResultBadge result={item.result} decision={item.failureDecision} status={item.status} />
+                  <ResultBadge result={item.result} decision={item.failureDecision} status={item.status} adminStatus={item.adminStatus} />
                 </div>
                 <div className="flex items-center justify-between text-xs text-ti-400 border-t border-carbon-750 pt-2">
                   <span>ใบงาน: {item.woNo}</span>
@@ -236,6 +247,7 @@ export function InspectionsTab({ planId }: Props) {
                   <span>ผู้ตรวจ: {item.inspectorName}</span>
                   <span>{item.submittedAt ? when.format(new Date(item.submittedAt)) : dateText(item.startedAt)}</span>
                 </div>
+                {editButton(item)}
                 {item.result === "NOT_PASSED" && item.failureDecision === "REWORK" && (
                   <Link
                     href={`/inspections/${item.id}/rework`}
@@ -257,28 +269,59 @@ function ResultBadge({
   result,
   decision,
   status,
+  adminStatus,
 }: {
   result: "PASS" | "NOT_PASSED" | "CONCESSION" | null;
   decision: "REWORK" | "REJECT" | "CHOOSE" | null;
   status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+  adminStatus?: PlanUnitInspectionItem["adminStatus"];
 }) {
+  const adminBadge = adminStatus ? (
+    <span
+      title={
+        adminStatus.reason
+          ? `${adminStatus.actorName}: ${adminStatus.reason}`
+          : `ดำเนินการโดย ${adminStatus.actorName}`
+      }
+      className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+        adminStatus.phase === "EDITING"
+          ? "border-ember-500/60 bg-ember-500/20 text-ember-300 animate-pulse"
+          : adminStatus.phase === "REWORK_PENDING"
+            ? "border-fail/60 bg-fail/20 text-fail"
+            : adminStatus.phase === "REWORK_COMPLETED"
+              ? "border-pass/50 bg-pass/15 text-pass"
+              : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+      }`}
+    >
+      {adminStatus.label}
+    </span>
+  ) : null;
+
+  let mainBadge;
   if (status === "IN_PROGRESS") {
-    return <span className="inline-block rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">กำลังตรวจ...</span>;
-  }
-  if (result === "PASS") {
-    return <span className="inline-block rounded-full border border-pass/50 bg-pass/20 px-2 py-0.5 text-xs font-medium text-pass">ผ่าน</span>;
-  }
-  if (result === "CONCESSION") {
-    return <span className="inline-block rounded-full border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-xs font-medium text-amber-300">อนุโลม</span>;
-  }
-  if (result === "NOT_PASSED") {
+    mainBadge = <span className="inline-block rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">กำลังตรวจ...</span>;
+  } else if (result === "PASS") {
+    mainBadge = <span className="inline-block rounded-full border border-pass/50 bg-pass/20 px-2 py-0.5 text-xs font-medium text-pass">ผ่าน</span>;
+  } else if (result === "CONCESSION") {
+    mainBadge = <span className="inline-block rounded-full border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-xs font-medium text-amber-300">อนุโลม</span>;
+  } else if (result === "NOT_PASSED") {
     if (decision === "REWORK") {
-      return <span className="inline-block rounded-full border border-fail/50 bg-fail/20 px-2 py-0.5 text-xs font-medium text-fail">รอ Rework</span>;
+      mainBadge = adminStatus?.phase === "REWORK_PENDING" ? null : (
+        <span className="inline-block rounded-full border border-fail/50 bg-fail/20 px-2 py-0.5 text-xs font-medium text-fail">รอ Rework</span>
+      );
+    } else if (decision === "REJECT") {
+      mainBadge = <span className="inline-block rounded-full border border-carbon-600 bg-carbon-700 px-2 py-0.5 text-xs text-ti-300">✕ Reject</span>;
+    } else {
+      mainBadge = <span className="inline-block rounded-full border border-fail/50 bg-fail/20 px-2 py-0.5 text-xs font-medium text-fail">✕ ไม่ผ่าน</span>;
     }
-    if (decision === "REJECT") {
-      return <span className="inline-block rounded-full border border-carbon-600 bg-carbon-700 px-2 py-0.5 text-xs text-ti-300">✕ Reject</span>;
-    }
-    return <span className="inline-block rounded-full border border-fail/50 bg-fail/20 px-2 py-0.5 text-xs font-medium text-fail">✕ ไม่ผ่าน</span>;
+  } else {
+    mainBadge = <span className="inline-block rounded-full border border-carbon-600 px-2 py-0.5 text-xs text-ti-500">—</span>;
   }
-  return <span className="inline-block rounded-full border border-carbon-600 px-2 py-0.5 text-xs text-ti-500">—</span>;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {mainBadge}
+      {adminBadge}
+    </div>
+  );
 }

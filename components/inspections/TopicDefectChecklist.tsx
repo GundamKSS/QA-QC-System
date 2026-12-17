@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type {
   InspectionItem,
@@ -44,6 +44,11 @@ type Props = {
   checks: Record<string, DefectCheckChoice>;
   onChecksChange: (nextChecks: Record<string, DefectCheckChoice>, nextAnswer: ItemAnswer) => void;
   modelCode?: string;
+  correction?: {
+    lockChoices: boolean;
+    lockMeasurements: boolean;
+    renderCorrectionFields: (key: string, finding: SelectedDefect | undefined) => ReactNode;
+  };
   pressureSpecs?: {
     start?: number | null;
     stop?: number | null;
@@ -59,6 +64,7 @@ export function TopicDefectChecklist({
   onChecksChange,
   modelCode,
   pressureSpecs,
+  correction,
 }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
   const [modalDefectIdx, setModalDefectIdx] = useState<number | null>(null);
@@ -172,7 +178,7 @@ export function TopicDefectChecklist({
     const templateDefect = availableDefects[idx];
     if (!templateDefect) return;
     const key = defectRowKey(templateDefect, idx);
-    const promptForCapture = requiresDefectCapture(templateDefect, choice);
+    const promptForCapture = !correction && requiresDefectCapture(templateDefect, choice);
     if (checks[key] === choice) {
       triggerHaptic("tap");
       if (promptForCapture) openEvidence(idx);
@@ -209,7 +215,7 @@ export function TopicDefectChecklist({
     onChecksChange(nextChecks, nextAnswer);
     const firstCapture = availableDefects.findIndex((defect, idx) =>
       !checks[defectRowKey(defect, idx)] && requiresDefectCapture(defect, "PASS"));
-    if (firstCapture >= 0) {
+    if (!correction && firstCapture >= 0) {
       openEvidence(firstCapture);
       return;
     }
@@ -224,13 +230,13 @@ export function TopicDefectChecklist({
     if (!measurementConfig) return;
     const nextMap = { ...measurementValues, [fieldKey]: fieldValue };
     const formatted = formatStepMeasurements(measurementConfig, nextMap);
-    const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, formatted);
+    const nextAnswer = correction ? { ...answer, value: formatted } : deriveAnswer(checks, selectedDefects, answer.video, formatted);
     onChecksChange(checks, nextAnswer);
   }
 
   function handleDirectValueChange(rawValue: string) {
     const nextValue = rawValue.length > 0 ? rawValue : null;
-    const nextAnswer = deriveAnswer(checks, selectedDefects, answer.video, nextValue);
+    const nextAnswer = correction ? { ...answer, value: nextValue } : deriveAnswer(checks, selectedDefects, answer.video, nextValue);
     onChecksChange(checks, nextAnswer);
   }
 
@@ -247,7 +253,7 @@ export function TopicDefectChecklist({
     const nextDefects = selectedDefects.map((f) =>
       matchFinding(f, templateDefect) ? updater(f) : f,
     );
-    const nextAnswer = deriveAnswer(checks, nextDefects);
+    const nextAnswer = correction ? { ...answer, defects: nextDefects } : deriveAnswer(checks, nextDefects);
     onChecksChange(checks, nextAnswer);
   }
 
@@ -509,7 +515,7 @@ export function TopicDefectChecklist({
             เช็กแล้ว {checkedCount}/{availableDefects.length}
           </span>
         </p>
-        {checkedCount < availableDefects.length && (
+        {checkedCount < availableDefects.length && !correction?.lockChoices && (
           <button
             type="button"
             onClick={handlePassRemaining}
@@ -529,6 +535,7 @@ export function TopicDefectChecklist({
             choice === "NG" ? selectedDefects.find((f) => matchFinding(f, defect)) : undefined;
           const { photos, video, missingPhoto, missingVideo, missingValue, canTakePhoto, canTakeVideo } =
             getRowEvidence(defect, choice, finding);
+          const correctionFields = correction?.renderCorrectionFields(key, finding);
           const incomplete = !choice || missingPhoto || missingValue || missingVideo;
           const isConcession = defect.isConcession || defect.disposition === "CONCESSION";
 
@@ -606,7 +613,7 @@ export function TopicDefectChecklist({
                     </div>
 
                     {/* Evidence summary and dialog entry */}
-                    {(choice === "NG" || (choice === "PASS" && (canTakePhoto || canTakeVideo))) && (
+                    {!correctionFields && (choice === "NG" || (choice === "PASS" && (canTakePhoto || canTakeVideo))) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <EvidenceSummaryButton
                           photoCount={canTakePhoto ? photos.length : undefined}
@@ -633,12 +640,13 @@ export function TopicDefectChecklist({
                 {/* Right: Per-Defect Pass / NG / N/A Controls */}
                 <div className="shrink-0 rounded-xl border border-carbon-700/80 bg-carbon-800/90 p-1.5 space-y-1">
                   <p className="text-center text-[10px] font-medium text-ti-400">
-                    เลือกผลตรวจ (Pass, NG หรือ N/A)
+                    {correction?.lockChoices ? "ผลตรวจที่บันทึกไว้" : "เลือกผลตรวจ (Pass, NG หรือ N/A)"}
                   </p>
                   <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       aria-pressed={choice === "PASS"}
+                      disabled={correction?.lockChoices}
                       onClick={() => handlePickChoice(idx, "PASS")}
                       className={`min-h-11 min-w-0 rounded-lg border px-1 py-1 text-center sm:min-w-[4.5rem] sm:px-2 transition-all cursor-pointer touch-manipulation ${
                         choice === "PASS"
@@ -655,6 +663,7 @@ export function TopicDefectChecklist({
                     <button
                       type="button"
                       aria-pressed={choice === "NG"}
+                      disabled={correction?.lockChoices}
                       onClick={() => handlePickChoice(idx, "NG")}
                       className={`min-h-11 min-w-0 rounded-lg border px-1 py-1 text-center sm:min-w-[4.5rem] sm:px-2 transition-all cursor-pointer touch-manipulation ${
                         choice === "NG"
@@ -671,6 +680,7 @@ export function TopicDefectChecklist({
                     <button
                       type="button"
                       aria-pressed={choice === "NA"}
+                      disabled={correction?.lockChoices}
                       onClick={() => handlePickChoice(idx, "NA")}
                       className={`min-h-11 min-w-0 rounded-lg border px-1 py-1 text-center sm:min-w-[4.5rem] sm:px-2 transition-all cursor-pointer touch-manipulation ${
                         choice === "NA"
@@ -686,12 +696,13 @@ export function TopicDefectChecklist({
                   </div>
                 </div>
               </div>
+              {correctionFields}
             </li>
           );
         })}
       </ul>
 
-      {(requiresPhoto || requiresVideo || (!isAllNa && (overviewPhotos.length > 0 || Boolean(answer.video)))) && (
+      {!correction && (requiresPhoto || requiresVideo || (!isAllNa && (overviewPhotos.length > 0 || Boolean(answer.video)))) && (
         <div data-inspection-incomplete={missingTopicMedia ? "true" : undefined} tabIndex={-1} className="scroll-mt-16 space-y-2">
           <h3 className="text-sm font-semibold text-ti-100">{requiresPhoto || overviewPhotos.length ? "หลักฐานภาพรวมของหัวข้อ" : "วิดีโอหลักฐานของหัวข้อ"}</h3>
           <EvidenceCapture
@@ -777,13 +788,13 @@ export function TopicDefectChecklist({
                               className="size-full object-cover"
                             />
                           </button>
-                          <button
+                          {!correction && <button
                             type="button"
                             onClick={() => handleRemovePhoto(pIdx)}
                             className="flex h-8 w-full items-center justify-center rounded-lg bg-fail/15 text-xs font-bold text-fail hover:bg-fail/25 transition-colors cursor-pointer"
                           >
                             ลบรูป
-                          </button>
+                          </button>}
                         </div>
                       ))}
                     </div>
@@ -791,13 +802,13 @@ export function TopicDefectChecklist({
                     <div className="rounded-2xl border border-dashed border-fail/50 bg-fail/5 px-4 py-8 text-center space-y-1">
                       <p className={`text-sm font-semibold ${photoRequired ? "text-fail" : "text-ti-200"}`}>{photoRequired ? "ยังไม่มีรูปหลักฐาน" : "ถ่ายรูปเพิ่มได้ตามต้องการ"}</p>
                       <p className="text-xs text-ti-400">
-                        กดปุ่ม “ถ่ายรูปเพิ่ม” ด้านล่างเพื่อถ่ายรูปจุดที่ตรวจ
+                        {correction ? "รูปที่บันทึกไว้จะแสดงในหน้านี้" : "กดปุ่ม “ถ่ายรูปเพิ่ม” ด้านล่างเพื่อถ่ายรูปจุดที่ตรวจ"}
                       </p>
                     </div>
                   ))}
 
                   {/* Measured Value (if required by this defect) */}
-                  {!activePass && activeFinding && activeTemplateDefect.requiresValue && (
+                  {!activePass && activeFinding && (activeTemplateDefect.requiresValue || (correction && activeFinding.measuredValue != null)) && (
                     <div className="space-y-1.5 rounded-xl border border-cyan-500/45 bg-cyan-500/10 p-3">
                       <label className="block space-y-1">
                         <span className="text-xs font-bold text-cyan-700 dark:text-cyan-300">
@@ -810,6 +821,7 @@ export function TopicDefectChecklist({
                         </span>
                         <input
                           type="text"
+                          readOnly={correction?.lockMeasurements}
                           inputMode="decimal"
                           maxLength={100}
                           value={activeFinding.measuredValue ?? ""}
@@ -824,7 +836,7 @@ export function TopicDefectChecklist({
                   )}
 
                   {/* Disposition selector when CHOOSE */}
-                  {!activePass && activeFinding && activeTemplateDefect.disposition === "CHOOSE" && (
+                  {!correction && !activePass && activeFinding && activeTemplateDefect.disposition === "CHOOSE" && (
                     <div className="space-y-1.5">
                       <span className="text-xs font-semibold text-ti-300">การจัดการ</span>
                       <div className="grid grid-cols-2 gap-2">
@@ -855,7 +867,7 @@ export function TopicDefectChecklist({
 
                   {/* Video Capture / Preview */}
                   {missingVideo && <p className="text-xs font-semibold text-fail">ยังขาดวิดีโอหลักฐาน</p>}
-                  <EvidenceCapture
+                  {correction ? (video?.uri && <video src={video.uri} controls preload="none" className="w-full rounded-xl" />) : <EvidenceCapture
                     key={modalDefectIdx}
                     cameraLayout="defect"
                     photos={photos}
@@ -871,7 +883,7 @@ export function TopicDefectChecklist({
                       if (nextPhotos.length > photos.length && photo) handleSpotSnap(photo.uri);
                     }}
                     onVideoChange={(clip) => handleDefectVideoChange(activeTemplateDefect, clip)}
-                  />
+                  />}
                 </div>
               </div>
             </div>

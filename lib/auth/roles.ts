@@ -89,3 +89,7 @@ export function canInspectSide(roles: readonly Role[], side: "QC" | "QA", progra
   if (side === "QA") return roles.includes("QA_INSPECTOR") || roles.includes("QA_HEAD");
   return roles.includes("QC_INSPECTOR") || roles.includes("QC_HEAD");
 }
+
+export function canCorrectQcInspection(user: Pick<SessionUser, "roles" | "programRole">): boolean {
+  return user.programRole === "DEV" || user.roles.includes("ADMIN");
+}

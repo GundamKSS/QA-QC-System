@@ -141,7 +141,7 @@ async function sendReportEmail(
 ) {
   try {
     progress("prepare");
-    const loaded = await Promise.all(payload.planIds.map((id) => loadInspectionReport(id)));
+    const loaded = await Promise.all(payload.planIds.map((id) => payload.showCorrections ? loadInspectionReport(id, true) : loadInspectionReport(id)));
     const rawReports = loaded.filter((item): item is InspectionReportData => item !== null);
     if (rawReports.length === 0) {
       return apiError(404, "ไม่พบรายงานที่เลือกในระบบ", { at });
@@ -156,6 +156,7 @@ async function sendReportEmail(
     const originUrl = new URL(request.url).origin;
     const today = new Date().toISOString().slice(0, 10);
     const listItems = reports.map(toListItem);
+    const corrections = reports.flatMap((report) => report.qcCorrections ?? []);
     const rawAttachments: Array<{ name: string; contentType: string; buf: Buffer }> = [];
 
     const pdfAttachments: typeof rawAttachments = [];
@@ -179,7 +180,7 @@ async function sendReportEmail(
         pdfAttachments.push({
           name: safeFilename(`00_QA_QC_System_Reports_Summary_${today}`, "pdf"),
           contentType: PDF_MIME,
-          buf: await buildReportsIndexPdf(listItems),
+          buf: await buildReportsIndexPdf(listItems, corrections),
         });
         for (const rep of reports) {
           pdfAttachments.push({
@@ -212,7 +213,7 @@ async function sendReportEmail(
         rawAttachments.push({
           name: safeFilename(`00_QA_QC_System_Reports_Summary_${today}`, "xlsx"),
           contentType: XLSX_MIME,
-          buf: buildReportsIndexExcel(listItems),
+          buf: buildReportsIndexExcel(listItems, corrections),
         });
         for (const rep of reports) {
           rawAttachments.push({

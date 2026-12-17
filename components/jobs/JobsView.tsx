@@ -679,6 +679,17 @@ function Card({
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
           <span className="font-mono font-semibold text-ti-50">{job.woNo}</span>
+          {(job.adminEditingCount ?? 0) > 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-ember-500/60 bg-ember-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-ember-300 shrink-0">
+              <span className="size-1.5 rounded-full bg-ember-400 animate-pulse" aria-hidden="true" />
+              กำลังแก้ไขโดย Admin ({job.adminEditingCount})
+            </span>
+          )}
+          {(job.adminReworkCount ?? 0) > 0 && (
+            <span className="rounded-full border border-amber-500/70 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200 shadow-sm shrink-0">
+              รอตรวจซ้ำ Rework (คำสั่ง Admin){job.adminReworkCount! > 1 ? ` · ${job.adminReworkCount}` : ""}
+            </span>
+          )}
           {pendingRework > 0 && (
             <span className="rounded-full border border-fail/70 bg-fail/20 px-2.5 py-0.5 text-xs font-semibold text-ti-50 shadow-sm shrink-0">
               Rework ค้าง {pendingRework} เครื่อง
@@ -812,10 +823,13 @@ function Card({
 }
 
 function ReworkCard({ rework }: { rework: PendingReworkItem }) {
+  const adminOrder = rework.adminOrder;
   return (
     <li
       id={`rework-${rework.id}`}
-      className="min-w-0 scroll-mt-20 space-y-3 app-panel rounded-panel border border-fail/40 bg-carbon-800 p-3.5 sm:p-4"
+      className={`min-w-0 scroll-mt-20 space-y-3 app-panel rounded-panel border bg-carbon-800 p-3.5 sm:p-4 ${
+        adminOrder ? "border-ember-500/60 ring-1 ring-ember-500/20" : "border-fail/40"
+      }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -823,11 +837,17 @@ function ReworkCard({ rework }: { rework: PendingReworkItem }) {
             {rework.serialPump}
           </span>
           <span className="block text-xs text-ti-400 break-words">
-            ใบงาน {rework.woNo} · {rework.planNo}
+            ใบงาน {rework.woNo || "—"} · {rework.planNo}
           </span>
         </div>
-        <span className="shrink-0 whitespace-nowrap rounded-full border border-fail/70 bg-fail/20 px-2.5 py-0.5 text-xs font-semibold text-ti-50">
-          รอบ {rework.roundNo} (รอแก้)
+        <span
+          className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+            adminOrder
+              ? "border-ember-500/70 bg-ember-500/20 text-ember-300"
+              : "border-fail/70 bg-fail/20 text-ti-50"
+          }`}
+        >
+          {adminOrder ? adminOrder.label : `รอบ ${rework.roundNo} (รอแก้)`}
         </span>
       </div>
 
@@ -838,18 +858,36 @@ function ReworkCard({ rework }: { rework: PendingReworkItem }) {
         )}
       </p>
 
-      <div className="rounded-control border border-fail/40 bg-fail/10 p-2.5 space-y-1 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-ti-50">
-          <span className="text-fail">ไม่ผ่าน {rework.failedItemCount} หัวข้อ</span>
-          <span className="text-[11px] text-ti-400">จาก {rework.role}</span>
+      {adminOrder ? (
+        <div className="rounded-control border border-ember-500/45 bg-ember-500/10 p-2.5 space-y-1 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-ember-300">
+            <span>สั่งตรวจซ้ำโดย Admin ({adminOrder.actorName})</span>
+            <span className="text-[11px] text-ti-300">รอบ {rework.roundNo + 1}</span>
+          </div>
+          {adminOrder.reason && (
+            <p className="text-ti-100 line-clamp-2 break-words">เหตุผล: {adminOrder.reason}</p>
+          )}
+          {rework.failedItemCount > 0 && (
+            <p className="text-fail font-medium">
+              หัวข้อไม่ผ่าน {rework.failedItemCount} ข้อ
+              {rework.defectNames ? ` (${rework.defectNames})` : ""}
+            </p>
+          )}
         </div>
-        {rework.defectNames && (
-          <p className="text-ti-200 line-clamp-2 break-words">อาการ: {rework.defectNames}</p>
-        )}
-      </div>
+      ) : (
+        <div className="rounded-control border border-fail/40 bg-fail/10 p-2.5 space-y-1 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-1 font-semibold text-ti-50">
+            <span className="text-fail">ไม่ผ่าน {rework.failedItemCount} หัวข้อ</span>
+            <span className="text-[11px] text-ti-400">จาก {rework.role}</span>
+          </div>
+          {rework.defectNames && (
+            <p className="text-ti-200 line-clamp-2 break-words">อาการ: {rework.defectNames}</p>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-ti-400">
-        <span>ผู้ตรวจ: {rework.inspectorName}</span>
+        <span>{adminOrder ? `มอบหมาย: ${rework.inspectorName}` : `ผู้ตรวจ: ${rework.inspectorName}`}</span>
         {rework.submittedAt && (
           <span>{dateText(rework.submittedAt.slice(0, 10))}</span>
         )}
@@ -857,9 +895,13 @@ function ReworkCard({ rework }: { rework: PendingReworkItem }) {
 
       <Link
         href={`/inspections/${rework.id}/rework`}
-        className="flex min-h-11 w-full items-center justify-center rounded-control bg-fail hover:brightness-105 px-3 py-2 text-sm font-bold text-white transition-all shadow-sm active:scale-[0.99]"
+        className={`flex min-h-11 w-full items-center justify-center rounded-control px-3 py-2 text-sm font-bold transition-all shadow-sm active:scale-[0.99] ${
+          adminOrder
+            ? "app-primary-action bg-ember-500 hover:bg-ember-400 text-carbon-950"
+            : "bg-fail hover:brightness-105 text-white"
+        }`}
       >
-        ตรวจใหม่อีกครั้ง
+        {adminOrder ? "เข้าตรวจซ้ำตามคำสั่ง Admin" : "ตรวจใหม่อีกครั้ง"}
       </Link>
     </li>
   );

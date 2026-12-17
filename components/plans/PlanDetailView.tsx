@@ -26,6 +26,7 @@ type Props = {
   canEdit: boolean;
   /** `work-order` (QC Head, Admin): opens, re-assigns and cancels work orders. */
   canManageWork: boolean;
+  canCorrectInspection: boolean;
   /** QC Head / QA Head: may cancel a plan that already has inspection results. */
   isHead: boolean;
   /** Where this user's "ไปหน้า QA" links go (`lib/plans/qa-links`), or null to hide them (QC-only Head). */
@@ -39,7 +40,7 @@ type Props = {
  * on the page saves, so the header, the summary and the list move together. Switching tabs is a link: the address
  * changes, nothing is fetched again for the plan itself.
  */
-export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, isHead, qaHref }: Props) {
+export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, canCorrectInspection, isHead, qaHref }: Props) {
   const { collapse: collapseIsland } = useDynamicIslandActions();
   const { data, loading, error, reload } = usePlanDetail(planId);
   if (!data) return <Back>{error ? <LoadError message={error} onRetry={reload} /> : <div role="status" aria-label="กำลังโหลดแผน" className="app-panel h-72 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />}</Back>;
@@ -345,7 +346,7 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, is
 
         {tab === "info" && <InfoTab plan={plan} siblings={siblings} today={today} canEdit={canEdit} vendors={vendors} inspectionSummary={inspectionSummary} />}
         {tab === "work" && <WorkOrdersTab plan={plan} canManage={canManageWork} opened={opened} qaHref={qaHref} />}
-        {tab === "inspections" && <InspectionsTab planId={plan.id} />}
+        {tab === "inspections" && <InspectionsTab planId={plan.id} canCorrect={canCorrectInspection} />}
         {tab === "history" && <HistoryTab history={history} planId={plan.id} />}
       </div>
     </Back>

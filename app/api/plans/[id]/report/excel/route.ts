@@ -26,7 +26,8 @@ export async function GET(
   const scope: ReportScope = rawScope === "QC" || rawScope === "QA" ? rawScope : "ALL";
 
   try {
-    const report = await loadInspectionReport(planId);
+    const report = new URL(request.url).searchParams.get("showCorrections") === "1"
+      ? await loadInspectionReport(planId, true) : await loadInspectionReport(planId);
     if (!report) return apiError(404, PLAN_NOT_FOUND);
 
     const buffer = buildInspectionReportExcel(report, scope);

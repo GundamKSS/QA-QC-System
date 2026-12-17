@@ -13,6 +13,7 @@ vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured }));
 
 import { GET, POST } from "@/app/api/dev/impersonate/route";
 import { GET as GET_HANDOFF } from "@/app/api/dev/impersonate/handoff/route";
+import { AuthStateUnavailableError } from "@/lib/auth/errors";
 import { resetImpersonateHandoffStore } from "@/lib/auth/impersonate-handoff";
 
 const TEST_SECRET = randomBytes(32).toString("base64url");
@@ -184,5 +185,17 @@ describe("/api/dev/impersonate security & programRole preservation", () => {
     expect(invalid.status).toBe(401);
     expect(invalid.headers.get("content-type")).toContain("text/html");
     expect(mocks.createSession).not.toHaveBeenCalled();
+  });
+
+  it("returns 503 without clearing session when DB account verification fails", async () => {
+    mocks.getCurrentUser.mockRejectedValue(new AuthStateUnavailableError(new Error("db down")));
+    const getRes = await GET();
+    expect(getRes.status).toBe(503);
+    expect(getRes.headers.get("cache-control")).toContain("no-store");
+    expect(getRes.headers.get("set-cookie")).toBeNull();
+
+    const postRes = await POST(postReq({ employeeCode: "TRW1001" }));
+    expect(postRes.status).toBe(503);
+    expect(postRes.headers.get("set-cookie")).toBeNull();
   });
 });

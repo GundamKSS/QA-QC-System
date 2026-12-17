@@ -6,6 +6,7 @@ import { apiData, apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { actorIdOf, NO_ACCOUNT, PLAN_NOT_FOUND, planIdOf } from "@/lib/plans/api";
 import { loadInspectionReport, loadInspectionReportDetails, loadInspectionReportOverview, savePlanDefectSummaries } from "@/lib/reports/inspection-report";
+import { loadReportQcCorrections } from "@/lib/reports/qc-corrections";
 import { parseDefectSummaryPayload } from "@/lib/reports/metrics";
 
 const SUMMARY_EDITOR_ROLES = new Set([
@@ -32,19 +33,20 @@ export async function GET(
   if ("response" in guard) return guard.response;
   if (planId === null) return apiError(404, PLAN_NOT_FOUND);
 
-  const { section } = readQuery(request);
+  const { section, showCorrections } = readQuery(request);
   if (section !== undefined && section !== "overview" && section !== "details") {
     return apiError(422, "ส่วนของรายงานที่ระบุไม่ถูกต้อง");
   }
 
   try {
-    const loadReport = section === "overview"
-      ? loadInspectionReportOverview
-      : section === "details" ? loadInspectionReportDetails : loadInspectionReport;
-    const report = await loadReport(planId);
+    const report = section === "overview"
+      ? await loadInspectionReportOverview(planId)
+      : section === "details" ? await loadInspectionReportDetails(planId)
+        : showCorrections === "1" ? await loadInspectionReport(planId, true) : await loadInspectionReport(planId);
     if (!report) return apiError(404, PLAN_NOT_FOUND);
 
-    return apiData(report);
+    return apiData(section === "details" && showCorrections === "1"
+      ? { ...report, qcCorrections: await loadReportQcCorrections([planId]) } : report);
   } catch (error) {
     return dbFailure(error, "inspection report data");
   }

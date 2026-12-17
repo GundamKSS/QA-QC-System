@@ -3,7 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { authPolicy } from "@/lib/config/auth";
 import { dbConfigured } from "@/lib/db/config";
+import { isDbError } from "@/lib/db/errors";
 import { loadCentralUserState } from "@/lib/db/users";
+import { AuthStateUnavailableError } from "./errors";
 import { getLocalStore } from "./local-runtime";
 import { checkLocalRoles } from "./local-users";
 import { findUserById, mockAuthEnabled, toSessionUser } from "./mock-adapter";
@@ -29,7 +31,16 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   // 0. Field (LOCAL) users have no central profile: their record is the source of truth, so a
   //    deactivation or role change by an Admin takes effect on the very next request (docs/12 §2 R5).
   if (session.source === "LOCAL") {
-    const local = await getLocalStore().findById(session.id);
+    let local;
+    try {
+      local = await getLocalStore().findById(session.id);
+    } catch (error) {
+      if (isDbError(error)) {
+        console.error("[auth] failed to verify local user state", error.message);
+        throw new AuthStateUnavailableError(error);
+      }
+      throw error;
+    }
     if (!local || !local.isActive) return null;
     const { roles } = checkLocalRoles(local.roles);
     if (roles.length === 0) return null;
@@ -48,42 +59,31 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
     const sessionProgramRole = knownProgramRole(session.programRole);
     const cookieRoles = knownRoles(session.roles);
 
-    // DEV sees everything and every page
-    if (sessionProgramRole === "DEV") {
+    // When DB is configured in real mode, verify account status, programRole, and sub-roles
+    // against DB for EVERY central role (including DEV). Missing/inactive users are denied,
+    // and DB outages throw AuthStateUnavailableError (503) without clearing the session.
+    if (process.env.QCHECK_AUTH !== "mock" && dbConfigured()) {
+      let live;
+      try {
+        live = await loadCentralUserState(session.employeeCode);
+      } catch (error) {
+        console.error("[auth] failed to verify central user state", error instanceof Error ? error.message : error);
+        throw new AuthStateUnavailableError(error);
+      }
+      if (!live || !live.isActive) return null;
+      const programRole = live.programRole;
+      const roles = resolveEffectiveRoles(programRole, live.roles);
+      if (!programRole && roles.length === 0) return null;
       return {
-        id: session.id,
+        id: live.id,
         employeeCode: session.employeeCode,
         fullName: session.fullName,
-        roles: resolveEffectiveRoles("DEV", []),
-        programRole: "DEV",
+        roles,
+        programRole,
         mustChangePassword: session.mustChangePassword ?? false,
         email: session.email,
         ...impFlag,
       };
-    }
-
-    // Live-read QCheck sub-roles from dbo.user_roles when DB is configured
-    if (process.env.QCHECK_AUTH !== "mock" && dbConfigured()) {
-      try {
-        const live = await loadCentralUserState(session.employeeCode);
-        if (live) {
-          if (!live.isActive) return null;
-          const programRole = sessionProgramRole ?? live.programRole;
-          const roles = resolveEffectiveRoles(programRole, live.roles);
-          return {
-            id: live.id,
-            employeeCode: session.employeeCode,
-            fullName: session.fullName,
-            roles,
-            programRole,
-            mustChangePassword: session.mustChangePassword ?? false,
-            email: session.email,
-            ...impFlag,
-          };
-        }
-      } catch {
-        // Transient DB error: fall back to cookie claims so office staff aren't logged out.
-      }
     }
 
     const roles = resolveEffectiveRoles(sessionProgramRole, cookieRoles);

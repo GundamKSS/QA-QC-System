@@ -101,6 +101,12 @@ export function ReportWorkflowPanel({
   const pendingReturns = units.filter((u) => Boolean(u.correctionStatus));
   const pendingReturnCount = workflow?.pendingReturnCount ?? pendingReturns.length;
   const pendingReworkCount = workflow?.pendingReworkCount ?? 0;
+  const adminActiveUnits = units.filter(
+    (u) => u.adminStatus?.phase === "EDITING" || u.adminStatus?.phase === "REWORK_PENDING",
+  );
+  const pendingAdminEditCount =
+    workflow?.pendingAdminEditCount ??
+    units.filter((u) => u.adminStatus?.phase === "EDITING").length;
   const completedUnits = units.filter((u) => (u.status ?? "COMPLETED") === "COMPLETED");
 
   const canQcReview =
@@ -124,22 +130,26 @@ export function ReportWorkflowPanel({
   const stage = stepState(planStatus);
 
   const qcBlockedReason =
-    qcDone < qcRequired
-      ? `ยังตรวจ QC ไม่ครบ (${qcDone}/${qcRequired} เครื่อง)`
-      : pendingReworkCount > 0
-        ? `ยังมี Rework ค้าง ${pendingReworkCount} เครื่อง`
-        : pendingReturnCount > 0
-          ? `ยังมีเครื่องตีกลับแก้ไขค้าง ${pendingReturnCount} เครื่อง`
-          : null;
+    pendingAdminEditCount > 0
+      ? `มีเครื่องกำลังแก้ไขโดย Admin ค้าง ${pendingAdminEditCount} เครื่อง`
+      : qcDone < qcRequired
+        ? `ยังตรวจ QC ไม่ครบ (${qcDone}/${qcRequired} เครื่อง)`
+        : pendingReworkCount > 0
+          ? `ยังมี Rework ค้าง ${pendingReworkCount} เครื่อง`
+          : pendingReturnCount > 0
+            ? `ยังมีเครื่องตีกลับแก้ไขค้าง ${pendingReturnCount} เครื่อง`
+            : null;
 
   const qaBlockedReason =
-    qaRequired > 0 && qaDone < qaRequired
-      ? `ยังสุ่มตรวจ QA ไม่ครบ (${qaDone}/${qaRequired} เครื่อง)`
-      : pendingReworkCount > 0
-        ? `ยังมี Rework ค้าง ${pendingReworkCount} เครื่อง`
-        : pendingReturnCount > 0
-          ? `ยังมีเครื่องตีกลับแก้ไขค้าง ${pendingReturnCount} เครื่อง`
-          : null;
+    pendingAdminEditCount > 0
+      ? `มีเครื่องกำลังแก้ไขโดย Admin ค้าง ${pendingAdminEditCount} เครื่อง`
+      : qaRequired > 0 && qaDone < qaRequired
+        ? `ยังสุ่มตรวจ QA ไม่ครบ (${qaDone}/${qaRequired} เครื่อง)`
+        : pendingReworkCount > 0
+          ? `ยังมี Rework ค้าง ${pendingReworkCount} เครื่อง`
+          : pendingReturnCount > 0
+            ? `ยังมีเครื่องตีกลับแก้ไขค้าง ${pendingReturnCount} เครื่อง`
+            : null;
 
   function openPanel(panel: ActivePanel) {
     setErrorMsg(null);
@@ -307,6 +317,46 @@ export function ReportWorkflowPanel({
           );
         })}
       </ol>
+
+      {/* Active Admin Editing / Admin-Ordered Rework Alert Strip */}
+      {adminActiveUnits.length > 0 && (
+        <div className="space-y-2 rounded-control border border-ember-500/50 bg-ember-500/10 p-3">
+          <p className="text-xs font-semibold text-ember-300">
+            รายการที่กำลังดำเนินการตามคำสั่ง Admin ({adminActiveUnits.length} เครื่อง) — ระบบระงับการอนุมัติรายงานชั่วคราวจนกว่าจะดำเนินการครบ
+          </p>
+          <div className="space-y-1.5">
+            {adminActiveUnits.map((u) => {
+              const as = u.adminStatus!;
+              return (
+                <div
+                  key={u.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-carbon-700/70 bg-carbon-900/70 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono font-bold text-ti-100">{u.serialPump}</span>
+                    <span className="ml-2 text-ti-400">
+                      ({u.role} · โดย Admin: {as.actorName}
+                      {as.assignedInspectorName ? ` · มอบหมาย: ${as.assignedInspectorName}` : ""})
+                    </span>
+                    {as.reason && (
+                      <p className="mt-0.5 text-[11px] text-ti-300 break-words">เหตุผล: {as.reason}</p>
+                    )}
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      as.phase === "EDITING"
+                        ? "border-ember-500/60 bg-ember-500/20 text-ember-300 animate-pulse"
+                        : "border-fail/60 bg-fail/20 text-fail"
+                    }`}
+                  >
+                    {as.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Active Returned-for-Correction Units Alert Strip */}
       {pendingReturns.length > 0 && (

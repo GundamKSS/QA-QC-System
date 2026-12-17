@@ -135,7 +135,9 @@ export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) 
           item.hasAql &&
           item.qaRequired > 0 &&
           item.qaDoneTotal >= item.qaRequired &&
-          item.qaReworkPending === 0,
+          item.qaReworkPending === 0 &&
+          (item.adminEditingCount ?? 0) === 0 &&
+          (item.adminReworkCount ?? 0) === 0,
       );
     }
     if (activeFilter === "missing_aql") {
@@ -177,7 +179,9 @@ export function QaQueueView({ forceView }: { forceView?: "all" | "mine" } = {}) 
         item.hasAql &&
         item.qaRequired > 0 &&
         item.qaDoneTotal >= item.qaRequired &&
-        item.qaReworkPending === 0,
+        item.qaReworkPending === 0 &&
+        (item.adminEditingCount ?? 0) === 0 &&
+        (item.adminReworkCount ?? 0) === 0,
     ).length;
     const reworkCnt = visibleQueue.reduce((sum, item) => sum + item.failedUnits.length, 0);
     const doneCnt = visibleQueue.filter((item) => item.status === "COMPLETED").length;
@@ -627,14 +631,26 @@ function FailedUnitsBox({
             key={u.inspectionId}
             className="rounded border border-carbon-700 bg-carbon-900/90 p-2 space-y-1"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="font-mono font-semibold text-ti-50">
                 {u.serialPump} <span className="text-ti-400 font-normal">(รอบ {u.roundNo})</span>
               </span>
-              <span className="rounded border border-fail/50 bg-fail/15 px-1.5 py-0.5 text-[10px] font-semibold text-fail">
-                ไม่ผ่าน {u.failedItemCount} ข้อ
-              </span>
+              <div className="flex items-center gap-1.5">
+                {u.adminStatus && (
+                  <span className="rounded border border-ember-500/60 bg-ember-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-ember-300">
+                    {u.adminStatus.label}
+                  </span>
+                )}
+                <span className="rounded border border-fail/50 bg-fail/15 px-1.5 py-0.5 text-[10px] font-semibold text-fail">
+                  ไม่ผ่าน {u.failedItemCount} ข้อ
+                </span>
+              </div>
             </div>
+            {u.adminStatus?.reason && (
+              <p className="text-[11px] text-ember-300 break-words">
+                คำสั่ง Admin ({u.adminStatus.actorName}): {u.adminStatus.reason}
+              </p>
+            )}
             {u.defectNames && (
               <p className="text-ti-300 line-clamp-1">อาการ: {u.defectNames}</p>
             )}
@@ -703,9 +719,16 @@ function QueueCard({
   const isMyComplete =
     Boolean(isMyTargetReached) && (myAssignee?.reworkPending ?? 0) === 0 && myDrafts.length === 0;
 
+  const adminEditingCount = item.adminEditingCount ?? 0;
+  const adminReworkCount = item.adminReworkCount ?? 0;
   const isQuotaReached = item.hasAql && item.qaRequired > 0 && item.qaDoneTotal >= item.qaRequired;
   const isReadyToConfirm =
-    isInProgress && isQuotaReached && item.qaReworkPending === 0 && item.failedUnits.length === 0;
+    isInProgress &&
+    isQuotaReached &&
+    item.qaReworkPending === 0 &&
+    item.failedUnits.length === 0 &&
+    adminEditingCount === 0 &&
+    adminReworkCount === 0;
 
   const myDoneCount = myAssignee ? myAssignee.doneQty : item.qaDoneTotal;
   const myTargetTotal = myAssignee?.targetQty ?? item.qaRequired;
@@ -736,7 +759,15 @@ function QueueCard({
             <span className="font-mono text-xs text-ti-400">แผน {item.planNo}</span>
           </div>
 
-          {!item.hasAql && !isCompleted ? (
+          {adminEditingCount > 0 ? (
+            <span className="whitespace-nowrap rounded-full border border-ember-500/60 bg-ember-500/20 px-2 py-0.5 text-xs font-semibold text-ember-300 animate-pulse">
+              กำลังแก้ไขโดย Admin ({adminEditingCount})
+            </span>
+          ) : adminReworkCount > 0 || item.status === "QC_IN_PROGRESS" ? (
+            <span className="whitespace-nowrap rounded-full border border-fail/60 bg-fail/15 px-2 py-0.5 text-xs font-semibold text-fail">
+              รอตรวจซ้ำ Rework (คำสั่ง Admin)
+            </span>
+          ) : !item.hasAql && !isCompleted ? (
             <span className="whitespace-nowrap rounded-full border border-fail/60 bg-fail/15 px-2 py-0.5 text-xs font-semibold text-fail">
               ไม่มี AQL
             </span>
@@ -835,6 +866,18 @@ function QueueCard({
                 ไปที่ข้อมูลหลักโมเดล
               </Link>
             </div>
+          </div>
+        )}
+
+        {/* Active Admin Editing Alert Box */}
+        {adminEditingCount > 0 && (
+          <div className="rounded-control border border-ember-500/50 bg-ember-500/10 p-2.5 text-xs text-ember-200 space-y-0.5">
+            <p className="font-semibold text-ember-300">
+              กำลังแก้ไขโดย Admin ({adminEditingCount} เครื่อง)
+            </p>
+            <p className="text-[11px] text-ti-300">
+              Serial: {(item.adminEditingSerials ?? []).join(", ")} · ระงับการยืนยันปิดล็อตชั่วคราวจนกว่า Admin จะบันทึกเสร็จ
+            </p>
           </div>
         )}
 

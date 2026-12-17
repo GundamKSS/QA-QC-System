@@ -1,13 +1,17 @@
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
+import { parseAdminEditingFlag } from "@/lib/inspections/correction";
 import type { DraftCheckChoice, InspectionDraft, StoredInspectionDraft } from "@/lib/inspections/draft";
 import type { ItemAnswer, SelectedDefect } from "@/lib/inspections/types";
+import { pendingReworkCountSql } from "@/lib/reports/pending-rework";
 import {
   addBusinessDays,
   isPlanStatusAllowedForAction,
+  matchHydratedPhotoToDefect,
   parseCorrectionHistory,
   parseReturnedForCorrection,
   parseUnitFlags,
+  type HydratedDefectRef,
   type ReportWorkflowAction,
   type ReportWorkflowPayload,
   type ReturnedCorrectionFlag,
@@ -30,21 +34,10 @@ export type ReportWorkflowOutcome =
   | { kind: "quota_not_met"; done: number; required: number; side: "QC" | "QA" }
   | { kind: "rework_pending"; count: number }
   | { kind: "returns_pending"; count: number }
+  | { kind: "admin_editing_pending"; count: number }
   | { kind: "unit_not_completed"; status: string };
 
-const PENDING_REWORK_SQL = `
-  SELECT COUNT(*)
-    FROM dbo.unit_inspections ui
-   WHERE ui.plan_id = p.id
-     AND ui.status = 'COMPLETED'
-     AND ui.result = 'NOT_PASSED'
-     AND ui.action = 'REWORK'
-     AND NOT EXISTS (
-       SELECT 1 FROM dbo.unit_inspections child
-        WHERE child.parent_inspection_id = ui.id
-          AND child.status IN ('COMPLETED', 'IN_PROGRESS')
-     )
-`;
+const PENDING_REWORK_SQL = pendingReworkCountSql("p.id");
 
 const PENDING_RETURNS_SQL = `
   SELECT COUNT(*)
@@ -77,6 +70,7 @@ async function buildHydratedDraftForUnit(
     new sql.Request(tx)
       .input("unitId", sql.UniqueIdentifier, unitInspectionId)
       .query<{
+        item_defect_result_id: string;
         item_result_id: string;
         item_id: number;
         item_defect_id: number | null;
@@ -90,6 +84,7 @@ async function buildHydratedDraftForUnit(
         part: string | null;
       }>(`
         SELECT
+          CAST(idr.id AS VARCHAR(36)) AS item_defect_result_id,
           CAST(ir.id AS VARCHAR(36)) AS item_result_id,
           ir.item_id,
           idr.item_defect_id,
@@ -118,6 +113,7 @@ async function buildHydratedDraftForUnit(
         binding_id: number | null;
         defect_id: number | null;
         part: string | null;
+        item_defect_result_id: string | null;
       }>(`
         SELECT
           CAST(m.id AS VARCHAR(36)) AS id,
@@ -127,7 +123,8 @@ async function buildHydratedDraftForUnit(
           m.phash,
           b.id AS binding_id,
           m.defect_id,
-          m.part
+          m.part,
+          CAST(m.item_defect_result_id AS VARCHAR(36)) AS item_defect_result_id
         FROM dbo.media m
         JOIN dbo.item_results ir ON ir.id = m.owner_id
         LEFT JOIN dbo.item_defects b ON m.kind = 'VIDEO' AND b.item_id = ir.item_id
@@ -180,6 +177,8 @@ async function buildHydratedDraftForUnit(
     confirmedItemIds.push(itemId);
   }
 
+  const defectRefsByItem = new Map<number, HydratedDefectRef<SelectedDefect>[]>();
+
   for (const d of defectsRes.recordset) {
     const itemId = Number(d.item_id);
     const ans = answers[itemId];
@@ -195,8 +194,7 @@ async function buildHydratedDraftForUnit(
         ? (d.cause_tag as SelectedDefect["causeTag"])
         : undefined;
 
-    ans.defects ??= [];
-    ans.defects.push({
+    const defect: SelectedDefect = {
       itemDefectId: d.item_defect_id ?? undefined,
       defectId: Number(d.defect_id),
       code: String(d.code),
@@ -207,7 +205,12 @@ async function buildHydratedDraftForUnit(
       causeTag,
       locationNote: d.location_note ?? undefined,
       photos: [],
-    });
+    };
+    ans.defects ??= [];
+    ans.defects.push(defect);
+    const refs = defectRefsByItem.get(itemId) ?? [];
+    refs.push({ itemDefectResultId: d.item_defect_result_id, defect });
+    defectRefsByItem.set(itemId, refs);
 
     const rowKey = d.item_defect_id ? `id:${d.item_defect_id}` : `def:${d.defect_id}`;
     checksByItem[itemId] ??= {};
@@ -245,12 +248,14 @@ async function buildHydratedDraftForUnit(
       };
       ans.photos ??= [];
       ans.photos.push(photo);
-      if (m.defect_id != null) {
-        const matchedDefect = (ans.defects ?? []).find((df) => df.defectId === Number(m.defect_id));
-        if (matchedDefect) {
-          matchedDefect.photos ??= [];
-          matchedDefect.photos.push(photo);
-        }
+      const matchedDefect = matchHydratedPhotoToDefect(defectRefsByItem.get(itemId) ?? [], {
+        itemDefectResultId: m.item_defect_result_id,
+        defectId: m.defect_id,
+        part: m.part,
+      });
+      if (matchedDefect) {
+        matchedDefect.photos ??= [];
+        matchedDefect.photos.push(photo);
       }
     }
   }
@@ -356,6 +361,27 @@ export async function executeReportWorkflow(input: {
             ? "แผนนี้ถูกยกเลิกแล้ว ไม่สามารถเปลี่ยนสถานะรายงานได้"
             : `ไม่สามารถดำเนินการนี้ในสถานะแผนปัจจุบัน (${fromStatus})`;
       return { kind: "invalid_status", status: fromStatus, message: msg };
+    }
+
+    if (
+      payload.action === "qc_review" ||
+      payload.action === "submit_report_review" ||
+      payload.action === "approve"
+    ) {
+      const adminEditRes = await new sql.Request(tx)
+        .input("planId", sql.BigInt, input.planId)
+        .query<{ flags: string | null }>(`
+          SELECT flags FROM dbo.unit_inspections
+           WHERE plan_id = @planId AND status = 'COMPLETED' AND flags LIKE N'%"adminEditing"%'
+        `);
+      const nowCheck = new Date();
+      const activeEdits = adminEditRes.recordset.filter((r) =>
+        Boolean(parseAdminEditingFlag(r.flags, nowCheck)),
+      ).length;
+      if (activeEdits > 0) {
+        await tx.rollback();
+        return { kind: "admin_editing_pending", count: activeEdits };
+      }
     }
 
     // ── 1. QC Head Review (QC_REVIEW / QC_IN_PROGRESS -> QA_PENDING) ────────
@@ -558,6 +584,10 @@ export async function executeReportWorkflow(input: {
     if (unit.status !== "COMPLETED") {
       await tx.rollback();
       return { kind: "unit_not_completed", status: String(unit.status) };
+    }
+    if (parseAdminEditingFlag(unit.flags)) {
+      await tx.rollback();
+      return { kind: "admin_editing_pending", count: 1 };
     }
 
     const now = new Date();

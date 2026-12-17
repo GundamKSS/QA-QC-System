@@ -220,6 +220,51 @@ describe("POST /api/inspections/claim", () => {
     const err = await resB.json();
     expect(err.message).toContain("เครื่องนี้กำลังตรวจโดย");
   });
+
+  it("requires employeeCode and rejects ownerless or mismatched offline sync claims", async () => {
+    const missingOwner = new Request("http://localhost:3000/api/inspections/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        serialPump: "SN-2611-009",
+        entryMode: "PAPER_BACKFILL",
+      }),
+    });
+    const res422 = await postClaim(missingOwner);
+    expect(res422.status).toBe(422);
+
+    const wrongOwner = new Request("http://localhost:3000/api/inspections/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        serialPump: "SN-2611-009",
+        entryMode: "PAPER_BACKFILL",
+        offlineSync: true,
+        employeeCode: "QC999",
+      }),
+    });
+    const res403 = await postClaim(wrongOwner);
+    expect(res403.status).toBe(403);
+
+    const matchingOwner = new Request("http://localhost:3000/api/inspections/claim", {
+      method: "POST",
+      headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({
+        planId: 10,
+        workOrderId: "WO-TEST-1",
+        serialPump: "SN-2611-009",
+        entryMode: "PAPER_BACKFILL",
+        offlineSync: true,
+        employeeCode: "QC001",
+      }),
+    });
+    const res200 = await postClaim(matchingOwner);
+    expect(res200.status).toBe(200);
+  });
 });
 
 describe("POST /api/inspections/[id]/cancel", () => {

@@ -27,6 +27,7 @@ export function previousWorkspaceEntry<T extends { key: string; index: number; u
 
 /** Title of the current place, taken from the same nav data as the tabs and sidebar. */
 export function pageTitle(pathname: string, roles: Role[], programRole?: ProgramRole): string {
+  if (/^\/inspections\/[^/]+\/correction$/i.test(pathname)) return "แก้ไขเช็กลิสต์ QC";
   const items = [
     ...bottomTabs(roles, programRole),
     ...sidebarSections(roles, programRole).flatMap((section) => section.items),
@@ -54,7 +55,7 @@ export function getBackTarget(pathname: string): BackTarget | null {
   if (pathname === "/home" || pathname === "/" || pathname === "/login" || pathname === "/change-password") {
     return null;
   }
-  if (/^\/inspections\/[^/]+$/i.test(pathname)) {
+  if (/^\/inspections\/[^/]+(?:\/correction)?$/i.test(pathname)) {
     return null; // Inspection runner uses its own InspectionStepIsland
   }
 
@@ -102,7 +103,7 @@ export function shouldShowAppIsland(
 
 /** Routes that manage their own dedicated floating HUD (e.g. InspectionStepIsland or camera). */
 export function isIslandSuppressedRoute(pathname: string): boolean {
-  if (/^\/inspections\/[^/]+$/i.test(pathname)) return true;
+  if (/^\/inspections\/[^/]+(?:\/correction)?$/i.test(pathname)) return true;
   if (pathname === "/scan") return true;
   return false;
 }

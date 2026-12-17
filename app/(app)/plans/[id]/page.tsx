@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PlanDetailView } from "@/components/plans/PlanDetailView";
 import { requirePageAccess } from "@/lib/auth/dal";
+import { canCorrectQcInspection } from "@/lib/auth/roles";
+import { dbConfigured } from "@/lib/db/config";
 import { canAccessPage } from "@/lib/auth/page-access";
 import { parsePlanDetailQuery, type PlanDetailQuery } from "@/lib/plans/detail-query";
 import { qaWorkspaceHref } from "@/lib/plans/qa-links";
@@ -32,6 +34,7 @@ async function Plan({ params, searchParams }: { params: Promise<{ id: string }>;
       {...parsePlanDetailQuery(await searchParams)}
       canEdit={canAccessPage(user.roles, "plan-open")}
       canManageWork={canAccessPage(user.roles, "work-order")}
+      canCorrectInspection={dbConfigured() && canCorrectQcInspection(user)}
       isHead={isQcHeadOrAdmin}
       qaHref={qaWorkspaceHref(user.roles, user.programRole)}
     />

@@ -1,3 +1,4 @@
+import type { ReportQcCorrection } from "@/lib/reports/types";
 import { deflateRawSync } from "node:zlib";
 import { planStatusLabel, type PlanStatus } from "@/lib/plans/rules";
 import { formatSeverityLabel, getReportSlaState, REPORT_SLA_DAYS } from "@/lib/reports/metrics";
@@ -678,6 +679,17 @@ function buildPlanReportSheets(
   summaryRows.push([{ value: "ส่วนที่ 1: ข้อมูลประจำล็อต (Lot Identification)", style: 2 }]);
   merges.push({ sRow: sec1Row, sCol: 0, eRow: sec1Row, eCol: MAX_COL });
 
+  const adminEditCount = report.inspectedUnits.filter((u) => u.adminStatus?.phase === "EDITING").length;
+  const adminReworkCount = report.inspectedUnits.filter(
+    (u) => u.adminStatus?.phase === "REWORK_PENDING",
+  ).length;
+  const lotStatusText =
+    adminEditCount > 0
+      ? `${planStatusLabel(plan.status as PlanStatus)} · กำลังแก้ไขโดย Admin (${adminEditCount} เครื่อง)`
+      : adminReworkCount > 0
+        ? `${planStatusLabel(plan.status as PlanStatus)} · รอตรวจซ้ำ Rework (คำสั่ง Admin ${adminReworkCount} เครื่อง)`
+        : planStatusLabel(plan.status as PlanStatus);
+
   summaryRows.push([
     { value: "เลขที่รายงาน", style: 12 },
     { value: `QIR-${plan.planNo}`, style: 4 },
@@ -686,7 +698,7 @@ function buildPlanReportSheets(
     { value: docNoLabel, style: 12 },
     { value: plan.docNo, style: 4 },
     { value: "สถานะแผน", style: 12 },
-    { value: planStatusLabel(plan.status as PlanStatus), style: 4 },
+    { value: lotStatusText, style: adminEditCount > 0 || adminReworkCount > 0 ? 11 : 4 },
   ]);
   summaryRows.push([
     { value: "รุ่นสินค้า (Model)", style: 12 },
@@ -892,6 +904,19 @@ function buildPlanReportSheets(
 
   inspectedUnits.forEach((unit, idx) => {
     const unitMedia = getMediaForUnit(unit, scopedDefectMedia, unitPhotosAsReport);
+    const adminLabel = unit.adminStatus?.label;
+    const decisionCell = adminLabel
+      ? unit.failureDecision
+        ? `${unit.failureDecision} (${adminLabel})`
+        : adminLabel
+      : (unit.failureDecision ?? "-");
+    const reworkNoteCell =
+      unit.adminStatus?.phase === "REWORK_PENDING" && unit.adminStatus.reason
+        ? unit.fixNotes
+          ? `${unit.fixNotes} | คำสั่ง Admin (${unit.adminStatus.actorName}): ${unit.adminStatus.reason}`
+          : `คำสั่ง Admin (${unit.adminStatus.actorName}): ${unit.adminStatus.reason}`
+        : (unit.fixNotes ?? "-");
+
     unitRows.push([
       { value: idx + 1, style: 5 },
       { value: unit.serialPump, style: 4 },
@@ -899,10 +924,21 @@ function buildPlanReportSheets(
       { value: unit.serialSupplier || "-", style: 4 },
       { value: unit.role, style: 5 },
       { value: unit.roundNo > 1 ? `Rework (#${unit.roundNo})` : "รอบปกติ (#1)", style: 5 },
-      { value: unit.result, style: unitResultStyle(unit.result) },
-      { value: unit.failureDecision ?? "-", style: 5 },
+      {
+        value: unit.adminStatus?.phase === "EDITING" ? `${unit.result} (กำลังแก้ไขโดย Admin)` : unit.result,
+        style: unit.adminStatus?.phase === "EDITING" ? 11 : unitResultStyle(unit.result),
+      },
+      {
+        value: decisionCell,
+        style:
+          unit.adminStatus?.phase === "EDITING" || unit.adminStatus?.phase === "REWORK_PENDING"
+            ? 11
+            : unit.adminStatus?.phase === "REWORK_COMPLETED"
+              ? 10
+              : 5,
+      },
       { value: unit.defectsList ?? "-", style: 4 },
-      { value: unit.fixNotes ?? "-", style: 4 },
+      { value: reworkNoteCell, style: 4 },
       { value: formatMediaCountText(unitMedia), style: 5 },
       { value: unit.inspectorName, style: 4 },
       { value: formatThaiDateTime(unit.completedAt), style: 5 },
@@ -1111,6 +1147,37 @@ function buildPlanReportSheets(
   return sheets;
 }
 
+function correctionSheet(entries: readonly ReportQcCorrection[]): SheetSpec {
+  return {
+    name: "เหตุผลการแก้ไข QC",
+    colWidths: [19, 18, 12, 24, 28, 38, 24, 65],
+    rows: [
+      [
+        "เลขที่แผน",
+        "Serial",
+        "รอบ",
+        "ผู้แก้ไข (Admin)",
+        "การตัดสินใจของ Admin",
+        "หัวข้อตรวจ",
+        "วันที่แก้ไข",
+        "เหตุผลการแก้ไข",
+      ].map((value) => ({ value, style: 2 })),
+      ...entries.map((entry) =>
+        [
+          entry.planNo,
+          entry.serialPump,
+          entry.roundNo,
+          entry.actor,
+          entry.decisionLabel ?? "-",
+          entry.itemTitle,
+          formatThaiDateTime(entry.at),
+          entry.reason,
+        ].map((value): CellInput => ({ value, style: 4 })),
+      ),
+    ],
+  };
+}
+
 /**
  * Generates an official Excel (.xlsx) workbook for a single plan's Quality Inspection Report (`FM-QA-S15 Rev.02`),
  * including all 6 sections and native embedded photographic evidence when photos are present.
@@ -1121,12 +1188,12 @@ export function buildInspectionReportExcel(
 ): Buffer {
   const opts: ExcelBuildOptions =
     typeof scopeOrOptions === "string" ? { scope: scopeOrOptions } : scopeOrOptions;
-  return buildWorkbookXlsx(
-    buildPlanReportSheets(report, {
-      scope: opts.scope ?? "ALL",
-      includePhotos: opts.includePhotos !== false,
-    }),
-  );
+  const sheets = buildPlanReportSheets(report, {
+    scope: opts.scope ?? "ALL",
+    includePhotos: opts.includePhotos !== false,
+  });
+  if (report.qcCorrections?.length) sheets.push(correctionSheet(report.qcCorrections));
+  return buildWorkbookXlsx(sheets);
 }
 
 function buildReportsIndexSheet(reports: ReportsListItem[], sheetName = "รายการรายงานทั้งหมด"): SheetSpec {
@@ -1165,6 +1232,13 @@ function buildReportsIndexSheet(reports: ReportsListItem[], sheetName = "รา�
           ? `เกิน SLA (${rep.ageDays} วัน)`
           : `${rep.ageDays} วัน`;
 
+    const indexStatusText =
+      (rep.adminEditingCount ?? 0) > 0
+        ? `${planStatusLabel(rep.status as PlanStatus)} · กำลังแก้ไขโดย Admin (${rep.adminEditingCount})`
+        : (rep.adminReworkCount ?? 0) > 0
+          ? `${planStatusLabel(rep.status as PlanStatus)} · รอตรวจซ้ำ Rework (คำสั่ง Admin)`
+          : planStatusLabel(rep.status as PlanStatus);
+
     rows.push([
       { value: idx + 1, style: 5 },
       { value: rep.planNo, style: 4 },
@@ -1182,7 +1256,10 @@ function buildReportsIndexSheet(reports: ReportsListItem[], sheetName = "รา�
       { value: rep.qaRequired, style: 6 },
       { value: rep.defectsCount, style: 6 },
       { value: slaText, style: sla === "overdue" ? 11 : sla === "done" ? 10 : 5 },
-      { value: planStatusLabel(rep.status as PlanStatus), style: 5 },
+      {
+        value: indexStatusText,
+        style: (rep.adminEditingCount ?? 0) > 0 || (rep.adminReworkCount ?? 0) > 0 ? 11 : 5,
+      },
     ]);
   });
 
@@ -1197,8 +1274,10 @@ function buildReportsIndexSheet(reports: ReportsListItem[], sheetName = "รา�
 /**
  * Generates an Excel (.xlsx) summary workbook for the filtered `/reports` index list (FR-RPT-07 / FR-RPT-08).
  */
-export function buildReportsIndexExcel(reports: ReportsListItem[]): Buffer {
-  return buildWorkbookXlsx([buildReportsIndexSheet(reports)]);
+export function buildReportsIndexExcel(reports: ReportsListItem[], corrections: readonly ReportQcCorrection[] = []): Buffer {
+  const sheets = [buildReportsIndexSheet(reports)];
+  if (corrections.length) sheets.push(correctionSheet(corrections));
+  return buildWorkbookXlsx(sheets);
 }
 
 /**
@@ -1245,7 +1324,8 @@ export function buildCombinedReportsExcel(
     });
     sheets.push(...planSheets);
   }
-
+  const corrections = reports.flatMap((report) => report.qcCorrections ?? []);
+  if (corrections.length) sheets.push(correctionSheet(corrections));
   return buildWorkbookXlsx(sheets);
 }
 

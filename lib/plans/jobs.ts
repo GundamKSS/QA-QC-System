@@ -44,12 +44,23 @@ export type JobAssignee = {
 export type JobItem = Pick<
   JobCard,
   "id" | "planId" | "woNo" | "type" | "calledQty" | "calledDate" | "qtyNeed" | "qtyDone" | "status" | "modelCode" | "description" | "docType" | "docNo" | "vendorName"
-> & { assignees: JobAssignee[]; reworkCount: number };
+> & {
+  assignees: JobAssignee[];
+  reworkCount: number;
+  adminEditingCount?: number;
+  adminReworkCount?: number;
+};
 
 /** `me` is the person's `users.id` (null when they have no row yet); without a database it is the session id. */
 export type JobsPayload = { view: JobsViewName; me: string | null; jobs: JobItem[]; reworks: PendingReworkItem[] };
 
-const toJobItem = (job: JobCard, reworkCount = 0, progress?: Map<string, InspectorProgress>, me?: string | null): JobItem => ({
+const toJobItem = (
+  job: JobCard,
+  reworkCount = 0,
+  progress?: Map<string, InspectorProgress>,
+  me?: string | null,
+  planAdminCounts?: { editing: number; rework: number },
+): JobItem => ({
   id: job.id,
   planId: job.planId,
   woNo: job.woNo,
@@ -76,6 +87,8 @@ const toJobItem = (job: JobCard, reworkCount = 0, progress?: Map<string, Inspect
     };
   }),
   reworkCount,
+  ...(planAdminCounts && planAdminCounts.editing > 0 ? { adminEditingCount: planAdminCounts.editing } : {}),
+  ...(planAdminCounts && planAdminCounts.rework > 0 ? { adminReworkCount: planAdminCounts.rework } : {}),
 });
 
 /**
@@ -94,6 +107,7 @@ export async function loadJobs(
   let jobs: JobCard[] = [];
   let reworks: PendingReworkItem[] = [];
   let progress: Map<string, InspectorProgress> | undefined;
+  const planAdminMap = new Map<number, { editing: number; rework: number }>();
 
   if (all || me) {
     const store = getPlanStore();
@@ -107,15 +121,43 @@ export async function loadJobs(
 
     try {
       const inspectionStore = getInspectionStore();
-      const [reworkItems, inspectorProgress] = await Promise.all([
+      const activePlanIds = [
+        ...new Set(
+          jobs
+            .filter((j) => OPEN_WORK_ORDER_STATUSES.includes(j.status))
+            .map((j) => j.planId),
+        ),
+      ];
+      const [reworkItems, inspectorProgress, summaries] = await Promise.all([
         inspectionStore.getPendingReworks(actorId),
         inspectionStore.getInspectorProgress
           ? inspectionStore.getInspectorProgress(jobs.map((j) => j.id))
           : Promise.resolve(undefined),
+        typeof inspectionStore.getPlanInspectionSummary === "function" && activePlanIds.length > 0
+          ? Promise.all(
+              activePlanIds.map(async (planId) => ({
+                planId,
+                summary: await inspectionStore.getPlanInspectionSummary(planId).catch(() => null),
+              })),
+            )
+          : Promise.resolve([]),
       ]);
+      for (const entry of summaries) {
+        if (!entry.summary) continue;
+        const editing = entry.summary.adminEditingCount ?? 0;
+        const rework = entry.summary.adminReworkCount ?? 0;
+        if (editing > 0 || rework > 0) {
+          planAdminMap.set(entry.planId, { editing, rework });
+        }
+      }
       if (side) {
         const jobIds = new Set(jobs.map((j) => j.id));
-        reworks = reworkItems.filter((rw) => jobIds.has(rw.workOrderId) || rw.role === side);
+        reworks = reworkItems.filter(
+          (rw) =>
+            jobIds.has(rw.workOrderId) ||
+            rw.role === side ||
+            (side === "QC" && Boolean(rw.adminOrder)),
+        );
       } else {
         reworks = reworkItems;
       }
@@ -130,5 +172,12 @@ export async function loadJobs(
     reworkCounts.set(rw.workOrderId, (reworkCounts.get(rw.workOrderId) ?? 0) + 1);
   }
 
-  return { view, me, jobs: jobs.map((job) => toJobItem(job, reworkCounts.get(job.id) ?? 0, progress, me)), reworks };
+  return {
+    view,
+    me,
+    jobs: jobs.map((job) =>
+      toJobItem(job, reworkCounts.get(job.id) ?? 0, progress, me, planAdminMap.get(job.planId)),
+    ),
+    reworks,
+  };
 }

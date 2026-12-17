@@ -39,6 +39,7 @@ type Props = {
   onAnswerChange: (answer: ItemAnswer) => void;
   onQuickPresetSelect?: (preset: string) => void;
   modelCode?: string;
+  correction?: boolean;
   pressureSpecs?: PressureSpecs;
 };
 
@@ -58,6 +59,7 @@ export function ChecklistItemCard({
   onQuickPresetSelect,
   modelCode,
   pressureSpecs,
+  correction = false,
 }: Props) {
   const [showInspectGuide, setShowInspectGuide] = useState(false);
   const status = answer.status;
@@ -403,7 +405,7 @@ export function ChecklistItemCard({
         </div>
       )}
 
-      {isNormal && item.inputType !== "DISPLAY" &&
+      {!correction && isNormal && item.inputType !== "DISPLAY" &&
         (item.photoRule === "ALWAYS" || requiresVideo) && (
         <EvidenceCapture
           photos={answer.photos ?? []}
@@ -445,7 +447,7 @@ export function ChecklistItemCard({
       )}
 
       {/* 6. When FAIL: Show Defect Selector (Defect -> Part -> Spot Camera Capture) + Video Capture only if required */}
-      {isFail && (
+      {isFail && !correction && (
         <div className="space-y-3 pt-1">
           <DefectSelector
             availableDefects={availableDefects}

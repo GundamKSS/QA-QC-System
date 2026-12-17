@@ -36,8 +36,19 @@ export async function GET(
     }
     const side = details.inspection.role === "QA" ? "QA" : "QC";
     const actorId = await actorIdOf(guard.user);
-    const isAssignedInspector = Boolean(actorId && details.inspection.inspectorId === actorId);
-    if (!canInspectSide(guard.user.roles, side, guard.user.programRole) && !isAssignedInspector) {
+    const isAssignedInspector = Boolean(
+      actorId &&
+        (details.inspection.inspectorId === actorId ||
+          details.adminOrder?.assignedInspectorId === actorId),
+    );
+    const canQcHandleAdminRework =
+      Boolean(details.adminOrder) &&
+      canInspectSide(guard.user.roles, "QC", guard.user.programRole);
+    if (
+      !canInspectSide(guard.user.roles, side, guard.user.programRole) &&
+      !isAssignedInspector &&
+      !canQcHandleAdminRework
+    ) {
       return apiError(403, side === "QA" ? "บัญชีนี้ไม่มีสิทธิ์เข้าถึงงานซ่อมฝั่ง QA" : "บัญชีนี้ไม่มีสิทธิ์เข้าถึงงานซ่อมฝั่ง QC");
     }
     return apiData(details);
@@ -77,8 +88,16 @@ export async function POST(
     const details = await store.getReworkDetails(id);
     if (details) {
       const side = details.inspection.role === "QA" ? "QA" : "QC";
-      const isAssignedInspector = details.inspection.inspectorId === actorId;
-      if (!canInspectSide(actor.roles, side, actor.programRole) && !isAssignedInspector) {
+      const isAssignedInspector =
+        details.inspection.inspectorId === actorId ||
+        details.adminOrder?.assignedInspectorId === actorId;
+      const canQcHandleAdminRework =
+        Boolean(details.adminOrder) && canInspectSide(actor.roles, "QC", actor.programRole);
+      if (
+        !canInspectSide(actor.roles, side, actor.programRole) &&
+        !isAssignedInspector &&
+        !canQcHandleAdminRework
+      ) {
         return apiError(403, side === "QA" ? "บัญชีนี้ไม่มีสิทธิ์บันทึกงานซ่อมฝั่ง QA" : "บัญชีนี้ไม่มีสิทธิ์บันทึกงานซ่อมฝั่ง QC");
       }
     }

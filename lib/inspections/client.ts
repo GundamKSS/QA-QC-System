@@ -87,6 +87,7 @@ export async function claimUnitApi(input: {
   entryMode?: EntryMode;
   inspectionId?: string;
   employeeCode?: string;
+  offlineSync?: boolean;
   role?: InspectionRole;
 }): Promise<ClaimResponse> {
   const res = await fetch("/api/inspections/claim", {

@@ -1,6 +1,9 @@
+import { loadReportQcCorrections } from "@/lib/reports/qc-corrections";
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
+import { resolveUnitAdminStatus } from "@/lib/inspections/correction";
 import { computeDefectSampleMetrics, REPORT_SLA_DAYS, type ValidatedDefectSummaryInput } from "@/lib/reports/metrics";
+import { pendingReworkCountSql } from "@/lib/reports/pending-rework";
 import {
   computeCorrectionOverdue,
   isReportLocked,
@@ -285,6 +288,11 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
         ui.status AS unit_status,
         ui.flags AS unit_flags,
         ui.action AS failure_decision,
+        CAST(CASE WHEN EXISTS (
+          SELECT 1 FROM dbo.unit_inspections child
+           WHERE child.parent_inspection_id = ui.id
+             AND child.status = 'COMPLETED'
+        ) THEN 1 ELSE 0 END AS BIT) AS has_child,
         COALESCE(u.full_name, u.employee_code, 'ผู้ตรวจ') AS inspector_name,
         CONVERT(VARCHAR(33), ui.submitted_at, 126) AS completed_at,
         (
@@ -450,19 +458,7 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
   const pendingReworkQuery = pool
     .request()
     .input("planId", sql.BigInt, planId)
-    .query<{ cnt: number }>(`
-      SELECT COUNT(*) AS cnt
-        FROM dbo.unit_inspections ui
-       WHERE ui.plan_id = @planId
-         AND ui.status = 'COMPLETED'
-         AND ui.result = 'NOT_PASSED'
-         AND ui.action = 'REWORK'
-         AND NOT EXISTS (
-           SELECT 1 FROM dbo.unit_inspections child
-            WHERE child.parent_inspection_id = ui.id
-              AND child.status IN ('COMPLETED', 'IN_PROGRESS')
-         )
-    `);
+    .query<{ cnt: number }>(pendingReworkCountSql("@planId", "cnt"));
 
   const [unitsRes, photosRes, unitPhotosRes, historyRes, pendingReworkRes] = await Promise.all([
     unitsQuery,
@@ -490,6 +486,15 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
         }
       : null;
 
+    const adminStatus = resolveUnitAdminStatus(
+      row.unit_flags ? String(row.unit_flags) : null,
+      {
+        hasChildInspection: Boolean(row.has_child),
+        action: row.failure_decision ? String(row.failure_decision) : null,
+        now,
+      },
+    );
+
     return {
       id: String(row.id),
       serialPump: String(row.serial_pump ?? "-"),
@@ -506,6 +511,7 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
       defectsList: row.defects_list ? String(row.defects_list) : null,
       fixNotes: row.fix_notes ? String(row.fix_notes) : null,
       correctionStatus,
+      adminStatus,
       revisionCount: correctionHistory.length,
     };
   });
@@ -590,10 +596,16 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
 
   const pendingReturnCount = inspectedUnits.filter((u) => Boolean(u.correctionStatus)).length;
   const pendingReworkCount = Number(pendingReworkRes?.recordset?.[0]?.cnt ?? 0);
+  const pendingAdminEditCount = inspectedUnits.filter((u) => u.adminStatus?.phase === "EDITING").length;
+  const pendingAdminReworkCount = inspectedUnits.filter(
+    (u) => u.adminStatus?.phase === "REWORK_PENDING",
+  ).length;
   const workflow = {
     isLocked: isReportLocked(plan.status),
     pendingReturnCount,
     pendingReworkCount,
+    pendingAdminEditCount,
+    pendingAdminReworkCount,
     history: historyRes.recordset
       .slice(-15)
       .reverse()
@@ -612,16 +624,18 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
 }
 
 /** Keeps the original complete response for callers that do not request a report section. */
-export async function loadInspectionReport(planId: number): Promise<InspectionReportData | null> {
-  const [overview, details] = await Promise.all([
+export async function loadInspectionReport(planId: number, showCorrections = false): Promise<InspectionReportData | null> {
+  const [overview, details, qcCorrections] = await Promise.all([
     loadInspectionReportOverview(planId),
     loadInspectionReportDetails(planId),
+    showCorrections ? loadReportQcCorrections([planId]) : undefined,
   ]);
   if (!overview || !details) return null;
 
   return {
     ...overview,
     ...details,
+    ...(qcCorrections && { qcCorrections }),
     qaSummary: {
       ...overview.qaSummary,
       sampledSerials: details.inspectedUnits.filter((unit) => unit.role === "QA").map((unit) => unit.serialPump).filter(Boolean),
@@ -778,6 +792,28 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
           JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
          WHERE ui.plan_id = p.id
       ) AS defects_count,
+      (
+        SELECT COUNT(*)
+          FROM dbo.unit_inspections ui
+         WHERE ui.plan_id = p.id
+           AND ui.status = 'COMPLETED'
+           AND ui.flags LIKE N'%"adminEditing"%'
+           AND DATEDIFF(minute, ui.updated_at, SYSUTCDATETIME()) <= 240
+      ) AS admin_editing_count,
+      (
+        SELECT COUNT(*)
+          FROM dbo.unit_inspections ui
+         WHERE ui.plan_id = p.id
+           AND ui.status = 'COMPLETED'
+           AND ui.result = 'NOT_PASSED'
+           AND ui.action = 'REWORK'
+           AND ui.flags LIKE N'%"adminOrder"%'
+           AND NOT EXISTS (
+             SELECT 1 FROM dbo.unit_inspections child
+              WHERE child.parent_inspection_id = ui.id
+                AND child.status = 'COMPLETED'
+           )
+      ) AS admin_rework_count,
       ${matchedSerialsExpr} AS matched_serials
     FROM dbo.plans p
     JOIN dbo.models m ON m.id = p.model_id
@@ -853,6 +889,12 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
       qcCompletedAt: row.qc_completed_at ? String(row.qc_completed_at) : null,
       defectsCount: Number(row.defects_count ?? 0),
       ageDays: Number(row.age_days ?? 0),
+      ...(Number(row.admin_editing_count ?? 0) > 0
+        ? { adminEditingCount: Number(row.admin_editing_count) }
+        : {}),
+      ...(Number(row.admin_rework_count ?? 0) > 0
+        ? { adminReworkCount: Number(row.admin_rework_count) }
+        : {}),
       ...(matchedSerials && matchedSerials.length > 0 ? { matchedSerials } : {}),
     };
   });

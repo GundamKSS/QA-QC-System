@@ -1,6 +1,8 @@
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
 import { QA_INSPECTORS_SQL } from "@/lib/db/plans";
+import { parseAdminEditingFlag, resolveUnitAdminStatus } from "@/lib/inspections/correction";
+import type { UnitAdminStatusInfo } from "@/lib/inspections/types";
 import type { Inspector } from "@/lib/plans/store";
 import {
   AQL_LEVEL_LABELS,
@@ -37,6 +39,7 @@ export type QaFailedUnitItem = {
   failedItemCount: number;
   defectNames: string | null;
   submittedAt: string | null;
+  adminStatus?: UnitAdminStatusInfo | null;
 };
 
 export type QaQueueItem = {
@@ -77,6 +80,9 @@ export type QaQueueItem = {
   qaConfirmedByName: string | null;
   assignees: QaAssigneeProgress[];
   failedUnits: QaFailedUnitItem[];
+  adminEditingCount?: number;
+  adminEditingSerials?: string[];
+  adminReworkCount?: number;
   docNo: string;
   docType: string;
   qcCompletedAt: string | null;
@@ -373,10 +379,12 @@ export async function loadQaQueueData(options?: {
        ORDER BY w.seq DESC
     ) qa_wo
     WHERE p.status IN ('QA_PENDING', 'QA_IN_PROGRESS')
+       OR (p.status = 'QC_IN_PROGRESS' AND (p.qa_accepted_at IS NOT NULL OR qa_wo.id IS NOT NULL))
        OR (p.status = 'COMPLETED' AND DATEDIFF(day, p.updated_at, SYSUTCDATETIME()) <= 1)
     ORDER BY
       CASE p.status
         WHEN 'QA_IN_PROGRESS' THEN 1
+        WHEN 'QC_IN_PROGRESS' THEN 1
         WHEN 'QA_PENDING' THEN 2
         ELSE 3
       END,
@@ -464,6 +472,9 @@ export async function loadQaQueueData(options?: {
       qaConfirmedByName: row.qa_confirmed_by_name ? String(row.qa_confirmed_by_name) : null,
       assignees: [],
       failedUnits: [],
+      adminEditingCount: 0,
+      adminEditingSerials: [],
+      adminReworkCount: 0,
       docNo: String(row.doc_no ?? ""),
       docType: String(row.doc_type ?? ""),
       qcCompletedAt: row.qc_completed_at ? String(row.qc_completed_at) : null,
@@ -595,6 +606,7 @@ export async function loadQaQueueData(options?: {
         role: "QC" | "QA";
         action: "REWORK" | "REJECT" | null;
         status: string;
+        flags: string | null;
         inspector_id: string;
         inspector_name: string;
         failed_item_count: number;
@@ -609,6 +621,7 @@ export async function loadQaQueueData(options?: {
           ui.role,
           ui.action,
           ui.status,
+          ui.flags,
           CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
           COALESCE(u.full_name, u.employee_code, '') AS inspector_name,
           (
@@ -637,10 +650,36 @@ export async function loadQaQueueData(options?: {
         ORDER BY ui.submitted_at DESC
       `);
 
+      const editReq = pool.request();
+      planIds.forEach((id, idx) => editReq.input(`ep${idx}`, sql.BigInt, id));
+      const editRes = await editReq.query<{ plan_id: number; serial_pump: string; flags: string | null }>(`
+        SELECT plan_id, serial_pump, flags
+          FROM dbo.unit_inspections
+         WHERE plan_id IN (${planIds.map((_, idx) => `@ep${idx}`).join(", ")})
+           AND status = 'COMPLETED'
+           AND flags LIKE N'%"adminEditing"%'
+      `);
+
+      const now = new Date();
+      const editingByPlan = new Map<number, string[]>();
+      for (const er of editRes.recordset) {
+        if (parseAdminEditingFlag(er.flags, now)) {
+          const pid = Number(er.plan_id);
+          const list = editingByPlan.get(pid) ?? [];
+          if (!list.includes(String(er.serial_pump))) list.push(String(er.serial_pump));
+          editingByPlan.set(pid, list);
+        }
+      }
+
       const byPlan = new Map<number, QaFailedUnitItem[]>();
       for (const r of failedRes.recordset) {
         const pid = Number(r.plan_id);
         const list = byPlan.get(pid) ?? [];
+        const adminStatus = resolveUnitAdminStatus(r.flags, {
+          hasChildInspection: false,
+          action: r.action,
+          now,
+        });
         list.push({
           inspectionId: String(r.id),
           serialPump: String(r.serial_pump),
@@ -648,17 +687,25 @@ export async function loadQaQueueData(options?: {
           role: r.role,
           action: r.action,
           status: String(r.status),
-          inspectorId: String(r.inspector_id),
-          inspectorName: String(r.inspector_name),
+          inspectorId: adminStatus?.assignedInspectorId || String(r.inspector_id),
+          inspectorName: adminStatus?.assignedInspectorName || String(r.inspector_name),
           failedItemCount: Number(r.failed_item_count ?? 0),
           defectNames: r.defect_names ? String(r.defect_names) : null,
           submittedAt: r.submitted_at ? String(r.submitted_at) : null,
+          adminStatus,
         });
         byPlan.set(pid, list);
       }
 
       for (const item of queue) {
-        item.failedUnits = byPlan.get(item.id) ?? [];
+        const failedList = byPlan.get(item.id) ?? [];
+        const editingSerials = editingByPlan.get(item.id) ?? [];
+        item.failedUnits = failedList;
+        item.adminEditingSerials = editingSerials;
+        item.adminEditingCount = editingSerials.length;
+        item.adminReworkCount = failedList.filter(
+          (u) => u.adminStatus?.phase === "REWORK_PENDING",
+        ).length;
       }
     } catch {
       // Keep resilient
@@ -673,7 +720,9 @@ export async function loadQaQueueData(options?: {
       item.hasAql &&
       item.qaRequired > 0 &&
       item.qaDoneTotal >= item.qaRequired &&
-      item.qaReworkPending === 0,
+      item.qaReworkPending === 0 &&
+      (item.adminEditingCount ?? 0) === 0 &&
+      (item.adminReworkCount ?? 0) === 0,
   ).length;
   const reworkCount = queue.reduce((sum, item) => sum + item.failedUnits.length, 0);
   const completedTodayCount = queue.filter((item) => item.status === "COMPLETED").length;
@@ -1119,6 +1168,7 @@ export type ConfirmQaPlanOutcome =
   | { kind: "not_found" }
   | { kind: "quota_not_met"; qaDone: number; qaRequired: number }
   | { kind: "rework_pending"; reworkCount: number }
+  | { kind: "admin_editing_pending"; editingCount: number }
   | { kind: "invalid_status"; status: string };
 
 /**
@@ -1187,6 +1237,21 @@ export async function confirmQaPlan(input: {
   }
   if (reworkCount > 0) {
     return { kind: "rework_pending", reworkCount };
+  }
+
+  const editingRes = await pool
+    .request()
+    .input("planId", sql.BigInt, input.planId)
+    .query<{ flags: string | null }>(`
+      SELECT flags FROM dbo.unit_inspections
+       WHERE plan_id = @planId AND status = 'COMPLETED' AND flags LIKE N'%"adminEditing"%'
+    `);
+  const now = new Date();
+  const editingCount = editingRes.recordset.filter((r) =>
+    Boolean(parseAdminEditingFlag(r.flags, now)),
+  ).length;
+  if (editingCount > 0) {
+    return { kind: "admin_editing_pending", editingCount };
   }
 
   const reason = input.remarks

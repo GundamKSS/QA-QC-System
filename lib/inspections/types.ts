@@ -8,6 +8,24 @@ export type UnitResult = (typeof UNIT_RESULTS)[number];
 export const UNIT_ACTIONS = ["REWORK", "REJECT"] as const;
 export type UnitAction = (typeof UNIT_ACTIONS)[number];
 
+export const ADMIN_DECISIONS = ["PASS", "CONCESSION", "REWORK", "REJECT"] as const;
+export type AdminDecisionKind = (typeof ADMIN_DECISIONS)[number];
+
+export type AdminStatusPhase = "EDITING" | "REWORK_PENDING" | "REWORK_COMPLETED" | "ADJUSTED";
+
+export type UnitAdminStatusInfo = {
+  phase: AdminStatusPhase;
+  label: string;
+  actorName: string;
+  at: string;
+  reason?: string | null;
+  decision?: AdminDecisionKind | null;
+  assignedInspectorId?: string | null;
+  assignedInspectorName?: string | null;
+  qcWorkOrderId?: string | null;
+  qcWoNo?: string | null;
+};
+
 export const DISPOSITIONS = ["CONCESSION", "REWORK", "REJECT", "CHOOSE"] as const;
 export type Disposition = (typeof DISPOSITIONS)[number];
 
@@ -190,6 +208,7 @@ export type PendingReworkItem = {
   submittedAt: string | null;
   inspectorId: string;
   inspectorName: string;
+  adminOrder?: UnitAdminStatusInfo | null;
 };
 
 /**
@@ -288,6 +307,7 @@ export type ReworkDetails = {
   failedItems: FailedItemFinding[];
   template?: InspectionTemplateData | null;
   previousAnswers?: Record<number, ItemAnswer>;
+  adminOrder?: UnitAdminStatusInfo | null;
 };
 
 /** Recorded answer for an item during a Rework session. */
@@ -314,6 +334,8 @@ export type PlanInspectionSummary = {
   reworkCount: number;
   rejectCount: number;
   inProgressCount: number;
+  adminEditingCount?: number;
+  adminReworkCount?: number;
 };
 
 /** Individual unit inspection record under a plan (for Head QC inspected units log). */
@@ -337,6 +359,7 @@ export type PlanUnitInspectionItem = {
   status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   failedItemCount: number;
   defectNames: string | null;
+  adminStatus?: UnitAdminStatusInfo | null;
 };
 
 /** Aggregated monthly quality & output metrics for an individual QC inspector. */

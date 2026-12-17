@@ -209,6 +209,12 @@ export async function POST(request: Request) {
           `ยังมีเครื่องรอแก้ไข (Rework) ค้างอยู่ ${outcome.reworkCount} เครื่อง กรุณาตรวจซ้ำให้ผ่านก่อนยืนยันปิดแผน`,
         );
       }
+      if (outcome.kind === "admin_editing_pending") {
+        return apiError(
+          409,
+          `มีเครื่องกำลังแก้ไขเช็กลิสต์โดย Admin ค้างอยู่ ${outcome.editingCount} เครื่อง กรุณารอให้ Admin บันทึกเสร็จก่อนยืนยันปิดแผน`,
+        );
+      }
       if (outcome.kind === "invalid_status") {
         return apiError(409, `สถานะแผนไม่สามารถยืนยันปิดงานได้ (${outcome.status})`);
       }

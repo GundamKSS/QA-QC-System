@@ -3,6 +3,7 @@ import { guardApi } from "@/lib/api/guard";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { buildReportsIndexExcel, excelDownloadHeaders } from "@/lib/reports/excel";
 import { loadReportsList } from "@/lib/reports/inspection-report";
+import { loadReportQcCorrections } from "@/lib/reports/qc-corrections";
 import { parseReportDateParam, parseReportIdParam } from "@/lib/reports/metrics";
 
 /**
@@ -35,7 +36,9 @@ export async function GET(request: Request) {
       overdueOnly,
     });
 
-    const buffer = buildReportsIndexExcel(data.reports);
+    const corrections = url.searchParams.get("showCorrections") === "1"
+      ? await loadReportQcCorrections(data.reports.map(({ id }) => id)) : [];
+    const buffer = buildReportsIndexExcel(data.reports, corrections);
     const today = new Date().toISOString().slice(0, 10);
 
     audit(
