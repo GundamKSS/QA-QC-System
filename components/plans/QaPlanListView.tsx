@@ -617,9 +617,11 @@ function HeadFailedUnitsBox({
   onReload: () => void;
 }) {
   const [sendingId, setSendingId] = useState<string | null>(null);
+  const [returnError, setReturnError] = useState<string | null>(null);
 
   async function handleReturnToQc(inspectionId: string) {
     setSendingId(inspectionId);
+    setReturnError(null);
     try {
       const res = await fetch("/api/qa-queue", {
         method: "POST",
@@ -628,7 +630,12 @@ function HeadFailedUnitsBox({
       });
       if (res.ok) {
         onReload();
+      } else {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setReturnError(body?.error || "ส่งให้ QC แก้ไขไม่สำเร็จ กรุณาลองอีกครั้ง");
       }
+    } catch {
+      setReturnError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองอีกครั้ง");
     } finally {
       setSendingId(null);
     }
@@ -641,6 +648,11 @@ function HeadFailedUnitsBox({
           เครื่องไม่ผ่าน รอแก้ไข/ตรวจซ้ำเฉพาะข้อ ({failedUnits.length} เครื่อง)
         </span>
       </div>
+      {returnError && (
+        <p role="alert" className="rounded border border-fail/50 bg-fail/15 px-2.5 py-1.5 text-[11px] font-medium text-fail">
+          {returnError}
+        </p>
+      )}
       <ul className="space-y-1.5">
         {failedUnits.map((u) => (
           <li

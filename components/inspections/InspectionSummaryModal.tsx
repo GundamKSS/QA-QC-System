@@ -7,6 +7,7 @@ import {
   DISPOSITION_LABELS,
   formatMeasurementSummaryBadge,
   isItemDone,
+  missingEvidenceForItem,
   SEVERITY_LABELS,
   UNIT_ACTION_LABELS,
   UNIT_RESULT_LABELS,
@@ -30,6 +31,8 @@ type Props = {
   role?: InspectionRole;
   isSubmitting: boolean;
   errorMessage?: string | null;
+  missingItemIds?: readonly number[];
+  onJumpToItem?: (itemId: number) => void;
   onClose: () => void;
   onSubmit: (decision: UnitAction | null) => void;
 };
@@ -47,6 +50,8 @@ export function InspectionSummaryModal({
   role,
   isSubmitting,
   errorMessage,
+  missingItemIds = [],
+  onJumpToItem,
   onClose,
   onSubmit,
 }: Props) {
@@ -69,6 +74,9 @@ export function InspectionSummaryModal({
   const totalAnswered = items.filter(
     (i) => i.isRequired && isItemDone(i, answers[i.id]),
   ).length;
+  const missingIdSet = new Set(missingItemIds);
+  const firstMissingItem = items.find((i) => missingIdSet.has(i.id) || (i.isRequired && !isItemDone(i, answers[i.id])));
+  const isItemListExpanded = showAllItems || missingItemIds.length > 0;
 
   return (
     <div
@@ -134,15 +142,15 @@ export function InspectionSummaryModal({
             </h3>
             <button
               type="button"
-              onClick={() => setShowAllItems(!showAllItems)}
+              onClick={() => setShowAllItems(!isItemListExpanded)}
               className="text-[11px] text-ember-400 hover:text-ember-300 underline underline-offset-2 transition-colors cursor-pointer"
             >
-              {showAllItems ? "ซ่อนรายการ ▲" : "ดูทุกหัวข้อ ▼"}
+              {isItemListExpanded ? "ซ่อนรายการ ▲" : "ดูทุกหัวข้อ ▼"}
             </button>
           </div>
 
           {/* Quick 1-line status banner when collapsed to keep screen compact */}
-          {!showAllItems && (
+          {!isItemListExpanded && (
             <div
               className={`rounded-control border px-3 py-2 text-xs flex items-center justify-between ${
                 isPass
@@ -167,7 +175,7 @@ export function InspectionSummaryModal({
             </div>
           )}
 
-          {showAllItems && (
+          {isItemListExpanded && (
             <ul className={`space-y-1.5 max-h-44 overflow-y-auto pr-1 ${noMotion ? "" : "animate-slide-up"}`}>
               {items.map((it) => {
                 const ans = answers[it.id];
@@ -175,27 +183,45 @@ export function InspectionSummaryModal({
                 const isItemFail = ans?.status === "FAIL";
                 const isItemNA = ans?.status === "NA";
                 const isCompleted = isItemDone(it, ans);
-                const isDoneNonFail = isCompleted && !isItemFail && !isItemNA;
+                const isServerMissing = missingIdSet.has(it.id);
+                const isIncomplete = !isCompleted || isServerMissing;
+                const isDoneNonFail = isCompleted && !isServerMissing && !isItemFail && !isItemNA;
                 const measuredBadge = formatMeasurementSummaryBadge(it, ans?.value);
+                const evidenceReasons = missingEvidenceForItem(it, ans);
+                const missingDetail = evidenceReasons[0] ?? (
+                  !isCompleted && ans?.status && (it.inputType === "NUMBER" || it.inputType === "TEXT") && !ans.value?.trim()
+                    ? "ยังไม่ได้กรอกค่าที่วัดได้"
+                    : !isCompleted && !ans?.status
+                      ? "ยังไม่ได้เลือกผลตรวจ"
+                      : isServerMissing
+                        ? "ข้อมูลหรือหลักฐานในหัวข้อนี้ยังไม่ครบตามแบบตรวจล่าสุด"
+                        : null
+                );
                 return (
                   <li
                     key={it.id}
-                    className="rounded-control border border-carbon-700 bg-carbon-900/60 px-2.5 py-2 text-xs flex items-center justify-between gap-2.5"
+                    className={`rounded-control border px-2.5 py-2 text-xs flex items-center justify-between gap-2.5 ${
+                      isIncomplete
+                        ? "border-fail/60 bg-fail/10"
+                        : "border-carbon-700 bg-carbon-900/60"
+                    }`}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <span
                         aria-hidden="true"
                         className={`shrink-0 flex items-center justify-center size-5 rounded-full text-[11px] font-bold ${
-                          isItemPass || isDoneNonFail
-                            ? "bg-pass/20 text-pass border border-pass/50"
-                            : isItemNA
-                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/50"
-                            : isItemFail
-                            ? "bg-fail/20 text-fail border border-fail/50"
-                            : "bg-carbon-800 text-ti-400 border border-carbon-600"
+                          isIncomplete
+                            ? "bg-fail/20 text-fail border border-fail/60"
+                            : isItemPass || isDoneNonFail
+                              ? "bg-pass/20 text-pass border border-pass/50"
+                              : isItemNA
+                                ? "bg-amber-500/20 text-amber-300 border border-amber-500/50"
+                                : isItemFail
+                                  ? "bg-fail/20 text-fail border border-fail/50"
+                                  : "bg-carbon-800 text-ti-400 border border-carbon-600"
                         }`}
                       >
-                        {isItemPass || isDoneNonFail ? "✓" : isItemNA ? "⊘" : isItemFail ? "✕" : "•"}
+                        {isIncomplete ? "!" : isItemPass || isDoneNonFail ? "✓" : isItemNA ? "⊘" : isItemFail ? "✕" : "•"}
                       </span>
                       <div className="min-w-0 flex-1">
                         <span className="font-medium text-ti-100 block truncate">
@@ -206,33 +232,58 @@ export function InspectionSummaryModal({
                             ค่าที่วัดได้: {measuredBadge}
                           </span>
                         )}
+                        {missingDetail && (
+                          <span className="text-[11px] text-fail block mt-0.5 leading-snug">
+                            {missingDetail}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 font-mono text-[10px] font-semibold px-2 py-0.5 rounded ${
-                        isItemPass
-                          ? "bg-pass/15 text-pass"
-                          : isItemNA
-                          ? "bg-amber-500/15 text-amber-300"
-                          : isItemFail
-                          ? "bg-fail/15 text-fail"
-                          : isDoneNonFail
-                          ? "bg-pass/15 text-pass"
-                          : "bg-carbon-800 text-ti-300"
-                      }`}
-                    >
-                      {isItemPass
-                        ? "Pass"
-                        : isItemNA
-                        ? "N/A"
-                        : isItemFail
-                        ? "NG"
-                        : ans?.value
-                        ? `${ans.value}${it.inputType === "NUMBER" ? " Bar" : ""}`
-                        : isCompleted
-                        ? "ตรวจแล้ว"
-                        : "ยังไม่ตรวจ"}
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded ${
+                          isIncomplete
+                            ? "bg-fail/15 text-fail"
+                            : isItemPass
+                              ? "bg-pass/15 text-pass"
+                              : isItemNA
+                                ? "bg-amber-500/15 text-amber-300"
+                                : isItemFail
+                                  ? "bg-fail/15 text-fail"
+                                  : isDoneNonFail
+                                    ? "bg-pass/15 text-pass"
+                                    : "bg-carbon-800 text-ti-300"
+                        }`}
+                      >
+                        {isIncomplete
+                          ? isItemPass
+                            ? "Pass · ไม่ครบ"
+                            : isItemFail
+                              ? "NG · ไม่ครบ"
+                              : "ยังไม่ตรวจ"
+                          : isItemPass
+                            ? "Pass"
+                            : isItemNA
+                              ? "N/A"
+                              : isItemFail
+                                ? "NG"
+                                : ans?.value
+                                  ? `${ans.value}${it.inputType === "NUMBER" ? " Bar" : ""}`
+                                  : isCompleted
+                                    ? "ตรวจแล้ว"
+                                    : "ยังไม่ตรวจ"}
+                      </span>
+                      {isIncomplete && onJumpToItem && (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => onJumpToItem(it.id)}
+                          className="rounded border border-ember-500/60 bg-ember-500/15 px-2 py-0.5 text-[10px] font-semibold text-ember-300 hover:bg-ember-500/25 cursor-pointer disabled:opacity-50"
+                        >
+                          แก้ไข
+                        </button>
+                      )}
+                    </div>
                   </li>
                 );
               })}
@@ -379,9 +430,19 @@ export function InspectionSummaryModal({
         {errorMessage && (
           <div
             role="alert"
-            className="rounded-control border border-fail/60 bg-fail/10 p-2.5 text-xs text-fail font-medium"
+            className="rounded-control border border-fail/60 bg-fail/10 p-2.5 text-xs text-fail font-medium space-y-2"
           >
-            {errorMessage}
+            <p>{errorMessage}</p>
+            {firstMissingItem && onJumpToItem && (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => onJumpToItem(firstMissingItem.id)}
+                className="inline-flex items-center gap-1 rounded-control border border-fail/50 bg-fail/15 px-2.5 py-1 text-[11px] font-semibold text-fail hover:bg-fail/25 cursor-pointer disabled:opacity-50"
+              >
+                ไปแก้ไขหัวข้อที่ {firstMissingItem.seq} →
+              </button>
+            )}
           </div>
         )}
 

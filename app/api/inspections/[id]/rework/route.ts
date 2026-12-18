@@ -41,8 +41,9 @@ export async function GET(
         (details.inspection.inspectorId === actorId ||
           details.adminOrder?.assignedInspectorId === actorId),
     );
+    // Admin-ordered rework and QA "ส่งกลับให้ QC แก้ไข" are both fixed by the QC side.
     const canQcHandleAdminRework =
-      Boolean(details.adminOrder) &&
+      (Boolean(details.adminOrder) || side === "QA") &&
       canInspectSide(guard.user.roles, "QC", guard.user.programRole);
     if (
       !canInspectSide(guard.user.roles, side, guard.user.programRole) &&
@@ -92,7 +93,8 @@ export async function POST(
         details.inspection.inspectorId === actorId ||
         details.adminOrder?.assignedInspectorId === actorId;
       const canQcHandleAdminRework =
-        Boolean(details.adminOrder) && canInspectSide(actor.roles, "QC", actor.programRole);
+        (Boolean(details.adminOrder) || side === "QA") &&
+        canInspectSide(actor.roles, "QC", actor.programRole);
       if (
         !canInspectSide(actor.roles, side, actor.programRole) &&
         !isAssignedInspector &&

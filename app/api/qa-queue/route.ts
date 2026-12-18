@@ -278,6 +278,7 @@ export async function POST(request: Request) {
       );
 
       revalidatePath("/qa-queue");
+      revalidatePath("/plans");
       revalidatePath(`/plans/${outcome.planId}`);
       revalidatePath("/jobs");
       return apiJson({

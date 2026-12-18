@@ -7,14 +7,19 @@ import Link from "next/link";
 import {
   confirmedDraftIndex,
   emptyInspectionDraft,
-  parseInspectionDraft,
   pickLatestInspectionDraft,
   resumeDraftIndex,
   type InspectionDraft,
   type StoredInspectionDraft,
 } from "@/lib/inspections/draft";
+import {
+  clearInspectionDraft,
+  loadInspectionDraft,
+  pruneExpiredInspectionDrafts,
+  saveInspectionDraft,
+} from "@/lib/inspections/inspection-draft-storage";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   measureDisplayInteraction,
   useDisplayMode,
@@ -82,28 +87,6 @@ type Props = {
   onPauseOffline?: () => void;
 };
 
-function getEmptySnapshot(): string {
-  return "{}";
-}
-
-const DRAFT_STORAGE_SYNC_EVENT = "qcheck:draft-storage-sync";
-
-function notifyDraftStorageSync() {
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event(DRAFT_STORAGE_SYNC_EVENT));
-  }
-}
-
-function subscribeStorage(callback: () => void) {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("storage", callback);
-  window.addEventListener(DRAFT_STORAGE_SYNC_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(DRAFT_STORAGE_SYNC_EVENT, callback);
-  };
-}
-
 /**
  * Screen S06: Unified Mobile-First Inspection Runner & Checklist View.
  * Matches the single-card mobile layout with top `<` back / `ยกเลิกตรวจ` actions,
@@ -135,21 +118,13 @@ export function InspectionRunnerView({
     inspection && inspection.status === "IN_PROGRESS" && inspection.inspectorId !== "local",
   );
 
-  const draftKey = `qcheck_draft_${id}`;
-  const rawDraft = useSyncExternalStore(
-    subscribeStorage,
-    () => {
-      try { return window.localStorage.getItem(draftKey) ?? "{}"; } catch { return "{}"; }
-    },
-    getEmptySnapshot,
-  );
+  const [localSavedState, setLocalSavedState] = useState<InspectionDraft>(() => emptyInspectionDraft());
   const [serverDraftState, setServerDraftState] = useState<StoredInspectionDraft | null>(
     initialServerDraft ?? null,
   );
   const [serverDraftLoaded, setServerDraftLoaded] = useState(false);
   const [serverDraftLoadError, setServerDraftLoadError] = useState<string | null>(null);
   const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
-  const localSavedState = useMemo(() => parseInspectionDraft(rawDraft), [rawDraft]);
   const savedState = useMemo(
     () => pickLatestInspectionDraft(localSavedState, serverDraftState?.draft ?? null),
     [localSavedState, serverDraftState],
@@ -170,6 +145,7 @@ export function InspectionRunnerView({
       : INITIAL_UNIT_PHOTO_DRAFT_STATE,
   );
   const photoSaveSeqRef = useRef(0);
+  const draftSaveSeqRef = useRef(0);
   const submittingRef = useRef(false);
   const hasLocalEditsRef = useRef(false);
   const draftSyncTimerRef = useRef<number | null>(null);
@@ -203,6 +179,7 @@ export function InspectionRunnerView({
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitMissingItemIds, setSubmitMissingItemIds] = useState<number[]>([]);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -282,6 +259,19 @@ export function InspectionRunnerView({
     };
   }, []);
 
+  // 2.4 Load local draft from IndexedDB on mount (migrates any legacy localStorage draft)
+  useEffect(() => {
+    let cancelled = false;
+    void loadInspectionDraft(id).then((loaded) => {
+      if (cancelled || hasLocalEditsRef.current) return;
+      setLocalSavedState(loaded);
+    });
+    void pruneExpiredInspectionDrafts();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
   // 2.5 Fetch latest server-side draft on mount (enables seamless phone <-> PC resume even across cached navigations)
   useEffect(() => {
     if (!serverSyncSupported) return;
@@ -296,19 +286,12 @@ export function InspectionRunnerView({
         if (!remote || hasLocalEditsRef.current) return;
         setServerDraftState(remote);
 
-        let localNow = emptyInspectionDraft();
-        try {
-          localNow = parseInspectionDraft(window.localStorage.getItem(draftKey) ?? "{}");
-        } catch {
-          // Ignore storage read errors
-        }
+        const localNow = await loadInspectionDraft(id);
+        if (cancelled || hasLocalEditsRef.current) return;
         const winner = pickLatestInspectionDraft(localNow, remote.draft);
         if (winner === remote.draft) {
-          try {
-            window.localStorage.setItem(draftKey, JSON.stringify(remote.draft));
-          } catch {
-            // Ignore localStorage quota errors when mirroring server draft
-          }
+          setLocalSavedState(remote.draft);
+          void saveInspectionDraft(id, remote.draft);
           if (remote.unitPhotos && remote.unitPhotos.length > 0) {
             latestUnitPhotosRef.current = remote.unitPhotos;
             setUnitPhotos(remote.unitPhotos);
@@ -329,7 +312,7 @@ export function InspectionRunnerView({
     return () => {
       cancelled = true;
     };
-  }, [id, draftKey, serverSyncSupported, draftLoadAttempt]);
+  }, [id, serverSyncSupported, draftLoadAttempt]);
 
   // 2.6 Flush pending draft to server when app/tab goes to background (e.g. switching from phone to PC)
   useEffect(() => {
@@ -527,16 +510,20 @@ export function InspectionRunnerView({
   function saveDraft(next: InspectionDraft, options?: { syncNow?: boolean }) {
     const stamped: InspectionDraft = { ...next, updatedAt: new Date().toISOString() };
     hasLocalEditsRef.current = true;
+    setLocalSavedState(stamped);
     setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds, overviewVideo: stamped.overviewVideo });
-    let savedLocally = false;
-    try {
-      localStorage.setItem(draftKey, JSON.stringify(stamped));
-      savedLocally = true;
-    } catch {
-      setBlockMessage("บันทึกฉบับร่างไม่สำเร็จ พื้นที่บนอุปกรณ์อาจเต็ม กรุณาอย่าเพิ่งปิดหน้านี้");
-    }
+    const seq = ++draftSaveSeqRef.current;
+    void saveInspectionDraft(id, stamped).then((ok) => {
+      if (ok || seq !== draftSaveSeqRef.current) return;
+      const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+      if (serverSyncSupported && isOnline) {
+        setBlockMessage("บันทึกฉบับร่างลงเครื่องไม่สำเร็จ ระบบจะซิงค์ขึ้นเซิร์ฟเวอร์แทน กรุณาอย่าเพิ่งปิดหน้านี้");
+      } else {
+        setBlockMessage("บันทึกฉบับร่างไม่สำเร็จ พื้นที่บนอุปกรณ์อาจเต็ม กรุณาอย่าเพิ่งปิดหน้านี้");
+      }
+    });
     scheduleServerDraftSync(stamped, latestUnitPhotosRef.current, { immediate: options?.syncNow });
-    return savedLocally;
+    return true;
   }
 
   function handleAnswerChange(itemId: number, answer: ItemAnswer, checks?: Record<string, DefectCheckChoice>) {
@@ -568,13 +555,9 @@ export function InspectionRunnerView({
     setCurrentIndex(0);
     setUnitPhotos([]);
     setPhotoDraftState(INITIAL_UNIT_PHOTO_DRAFT_STATE);
+    setLocalSavedState(emptyInspectionDraft());
     void clearUnitPhotoDraft(id);
-    try {
-      localStorage.removeItem(draftKey);
-    } catch {
-      // Ignore
-    }
-    notifyDraftStorageSync();
+    void clearInspectionDraft(id);
   }
 
   async function handleMergeTemplateUpdate() {
@@ -599,12 +582,8 @@ export function InspectionRunnerView({
       if (res.status === "synced" && res.mode === "merge") {
         const stampedUpdatedAt = res.draft.updatedAt ?? new Date().toISOString();
         const syncedDraft: InspectionDraft = { ...res.draft, updatedAt: stampedUpdatedAt };
-        try {
-          localStorage.setItem(draftKey, JSON.stringify(syncedDraft));
-        } catch {
-          // Ignore localStorage quota errors; server already persisted the migrated draft
-        }
-        notifyDraftStorageSync();
+        setLocalSavedState(syncedDraft);
+        void saveInspectionDraft(id, syncedDraft);
         hasLocalEditsRef.current = false;
         setServerDraftState({
           draft: syncedDraft,
@@ -700,13 +679,8 @@ export function InspectionRunnerView({
     hasLocalEditsRef.current = true;
     setDraftProgress({ currentItemId: stamped.currentItemId, confirmedItemIds: stamped.confirmedItemIds, overviewVideo: stamped.overviewVideo });
 
-    let savedLocally = false;
-    try {
-      localStorage.setItem(draftKey, JSON.stringify(stamped));
-      savedLocally = true;
-    } catch {
-      savedLocally = false;
-    }
+    setLocalSavedState(stamped);
+    const savedLocally = await saveInspectionDraft(id, stamped);
 
     if (unitPhotos.length > 0 && photoDraftState.status !== "saved") {
       const savedPhotos = await persistPhotos(unitPhotos);
@@ -1056,6 +1030,7 @@ export function InspectionRunnerView({
     submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError(null);
+    setSubmitMissingItemIds([]);
 
     try {
       const res = await submitInspectionApi(inspection.id, {
@@ -1075,6 +1050,7 @@ export function InspectionRunnerView({
         router.push(inspection.role === "QA" ? "/qa-queue" : "/jobs");
       } else {
         setSubmitError(res.message || "ไม่สามารถบันทึกผลการตรวจได้");
+        setSubmitMissingItemIds(Array.isArray(res.missingItemIds) ? res.missingItemIds : []);
       }
     } catch {
       setSubmitError("เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง");
@@ -1627,8 +1603,21 @@ export function InspectionRunnerView({
         role={inspection.role}
         isSubmitting={isSubmitting}
         errorMessage={submitError}
+        missingItemIds={submitMissingItemIds}
+        onJumpToItem={(itemId) => {
+          const targetIdx = items.findIndex((it) => it.id === itemId);
+          setIsSummaryOpen(false);
+          setSubmitError(null);
+          setSubmitMissingItemIds([]);
+          if (targetIdx >= 0) {
+            setCurrentIndex(targetIdx);
+            setStage("topic-check");
+            window.scrollTo({ top: 0, behavior: noMotion ? "auto" : "smooth" });
+          }
+        }}
         onClose={() => {
           setIsSummaryOpen(false);
+          setSubmitMissingItemIds([]);
         }}
         onSubmit={handleSubmitInspection}
       />

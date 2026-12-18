@@ -5,6 +5,7 @@ import {
   formatMissingUnitPhotosMessage,
   defectRowKey,
   matchesDefect,
+  missingEvidenceForItem,
   requiresDefectVideo,
   missingUnitPhotoSlots,
   normalizeUnitPhotos,
@@ -215,9 +216,18 @@ export async function submitUnitInspection(
   }
   const missing = unansweredRequiredItems(items, input.answers);
   if (missing.length > 0) {
+    const firstMissing = missing[0];
+    const firstAnswer = input.answers[firstMissing.id];
+    const firstEvidence = missingEvidenceForItem(firstMissing, firstAnswer);
+    const firstReason = firstEvidence[0] ?? (
+      firstAnswer?.status && (firstMissing.inputType === "NUMBER" || firstMissing.inputType === "TEXT") && !firstAnswer.value?.trim()
+        ? "ยังไม่ได้กรอกค่าที่วัดได้"
+        : null
+    );
+    const detailSuffix = firstReason ? ` — หัวข้อ ${firstMissing.seq}: ${firstReason}` : "";
     return {
       kind: "incomplete",
-      message: `ยังตอบไม่ครบ ${missing.length} หัวข้อบังคับ (หัวข้อ ${missing.map((m) => m.seq).join(", ")})`,
+      message: `ยังตอบไม่ครบ ${missing.length} หัวข้อบังคับ (หัวข้อ ${missing.map((m) => m.seq).join(", ")})${detailSuffix}`,
       missingItemIds: missing.map((m) => m.id),
     };
   }

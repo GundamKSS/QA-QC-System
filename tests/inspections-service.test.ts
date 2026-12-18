@@ -451,4 +451,52 @@ describe("inspections service", () => {
     );
     expect(savedQa.kind).toBe("saved");
   });
+
+  it("includes specific missing evidence reason when an answered Pass item lacks required photo", async () => {
+    const store = createMemoryInspectionStore();
+    store.seedTemplate(
+      102,
+      "QC",
+      sampleItems.map((item, idx) => (idx === 0 ? { ...item, photoRule: "ALWAYS" } : item)),
+    );
+    store.seedWorkOrder({
+      id: "WO-PHOTO-RULE",
+      planId: 102,
+      woNo: "WO-2612-0102",
+      qtyNeed: 1,
+      qtyDone: 0,
+    });
+
+    const ctx = { actorId: "USER-A", actorName: "Inspector A" };
+    const claim = await claimUnitInspection(
+      store,
+      { planId: 102, workOrderId: "WO-PHOTO-RULE", serialPump: "SN-RULE-01" },
+      ctx,
+    );
+    const inspId = (claim as { inspection: { id: string } }).inspection.id;
+
+    const answers: Record<number, { status: "NORMAL" }> = {};
+    for (const item of sampleItems) {
+      answers[item.id] = { status: "NORMAL" };
+    }
+
+    const res = await submitUnitInspection(
+      store,
+      {
+        inspectionId: inspId,
+        workOrderId: "WO-PHOTO-RULE",
+        planId: 102,
+        answers,
+      },
+      ctx,
+    );
+
+    expect(res.kind).toBe("incomplete");
+    if (res.kind === "incomplete") {
+      expect(res.missingItemIds).toEqual([sampleItems[0].id]);
+      expect(res.message).toContain("ยังตอบไม่ครบ");
+      expect(res.message).toContain(`หัวข้อ ${sampleItems[0].seq}`);
+      expect(res.message).toContain("ถ่ายรูปหลักฐานภาพรวม");
+    }
+  });
 });

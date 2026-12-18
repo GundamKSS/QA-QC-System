@@ -1338,8 +1338,9 @@ export async function returnQaUnitToQc(input: {
       OUTPUT CAST(INSERTED.id AS VARCHAR(36)) AS id,
              INSERTED.serial_pump,
              INSERTED.plan_id,
-             (SELECT plan_no FROM dbo.plans WHERE id = INSERTED.plan_id) AS plan_no
+             p.plan_no
         FROM dbo.unit_inspections ui
+        LEFT JOIN dbo.plans p ON p.id = ui.plan_id
        WHERE ui.id = @id AND ui.result = 'NOT_PASSED'
     `);
 

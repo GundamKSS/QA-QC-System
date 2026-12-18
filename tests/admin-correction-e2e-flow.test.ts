@@ -597,15 +597,22 @@ describe("Admin Checklist Correction & Rework — End-to-End Multi-Surface Lifec
     expect(postReworkRes.status).toBe(200);
     expect(submitReworkMock).toHaveBeenCalledTimes(1);
 
-    // Verify a regular QA rework WITHOUT adminOrder still blocks QC Inspector with 403
+    // QA-returned Rework (without adminOrder) is also fixed by QC, while unrelated roles remain blocked with 403
     mocks.getInspectionStore.mockReturnValue({
       getReworkDetails: vi.fn().mockResolvedValue({ ...reworkDetails, adminOrder: undefined }),
     });
-    const forbiddenQaReworkRes = await getRework(
+    const allowedQcForQaReworkRes = await getRework(
       new Request(`http://localhost:3000/api/inspections/${UNIT_ID}/rework`),
       { params: Promise.resolve({ id: UNIT_ID }) },
     );
-    expect(forbiddenQaReworkRes.status).toBe(403);
+    expect(allowedQcForQaReworkRes.status).toBe(200);
+
+    mocks.getCurrentUser.mockResolvedValue({ ...qcInspectorUser, roles: ["VIEWER"] });
+    const forbiddenViewerReworkRes = await getRework(
+      new Request(`http://localhost:3000/api/inspections/${UNIT_ID}/rework`),
+      { params: Promise.resolve({ id: UNIT_ID }) },
+    );
+    expect(forbiddenViewerReworkRes.status).toBe(403);
 
     // 6. After Round 2 completes: both parent (`hasChildInspection: true`) and Round 2 child (`adminOrderCompleted`)
     //    resolve to `REWORK_COMPLETED` (`ตรวจซ้ำแล้ว · คำสั่ง Admin`) across Excel/PDF/Email!

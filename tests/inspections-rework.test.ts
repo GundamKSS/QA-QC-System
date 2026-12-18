@@ -145,6 +145,61 @@ describe("GET /api/inspections/[id]/rework", () => {
   });
 });
 
+describe("QA inspection returned to QC for rework", () => {
+  const qaParent: StoredInspection = { ...sampleInspection, id: "insp-qa-1", role: "QA", inspectorId: "301" };
+  const qcHead = { ...qcInspector, id: "202", employeeCode: "QCH01", roles: ["QC_HEAD"] };
+  const answers = { 1: { status: "FAIL", fixes: [{ defectId: 101, fixMethod: "พ่นสี" }] } };
+
+  function qaStore() {
+    return {
+      ...memStore,
+      async getReworkDetails() {
+        return { inspection: qaParent, planNo: "P1", modelCode: "M", description: "d", failedItems: [], template: null, previousAnswers: {} };
+      },
+      async submitRework(input: SubmitReworkInput, inspectorId: string) {
+        return {
+          kind: "saved" as const,
+          inspection: { ...qaParent, id: "insp-qa-2", roundNo: 2, inspectorId, parentInspectionId: input.parentInspectionId },
+          qtyDone: 1,
+          qtyNeed: 10,
+        };
+      },
+    };
+  }
+
+  it("lets QC head load and save the QA-returned rework", async () => {
+    mocks.getCurrentUser.mockResolvedValue(qcHead);
+    mocks.resolveActorId.mockResolvedValue("202");
+    setInspectionStoreForTesting(qaStore() as never);
+
+    const params = { params: Promise.resolve({ id: "insp-qa-1" }) };
+    const getRes = await getRework(new Request("http://localhost:3000/api/inspections/insp-qa-1/rework"), params);
+    expect(getRes.status).toBe(200);
+
+    const postRes = await postRework(
+      new Request("http://localhost:3000/api/inspections/insp-qa-1/rework", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers, decision: "REWORK" }),
+      }),
+      params,
+    );
+    expect(postRes.status).toBe(200);
+  });
+
+  it("still blocks users with neither QC nor QA permission", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["VIEWER"] });
+    mocks.resolveActorId.mockResolvedValue("202");
+    setInspectionStoreForTesting(qaStore() as never);
+
+    const res = await getRework(
+      new Request("http://localhost:3000/api/inspections/insp-qa-1/rework"),
+      { params: Promise.resolve({ id: "insp-qa-1" }) },
+    );
+    expect(res.status).toBe(403);
+  });
+});
+
 describe("POST /api/inspections/[id]/rework", () => {
   it("validates answers payload and rejects empty submission with 422", async () => {
     const req = new Request("http://localhost:3000/api/inspections/insp-1/rework", {
