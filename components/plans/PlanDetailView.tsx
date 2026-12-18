@@ -11,8 +11,8 @@ import { PLAN_TABS, type PlanTab } from "@/lib/plans/detail-query";
 import { cancelBlock, canFlagWaitingGoods, planStatusLabel } from "@/lib/plans/rules";
 import type { DocPlan, VendorInfo } from "@/lib/plans/store";
 import { InspectionsTab } from "./InspectionsTab";
-import { CancelPlanButton, EditPlanButton, PlanVendorEditor, SubmitToQaButton, WaitingGoodsToggle } from "./PlanActions";
-import { ChecklistBadge, dateText, Deadline, Item, planProgress, ProgressBadge, QcBar, Stat, when } from "./PlanBits";
+import { PlanReasonButton, EditPlanButton, PlanVendorEditor, SubmitToQaButton, WaitingGoodsToggle } from "./PlanActions";
+import { ChecklistBadge, dateText, Deadline, Item, planProgress, ProgressBadge, QcBar, Stat, when, workOrderPendingText } from "./PlanBits";
 import { usePlanDetail } from "./usePlanDetail";
 import { WorkOrdersTab } from "./WorkOrdersTab";
 
@@ -29,6 +29,7 @@ type Props = {
   canCorrectInspection: boolean;
   /** QC Head / QA Head: may cancel a plan that already has inspection results. */
   isHead: boolean;
+  canRecall: boolean;
   /** Where this user's "ไปหน้า QA" links go (`lib/plans/qa-links`), or null to hide them (QC-only Head). */
   qaHref: string | null;
 };
@@ -40,7 +41,7 @@ type Props = {
  * on the page saves, so the header, the summary and the list move together. Switching tabs is a link: the address
  * changes, nothing is fetched again for the plan itself.
  */
-export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, canCorrectInspection, isHead, qaHref }: Props) {
+export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, canCorrectInspection, isHead, canRecall, qaHref }: Props) {
   const { collapse: collapseIsland } = useDynamicIslandActions();
   const { data, loading, error, reload } = usePlanDetail(planId);
   if (!data) return <Back>{error ? <LoadError message={error} onRetry={reload} /> : <div role="status" aria-label="กำลังโหลดแผน" className="app-panel h-72 animate-pulse rounded-panel border border-carbon-700 bg-carbon-800" />}</Back>;
@@ -66,9 +67,8 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, ca
   // 3. ใบงานทุกใบ (รวมใบงานที่เปิดเพิ่ม) ตรวจครบตาม Need (allWorkOrdersCompleted)
   const canSubmitToQa = isHead && isPlanActiveForQa && quotaMet && !hasPendingRework && allWorkOrdersCompleted;
 
-  // หากยอดรวมถึงเป้าแล้ว แต่ยังมีใบงานไม่ครบตาม Need ให้แสดงสถานะแจ้งเตือน โดยไม่แสดงปุ่มส่งต่อ QA
-  const showIncompleteWorkOrdersNotice =
-    isHead && isPlanActiveForQa && quotaMet && workOrderSummary && !workOrderSummary.allCompleted;
+  const pendingOrders = workOrderSummary?.incompleteWorkOrders ?? [];
+  const showIncompleteWorkOrdersNotice = isHead && isPlanActiveForQa && quotaMet && pendingOrders.length > 0;
 
   const planIslandBadge: IslandStatusBadge = plan.waitingGoods
     ? { label: "รอของ", tone: "warning", pulse: true }
@@ -196,7 +196,7 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, ca
               <span className="sm:hidden">ดูรายงาน</span>
               <span className="hidden sm:inline">ดูรายงาน (Report)</span>
             </Link>
-            {cancellable && <CancelPlanButton planId={plan.id} planNo={plan.planNo} />}
+            {cancellable && <PlanReasonButton actionType="cancel" planId={plan.id} planNo={plan.planNo} />}
           </div>
         </header>
 
@@ -218,7 +218,7 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, ca
         {showIncompleteWorkOrdersNotice && (
           <div
             role="status"
-            aria-label="ยังมีใบงานที่ยังไม่เสร็จตาม Need"
+            aria-label="สาเหตุที่ยังส่งต่อ QA ไม่ได้"
             className="rounded-panel border border-amber-500/40 bg-amber-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm"
           >
             <div className="space-y-1">
@@ -226,22 +226,16 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, ca
                 <svg className="w-5 h-5 shrink-0 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                 </svg>
-                <span>QC ตรวจยอดรวมถึงเป้าแล้ว — แต่ยังมีใบงานที่ตรวจไม่ครบตาม Need</span>
+                <span>QC ตรวจครบเป้า {plan.qcDoneTotal}/{plan.qcRequired} เครื่องแล้ว ยังมีงานค้างก่อนส่งต่อ QA</span>
               </div>
-              <p className="text-sm text-ti-300">
-                ตรวจแล้ว {plan.qcDoneTotal}/{plan.qcRequired} เครื่อง · ยังมีใบงานที่ยังไม่เสร็จ:{" "}
-                <span className="font-mono text-amber-200 font-medium">
-                  {workOrderSummary.incompleteWorkOrders
-                    .map((w) => `${w.woNo} (Need ${w.qtyNeed}, ตรวจแล้ว ${w.qtyDone})`)
-                    .join(", ")}
-                </span>
-              </p>
-              <p className="text-xs text-ti-400 pt-0.5">
-                * ต้องตรวจให้ครบตาม Need ทุกใบงาน (รวมใบงานที่เปิดเพิ่ม) จึงจะแสดงปุ่มส่งต่อ QA
-              </p>
+              {pendingOrders.map((order) => (
+                <p key={order.woNo} className="text-sm text-ti-300">
+                  <span className="font-mono font-medium">{order.woNo}</span> · {workOrderPendingText(order)}
+                </p>
+              ))}
             </div>
             <div className="shrink-0 text-xs font-mono text-amber-300 bg-amber-500/15 border border-amber-500/30 px-3 py-1.5 rounded-control self-start sm:self-center">
-              ยังค้าง {workOrderSummary.incompleteWorkOrders.length} ใบงาน
+              ยังค้าง {pendingOrders.length} ใบงาน
             </div>
           </div>
         )}
@@ -316,18 +310,23 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, ca
                 </span>
               </div>
             </div>
-            {qaHref && (
-              <Link
-                href={qaHref}
-                className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 rounded-control px-3.5 py-1.5 text-xs font-semibold text-white transition shadow-sm ${
-                  plan.status === "QA_PENDING"
-                    ? "bg-amber-600 hover:bg-amber-500"
-                    : "bg-sky-700 hover:bg-sky-600"
-                }`}
-              >
-                <span>{plan.status === "QA_PENDING" && qaHref !== "/qa-queue" ? "ไปกดรับงาน QA →" : "ไปหน้างาน QA →"}</span>
-              </Link>
-            )}
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {canRecall && plan.status === "QA_PENDING" && (
+                <PlanReasonButton actionType="recall-from-qa" planId={plan.id} planNo={plan.planNo} />
+              )}
+              {qaHref && (
+                <Link
+                  href={qaHref}
+                  className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 rounded-control px-3.5 py-1.5 text-xs font-semibold text-white transition shadow-sm ${
+                    plan.status === "QA_PENDING"
+                      ? "bg-amber-600 hover:bg-amber-500"
+                      : "bg-sky-700 hover:bg-sky-600"
+                  }`}
+                >
+                  <span>{plan.status === "QA_PENDING" && qaHref !== "/qa-queue" ? "ไปกดรับงาน QA →" : "ไปหน้างาน QA →"}</span>
+                </Link>
+              )}
+            </div>
           </div>
         )}
 

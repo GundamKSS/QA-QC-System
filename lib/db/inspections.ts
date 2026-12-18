@@ -1,3 +1,5 @@
+import { extraQcAvailable, acceptsInspections } from "@/lib/plans/job-progress";
+import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import { parseOverviewRules } from "@/lib/inspections/overview-rules";
 import "server-only";
 import { hasDraftColumns } from "@/lib/db/inspection-drafts";
@@ -197,22 +199,28 @@ async function readQuota(pool: InspectionConnection, workOrderId: string, claim?
     .request()
     .input("workOrderId", sql.UniqueIdentifier, workOrderId)
     .query(`
-      SELECT qty_need, qty_done, plan_id, type
-        FROM dbo.work_orders ${claim ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
-       WHERE id = @workOrderId
+      SELECT w.qty_need, w.qty_done, w.plan_id, w.type, w.called_qty, w.status, p.status AS plan_status
+        FROM dbo.work_orders w ${claim ? "WITH (UPDLOCK, HOLDLOCK)" : ""}
+        JOIN dbo.plans p ON p.id = w.plan_id
+       WHERE w.id = @workOrderId
     `);
 
   if (woRes.recordset.length === 0) return null;
   const wo = woRes.recordset[0];
   if (claim && (Number(wo.plan_id) !== claim.planId || (wo.type === "QA" ? "QA" : "QC") !== claim.role)) return null;
   const activeClaims = await readActiveClaims(pool, workOrderId);
-  const remaining = Math.max(0, wo.qty_need - wo.qty_done - activeClaims.length);
+  const claimed = wo.qty_done + activeClaims.length;
+  const limit = wo.type === "QC" ? wo.called_qty : wo.qty_need;
+  const beforeHandoff = wo.type !== "QC" || ["OPEN", "ASSIGNED", "QC_IN_PROGRESS", "QC_REVIEW"].includes(wo.plan_status);
+  const open = beforeHandoff && acceptsInspections({
+    type: wo.type, status: wo.status, qtyDone: wo.qty_done, calledQty: wo.called_qty,
+  });
 
   return {
     qtyNeed: wo.qty_need,
+    remaining: open ? Math.max(0, limit - claimed) : 0,
     qtyDone: wo.qty_done,
     inProgress: activeClaims.length,
-    remaining,
     activeClaims,
   };
 }
@@ -298,9 +306,15 @@ async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Pr
     const allAssigneesRes = await tx
       .request()
       .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
-      .query<{ user_id: number; full_name: string }>(`
-        SELECT a.user_id, u.full_name
+      .query<{ user_id: number; full_name: string; called_qty: number; started: boolean }>(`
+        SELECT a.user_id, u.full_name, w.called_qty,
+               CASE WHEN EXISTS (
+                 SELECT 1 FROM dbo.unit_inspections i
+                 WHERE i.work_order_id = a.work_order_id AND i.inspector_id = a.user_id
+                   AND i.parent_inspection_id IS NULL AND i.status IN ('COMPLETED', 'IN_PROGRESS')
+               ) THEN 1 ELSE 0 END AS started
           FROM dbo.work_order_assignees a
+          JOIN dbo.work_orders w ON w.id = a.work_order_id
           LEFT JOIN dbo.users u ON u.id = a.user_id
          WHERE a.work_order_id = @workOrderId
       `);
@@ -328,7 +342,20 @@ async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Pr
       }
     }
 
-    // Check inspector's assigned target_qty
+    if (input.role === "QC" && allAssigneesRes.recordset.length > 0) {
+      const people = allAssigneesRes.recordset;
+      const { called_qty } = people[0];
+      const claimed = quota.qtyDone + quota.inProgress;
+      const reserved = people.filter((person) => !person.started && String(person.user_id) !== input.inspectorId).length;
+      const started = people.some((person) => person.started && String(person.user_id) === input.inspectorId);
+      if (started && !extraQcAvailable(called_qty, claimed, reserved)) {
+        return { kind: "quota_full", message: "เครื่องที่เหลือเป็นยอดขั้นต่ำของผู้ตรวจคนอื่น", quota };
+      }
+    }
+  }
+
+  if (input.role === "QA") {
+    // QA keeps its assigned AQL sample limit.
     const assigneeRes = await tx
       .request()
       .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
@@ -397,6 +424,10 @@ async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Pr
     .input("inspectorId", sql.BigInt, Number(input.inspectorId))
     .input("inspectionNo", sql.Int, quota.qtyDone + quota.inProgress + 1)
     .query(`
+      UPDATE dbo.work_orders
+         SET status = 'IN_PROGRESS', updated_at = SYSUTCDATETIME(), updated_by = @inspectorId
+       WHERE id = @workOrderId AND type = 'QC' AND status = 'SUBMITTED';
+
       INSERT INTO dbo.unit_inspections (
         id, plan_id, work_order_id, role, serial_pump, serial_motor, serial_supplier,
         serial_entry_mode, entry_mode, template_version_id, inspector_id, inspection_no,
@@ -1568,6 +1599,7 @@ export function createSqlInspectionStore(): InspectionStore {
                AND status = 'IN_PROGRESS'
                AND type = 'QC'
                AND qty_done >= qty_need
+               AND ${qcAssignmentsMetSql("@workOrderId")}
                AND NOT EXISTS (
                  SELECT 1 FROM dbo.unit_inspections ui
                   WHERE ui.work_order_id = @workOrderId
@@ -2165,6 +2197,7 @@ export function createSqlInspectionStore(): InspectionStore {
                  AND status = 'IN_PROGRESS'
                  AND type = 'QC'
                  AND qty_done >= qty_need
+                 AND ${qcAssignmentsMetSql("@workOrderId")}
                  AND NOT EXISTS (
                    SELECT 1 FROM dbo.unit_inspections ui
                     WHERE (
@@ -2368,7 +2401,7 @@ export function createSqlInspectionStore(): InspectionStore {
                 FROM dbo.item_results ir
                 JOIN dbo.item_defect_results idr ON idr.item_result_id = ir.id
                 JOIN dbo.defects d ON d.id = idr.defect_id
-               WHERE ir.unit_inspection_id = ui.id
+               WHERE ir.unit_inspection_id = ui.id AND ir.status = 'FAIL'
             ) AS defect_names
           FROM dbo.unit_inspections ui
           LEFT JOIN dbo.work_orders w ON w.id = ui.work_order_id
@@ -2395,6 +2428,7 @@ export function createSqlInspectionStore(): InspectionStore {
         startedAt: String(row.started_at),
         submittedAt: row.submitted_at ? String(row.submitted_at) : null,
         status: row.status as "IN_PROGRESS" | "COMPLETED" | "CANCELLED",
+        hasChildInspection: Boolean(row.has_child),
         failedItemCount: Number(row.failed_count ?? 0),
         defectNames: row.defect_names ? String(row.defect_names) : null,
         adminStatus: resolveUnitAdminStatus(row.flags ? String(row.flags) : null, {
@@ -2417,7 +2451,7 @@ export function createSqlInspectionStore(): InspectionStore {
                COUNT(*) AS done_qty
           FROM dbo.unit_inspections ui
          WHERE ui.work_order_id IN (${inClause})
-           AND ui.status = 'COMPLETED'
+           AND ui.status = 'COMPLETED' AND ui.parent_inspection_id IS NULL
          GROUP BY ui.work_order_id, ui.inspector_id
       `);
       const counts = new Map<string, number>();

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ getPlanStore: vi.fn() }));
 vi.mock("@/lib/plans/runtime", () => ({ getPlanStore: mocks.getPlanStore }));
 
+import { getInspectionStore } from "@/lib/inspections/runtime";
 import { loadPlanDetail, type PlanDetailPayload } from "@/lib/plans/detail";
 import { cancelPlan, openPlan, setWaitingGoods } from "@/lib/plans/service";
 import { createMemoryPlanStore, DEMO_MASTER } from "@/lib/plans/store";
@@ -130,7 +131,11 @@ describe("loadPlanDetail", () => {
 
     // Record full 50 done
     store.recordQcDone(wo1.id, Array.from({ length: 50 }, (_, i) => `SN-${i + 1}`));
+    const progress = vi.spyOn(getInspectionStore(), "getInspectorProgress").mockResolvedValue(new Map([
+      [`${wo1.id}:7`, { done: 50, passed: 50, reworkPending: 0, rejected: 0 }],
+    ]));
     const completed = await loaded(1);
+    progress.mockRestore();
     expect(completed.workOrderSummary.allCompleted).toBe(true);
     expect(completed.workOrderSummary.incompleteWorkOrders).toHaveLength(0);
   });

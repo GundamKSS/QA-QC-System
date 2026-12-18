@@ -500,3 +500,27 @@ describe("inspections service", () => {
     }
   });
 });
+
+it("allows additional units but reserves the last called machine for the other QC inspector", async () => {
+  const store = createMemoryInspectionStore();
+  store.seedWorkOrder({ id: "WO-001", qtyNeed: 3, calledQty: 4, qcAssigneeIds: ["A", "B"] });
+  const claim = (actorId: string, serialPump: string) => claimUnitInspection(
+    store, { planId: 100, workOrderId: "WO-001", serialPump }, { actorId, actorName: actorId },
+  );
+  for (const serial of ["SN-001", "SN-002", "SN-003"]) {
+    expect((await claim("A", serial)).kind).toBe("claimed");
+  }
+  expect((await claim("A", "SN-004")).kind).toBe("quota_full");
+  expect((await claim("B", "SN-004")).kind).toBe("claimed");
+});
+
+it("keeps Need at three and permits only one concurrent fourth inspection", async () => {
+  const store = createMemoryInspectionStore();
+  store.seedWorkOrder({ id: "WO-004", qtyNeed: 3, qtyDone: 3, calledQty: 4 });
+  expect(await store.getQuota("WO-004")).toMatchObject({ qtyNeed: 3, remaining: 1 });
+  const claims = await Promise.all(["A", "B"].map((actorId) => claimUnitInspection(
+    store, { planId: 100, workOrderId: "WO-004", serialPump: `SN-004-${actorId}` }, { actorId, actorName: actorId },
+  )));
+  expect(claims.map((item) => item.kind).sort()).toEqual(["claimed", "quota_full"]);
+  expect(await store.getQuota("WO-004")).toMatchObject({ qtyNeed: 3, remaining: 0, inProgress: 1 });
+});

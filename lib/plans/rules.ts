@@ -427,6 +427,7 @@ export type AssigneeError =
   | "first_two_required"
   | "duplicate"
   | "too_many"
+  | "more_people_than_units"
   | "target_qty_mismatch"
   | "invalid_target_qty"
   | "target_qty_incomplete";

@@ -117,7 +117,8 @@ export async function loadJobs(
       store.jobs(actorId, side ? { activeOnly: true, side } : { activeOnly: true }),
       side ? store.jobs(actorId, { side }) : store.jobs(actorId),
     ]);
-    jobs = [...active, ...recent.filter((job) => !OPEN_WORK_ORDER_STATUSES.includes(job.status))];
+    const activeIds = new Set(active.map((job) => job.id));
+    jobs = [...active, ...recent.filter((job) => !activeIds.has(job.id) && !OPEN_WORK_ORDER_STATUSES.includes(job.status))];
 
     try {
       const inspectionStore = getInspectionStore();

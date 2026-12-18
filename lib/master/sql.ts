@@ -187,7 +187,7 @@ export function buildSyncUnstartedInspections(modelId: number): Query {
    AND ui.status = 'IN_PROGRESS'
    AND NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)
    AND (ui.draft_json IS NULL OR LTRIM(RTRIM(ui.draft_json)) = N'')
-   AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%inspectionDraft%')
+   AND (ui.flags IS NULL OR (ui.flags NOT LIKE N'%inspectionDraft%' AND ui.flags NOT LIKE N'%"__draft"%'))
    AND (CASE WHEN ui.role = 'QA' THEN qat.current_version_id ELSE qct.current_version_id END) IS NOT NULL
    AND ui.template_version_id <> (CASE WHEN ui.role = 'QA' THEN qat.current_version_id ELSE qct.current_version_id END)`,
     params: [{ name: "modelId", kind: "int", value: modelId }],

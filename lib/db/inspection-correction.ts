@@ -1,3 +1,4 @@
+import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import "server-only";
 import { createHash } from "node:crypto";
 import type { AuditContext } from "@/lib/auth/audit";
@@ -836,7 +837,7 @@ async function syncWorkOrderAndPlanAfterAdminDecision(
             CROSS APPLY (
               VALUES (
                 CASE
-                  WHEN w.qty_done >= w.qty_need AND NOT EXISTS (
+                  WHEN w.qty_done >= w.qty_need AND ${qcAssignmentsMetSql("w.id")} AND NOT EXISTS (
                     SELECT 1 FROM dbo.unit_inspections ui
                      WHERE ui.work_order_id = w.id
                        AND ui.status = 'COMPLETED'

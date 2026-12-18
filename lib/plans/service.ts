@@ -1,5 +1,5 @@
 import { cancelBlock, canFlagWaitingGoods, MAX_CANCEL_REASON, normalizeDocNo, periodOf, qcDeadline, qcRequired, type CancelBlock, type PlanStatus } from "./rules";
-import type { DocPlan, DocType, OpenPlanResult, PlanStore, ReceiptDoc, ReceiptDocHeader, UpdatePlanSnapshot } from "./store";
+import type { DocPlan, DocType, OpenPlanResult, PlanStore, ReceiptDoc, ReceiptDocHeader, UpdatePlanSnapshot, WorkOrder } from "./store";
 import type { InspectionStore } from "@/lib/inspections/store";
 
 /** What the open-plan form sends (FR-PLAN-01). Header fields only matter for the first plan of a document. */
@@ -338,6 +338,7 @@ export async function updatePlan(
 }
 
 export type IncompleteWorkOrderInfo = {
+  assignmentShortfalls?: string[];
   woNo: string;
   qtyNeed: number;
   qtyDone: number;
@@ -401,38 +402,7 @@ export async function submitPlanToQa(
     return { kind: "no_work_orders" };
   }
 
-  let reworks: { planId: number; workOrderId: string }[] = [];
-  try {
-    reworks = await inspectionStore.getPendingReworks();
-  } catch {
-    reworks = [];
-  }
-  const reworkMap = new Map<string, number>();
-  for (const rw of reworks) {
-    if (rw.planId === input.planId) {
-      reworkMap.set(rw.workOrderId, (reworkMap.get(rw.workOrderId) ?? 0) + 1);
-    }
-  }
-
-  const activeWorkOrders = workOrders.filter(
-    (wo) => wo.type !== "QA" && wo.status !== "CANCELLED" && wo.status !== "FAILED",
-  );
-
-  const incompleteWorkOrders: IncompleteWorkOrderInfo[] = [];
-  for (const wo of activeWorkOrders) {
-    const rwCount = reworkMap.get(wo.id) ?? 0;
-    const isNeedUnmet = wo.type === "QC" && wo.qtyDone < wo.qtyNeed;
-    const isReturned = wo.status === "RETURNED";
-    if (rwCount > 0 || isNeedUnmet || isReturned) {
-      incompleteWorkOrders.push({
-        woNo: wo.woNo,
-        qtyNeed: wo.qtyNeed,
-        qtyDone: wo.qtyDone,
-        reworkCount: rwCount,
-        status: wo.status,
-      });
-    }
-  }
+  const { incompleteWorkOrders } = await summarizeWorkOrders(workOrders, inspectionStore, input.planId);
 
   if (incompleteWorkOrders.length > 0) {
     return {
@@ -444,4 +414,57 @@ export async function submitPlanToQa(
   const reason = text(input.remarks) ?? "QC Head ตรวจทานเรียบร้อย ส่งต่อ QA";
   const done = await store.submitPlanToQa(plan.id, { from: plan.status, by: context.actorId, reason });
   return done ? { kind: "submitted", planNo: plan.planNo, from: plan.status } : { kind: "changed" };
+}
+
+export async function summarizeWorkOrders(workOrders: WorkOrder[], inspectionStore: InspectionStore, planId: number) {
+  let reworks: { planId: number; workOrderId: string }[] = [];
+  try {
+    reworks = await inspectionStore.getPendingReworks();
+  } catch {
+    reworks = [];
+  }
+  const reworkMap = new Map<string, number>();
+  for (const rw of reworks) {
+    if (rw.planId === planId) {
+      reworkMap.set(rw.workOrderId, (reworkMap.get(rw.workOrderId) ?? 0) + 1);
+    }
+  }
+
+  const activeWorkOrders = workOrders.filter(
+    (wo) => wo.type !== "QA" && wo.status !== "CANCELLED" && wo.status !== "FAILED",
+  );
+
+  const assigned = activeWorkOrders.filter((wo) => wo.type === "QC" && wo.assignees.length > 0);
+  const progress = assigned.length ? await inspectionStore.getInspectorProgress?.(assigned.map((wo) => wo.id)) : undefined;
+  const incompleteWorkOrders: IncompleteWorkOrderInfo[] = [];
+  for (const wo of activeWorkOrders) {
+    const rwCount = reworkMap.get(wo.id) ?? 0;
+    const isNeedUnmet = wo.type === "QC" && wo.qtyDone < wo.qtyNeed;
+    const isReturned = wo.status === "RETURNED";
+    const assignmentShortfalls: string[] = [];
+    if (wo.type === "QC" && progress) {
+      for (const person of wo.assignees) {
+        const inspected = progress.get(`${wo.id}:${person.userId}`);
+        if (inspected?.drafts?.length) assignmentShortfalls.push(`${person.name} มีเครื่องที่ยังตรวจไม่เสร็จ`);
+        else if (!inspected?.done) assignmentShortfalls.push(`${person.name} ยังไม่ได้ตรวจ (ขั้นต่ำ 1 เครื่อง)`);
+      }
+    }
+    if (rwCount > 0 || isNeedUnmet || isReturned || assignmentShortfalls.length) {
+      incompleteWorkOrders.push({
+        woNo: wo.woNo,
+        ...(assignmentShortfalls.length ? { assignmentShortfalls } : {}),
+        qtyNeed: wo.qtyNeed,
+        qtyDone: wo.qtyDone,
+        reworkCount: rwCount,
+        status: wo.status,
+      });
+    }
+  }
+
+  return {
+    totalCount: workOrders.length,
+    activeCount: activeWorkOrders.length,
+    allCompleted: activeWorkOrders.length > 0 && incompleteWorkOrders.length === 0,
+    incompleteWorkOrders,
+  };
 }

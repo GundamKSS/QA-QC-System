@@ -267,6 +267,7 @@ describe("SQL builders", () => {
     expect(inspQuery.text).toContain("NOT EXISTS (SELECT 1 FROM dbo.item_results ir WHERE ir.unit_inspection_id = ui.id)");
     expect(inspQuery.text).toContain("ui.draft_json IS NULL");
     expect(inspQuery.text).toContain("NOT LIKE N'%inspectionDraft%'");
+    expect(inspQuery.text).toContain('NOT LIKE N\'%"__draft"%\'');
     expect(inspQuery.params).toEqual([{ name: "modelId", kind: "int", value: 3 }]);
   });
 

@@ -1,3 +1,5 @@
+import type { PlanStore } from "@/lib/plans/store";
+import { acceptsInspections, extraQcAvailable } from "@/lib/plans/job-progress";
 import type { InspectionVideo } from "@/lib/inspections/types";
 import type { StoredInspectionDraft } from "./draft";
 import type { TemplateVersionSummary } from "./template-sync";
@@ -283,17 +285,37 @@ export type MemoryInspectionStore = InspectionStore & {
     id: string;
     qtyNeed: number;
     qtyDone?: number;
+    calledQty?: number;
+    qcAssigneeIds?: string[];
     planId?: number;
     woNo?: string;
   }): void;
 };
 
 /** In-memory inspection store for development, demonstration, and tests. */
-export function createMemoryInspectionStore(): MemoryInspectionStore {
+export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrder">): MemoryInspectionStore {
   const inspections = new Map<string, StoredInspection>();
   const drafts = new Map<string, StoredInspectionDraft>();
   // Work order status: id -> { qtyNeed, qtyDone }
-  const workOrders = new Map<string, { qtyNeed: number; qtyDone: number }>();
+  const workOrders = new Map<string, { qtyNeed: number; qtyDone: number; calledQty?: number; qcAssigneeIds?: string[] }>();
+
+  async function refreshOrder(id: string) {
+    const order = await plans?.getWorkOrder(id);
+    if (!order || order.type !== "QC") return;
+    workOrders.set(id, {
+      qtyNeed: order.qtyNeed,
+      qtyDone: Math.max(order.qtyDone, workOrders.get(id)?.qtyDone ?? 0),
+      calledQty: acceptsInspections(order) ? order.calledQty : 0,
+      qcAssigneeIds: order.assignees.map((person) => person.userId),
+    });
+  }
+
+  function missingInspectors(id: string) {
+    const started = new Set(Array.from(inspections.values())
+      .filter((item) => item.workOrderId === id && item.status !== "CANCELLED" && !item.parentInspectionId)
+      .map((item) => item.inspectorId));
+    return workOrders.get(id)?.qcAssigneeIds?.filter((person) => !started.has(person)) ?? [];
+  }
   const versions = new Map<string, InspectionTemplateData>();
   const customTemplates = new Map<string, InspectionTemplateData>();
 
@@ -315,7 +337,8 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
   function quotaFor(workOrderId: string) {
     const wo = workOrders.get(workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
     const activeClaims = activeClaimsFor(workOrderId);
-    const remaining = Math.max(0, wo.qtyNeed - wo.qtyDone - activeClaims.length);
+    const claimed = wo.qtyDone + activeClaims.length;
+    const remaining = Math.max(0, (wo.calledQty ?? wo.qtyNeed) - claimed);
     return {
       qtyNeed: wo.qtyNeed,
       qtyDone: wo.qtyDone,
@@ -359,14 +382,8 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       customTemplates.set(`${planId}:${role}`, tplData);
     },
 
-    seedWorkOrder(wo: {
-      id: string;
-      qtyNeed: number;
-      qtyDone?: number;
-      planId?: number;
-      woNo?: string;
-    }) {
-      workOrders.set(wo.id, { qtyNeed: wo.qtyNeed, qtyDone: wo.qtyDone ?? 0 });
+    seedWorkOrder(wo) {
+      workOrders.set(wo.id, { ...wo, qtyDone: wo.qtyDone ?? 0 });
     },
 
     async getTemplate(planId: number, role: InspectionRole, versionId?: number): Promise<InspectionTemplateData | null> {
@@ -400,13 +417,17 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
     },
 
     async getActiveClaims(workOrderId) { return activeClaimsFor(workOrderId); },
-    async getQuota(workOrderId) { return quotaFor(workOrderId); },
+    async getQuota(workOrderId) {
+      if (plans) await refreshOrder(workOrderId);
+      return quotaFor(workOrderId);
+    },
 
     async findInspection(id: string): Promise<StoredInspection | null> {
       return inspections.get(id) ?? null;
     },
 
     async claimUnit(input: NewClaimInput): Promise<ClaimOutcome> {
+      if (plans) await refreshOrder(input.workOrderId);
       const quota = quotaFor(input.workOrderId);
       if (!quota) return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
 
@@ -451,6 +472,16 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
           message: `ยอดตรวจครบจำนวนแล้ว (ต้องตรวจ ${quota.qtyNeed} · เสร็จแล้ว ${quota.qtyDone} · กำลังตรวจ ${quota.inProgress})`,
           quota,
         };
+      }
+
+      const order = workOrders.get(input.workOrderId);
+      if (input.role === "QC" && order?.qcAssigneeIds?.length) {
+        if (!order.qcAssigneeIds.includes(input.inspectorId)) return { kind: "not_found", message: "ไม่ได้รับมอบหมายใบงานนี้" };
+        const missing = missingInspectors(input.workOrderId);
+        const claimed = quota.qtyDone + quota.inProgress;
+        if (!missing.includes(input.inspectorId) && !extraQcAvailable(order.calledQty ?? order.qtyNeed, claimed, missing.length)) {
+          return { kind: "quota_full", message: "เครื่องที่เหลือเป็นยอดขั้นต่ำของผู้ตรวจคนอื่น", quota };
+        }
       }
 
       // 4. Create new in-progress claim
@@ -809,6 +840,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       const all = Array.from(inspections.values()).filter(
         (i) => i.planId === planId && i.status !== "CANCELLED",
       );
+      const parentIds = new Set(all.map((item) => item.parentInspectionId));
       const items: PlanUnitInspectionItem[] = [];
 
       for (const item of all) {
@@ -847,6 +879,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
           startedAt: item.startedAt.toISOString(),
           submittedAt: item.submittedAt ? item.submittedAt.toISOString() : null,
           status: item.status,
+          hasChildInspection: parentIds.has(item.id),
           failedItemCount,
           defectNames: defectNamesList.length > 0 ? defectNamesList.join(", ") : null,
         });
@@ -863,7 +896,7 @@ export function createMemoryInspectionStore(): MemoryInspectionStore {
       const counts = new Map<string, number>();
       const set = new Set(workOrderIds);
       for (const item of inspections.values()) {
-        if (item.workOrderId && set.has(item.workOrderId) && item.status === "COMPLETED") {
+        if (item.workOrderId && set.has(item.workOrderId) && !item.parentInspectionId && item.status === "COMPLETED") {
           const key = `${item.workOrderId}:${item.inspectorId}`;
           counts.set(key, (counts.get(key) ?? 0) + 1);
         }

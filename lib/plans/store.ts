@@ -138,6 +138,7 @@ export type NewWorkOrder = {
 };
 
 export type OpenWorkOrderResult =
+  | { kind: "more_people_than_units" }
   | { kind: "opened"; id: string; woNo: string; seq: number; type: WorkOrderType; need: number }
   | { kind: "plan_not_found" }
   | { kind: "plan_closed"; status: PlanStatus }
@@ -277,6 +278,7 @@ export interface PlanStore {
    * BR-07 / FR-RPT-06: QC Head approves completed inspection results and submits the plan to QA queue.
    * false = the plan wasn't in `from` any more.
    */
+  recallFromQa(id: number, change: { by: string; reason: string }): Promise<boolean>;
   submitPlanToQa(id: number, change: { from: PlanStatus; by: string; reason?: string | null }): Promise<boolean>;
   /** FR-PLAN-17. false = no such live plan (cancelled / completed). */
   setWaitingGoods(id: number, value: boolean, by: string): Promise<boolean>;
@@ -554,10 +556,29 @@ export function createMemoryPlanStore(
       history.push({ planId: id, from: change.from, to: "CANCELLED", by: change.by, at: plan.cancelledAt, reason: change.reason });
       return true;
     },
+    async recallFromQa(id, change) {
+      const plan = plans.find((item) => item.id === id);
+      if (!plan || plan.status !== "QA_PENDING") return false;
+      const orders = workOrders.filter((wo) => wo.planId === id);
+      if (orders.some((wo) => wo.type === "QA" && wo.qtyDone > 0)) return false;
+      plan.status = "QC_REVIEW";
+      for (const wo of orders) {
+        if (wo.type === "QC" && wo.status === "CLOSED") wo.status = "SUBMITTED";
+        if (wo.type === "QA" && wo.status === "IN_PROGRESS") wo.status = "CLOSED";
+      }
+      history.push({ planId: id, from: "QA_PENDING", to: "QC_REVIEW", by: change.by, at: new Date(), reason: change.reason });
+      return true;
+    },
     async submitPlanToQa(id, change) {
       const plan = plans.find((item) => item.id === id);
       if (!plan || plan.status !== change.from) return false;
       plan.status = "QA_PENDING";
+      for (const wo of workOrders) {
+        if (wo.planId === id && wo.type === "QA" && wo.status === "CLOSED" && wo.qtyDone === 0) wo.status = "IN_PROGRESS";
+        if (wo.planId === id && wo.type !== "QA" && (wo.status === "IN_PROGRESS" || wo.status === "SUBMITTED")) {
+          wo.status = "CLOSED";
+        }
+      }
       history.push({
         planId: id,
         from: change.from,
@@ -631,7 +652,8 @@ export function createMemoryPlanStore(
             if (index < 0) continue;
             const target = wo.assigneeTargets?.[index];
             const sharedRemaining = Math.max(0, wo.qtyNeed - wo.qtyDone);
-            const remaining = target == null ? sharedRemaining : Math.min(sharedRemaining, Math.max(0, target - (done.get(`${wo.id}:${id}`) ?? 0)));
+            const inspected = done.get(`${wo.id}:${id}`) ?? 0;
+            const remaining = Math.max(inspected ? 0 : 1, target == null ? sharedRemaining : Math.min(sharedRemaining, target - inspected));
             openUnits += remaining;
             if (remaining > 0) models.add(plans.find((plan) => plan.id === wo.planId)!.modelId);
           }
@@ -651,6 +673,7 @@ export function createMemoryPlanStore(
       if (missing.length > 0) return { kind: "assignees_unavailable", userIds: missing };
 
       const { type, need } = planWorkOrder({ calledQty: input.calledQty, qcRequired: plan.qcRequired, qcDoneBefore: plan.qcDoneTotal });
+      if (type === "QC" && input.assigneeIds.length > input.calledQty) return { kind: "more_people_than_units" };
       const wo: StoredWorkOrder = {
         id: `wo-${workOrders.length + 1}`,
         planId: plan.id,
@@ -697,7 +720,9 @@ export function createMemoryPlanStore(
         .filter((wo) => {
           if (!options?.activeOnly) return true;
           const plan = plans.find((item) => item.id === wo.planId);
-          return Boolean(plan) && OPEN_WORK_ORDER_STATUSES.includes(wo.status) && plan?.status !== "CANCELLED" && plan?.status !== "COMPLETED";
+          const available = OPEN_WORK_ORDER_STATUSES.includes(wo.status) ||
+            (wo.type === "QC" && wo.status === "SUBMITTED" && wo.qtyDone < wo.calledQty);
+          return Boolean(plan) && available && plan?.status !== "CANCELLED" && plan?.status !== "COMPLETED";
         })
         .sort(byJobOrder)
         .map((wo): JobCard => {

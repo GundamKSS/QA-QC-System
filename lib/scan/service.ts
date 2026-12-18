@@ -4,7 +4,7 @@ import { canAccessPage } from "@/lib/auth/page-access";
 import type { SessionUser } from "@/lib/auth/types";
 import { loadJobs, type JobItem } from "@/lib/plans/jobs";
 import { parsePumpQr, type PumpQr } from "@/lib/plans/qr";
-import { OPEN_WORK_ORDER_STATUSES } from "@/lib/plans/rules";
+import { acceptsInspections } from "@/lib/plans/job-progress";
 import { getPlanStore } from "@/lib/plans/runtime";
 import { lookupReceiptDoc } from "@/lib/plans/service";
 import { isJobCompletedForUser } from "./rules";
@@ -40,7 +40,7 @@ export type ScanLookupResult =
  * Looks up what a scanner read (Camera, USB keyboard wedge, or manual input):
  * 1. If it matches an in-house pump sticker QR (8 parts separated by '|'),
  *    parses it and attempts to automatically match an open Work Order in the user's jobs.
- *    If the user has already inspected their assigned quota for this job, it will NOT match or prompt for more.
+ *    QC may exceed a personal target while reserving one machine for each other inspector.
  * 2. If it is an imported pump or generic serial/barcode, extracts the clean code
  *    and provides the list of available active Work Orders (excluding completed ones) for 1-click selection.
  */
@@ -60,7 +60,7 @@ export async function lookupScan(user: SessionUser, rawCode: string): Promise<Sc
 
   const openJobs = jobsPayload.jobs.filter(
     (job) =>
-      OPEN_WORK_ORDER_STATUSES.includes(job.status) &&
+      acceptsInspections(job) &&
       !isJobCompletedForUser(job, me) &&
       isAssignedToUser(job),
   );
@@ -92,7 +92,7 @@ export async function lookupScan(user: SessionUser, rawCode: string): Promise<Sc
     if (!matched && !completedJob && (user.roles.includes("QC_HEAD") || user.roles.includes("QA_HEAD") || user.roles.includes("ADMIN"))) {
       const allPayload = await loadJobs(user, "all", side);
       const allOpen = allPayload.jobs.filter(
-        (j) => OPEN_WORK_ORDER_STATUSES.includes(j.status) && !isJobCompletedForUser(j, me),
+        (j) => acceptsInspections(j) && !isJobCompletedForUser(j, me),
       );
       matched = allOpen.find((job) => isMatchingJob(job));
     }

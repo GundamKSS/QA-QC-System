@@ -76,6 +76,7 @@ export async function POST(
       const details = outcome.incompleteWorkOrders
         .map((w) => {
           const parts = [`ตรวจแล้ว ${w.qtyDone}/${w.qtyNeed}`];
+          if (w.assignmentShortfalls) parts.push(...w.assignmentShortfalls);
           if (w.reworkCount > 0) parts.push(`ค้างซ่อม ${w.reworkCount}`);
           if (w.status === "RETURNED") parts.push("ถูกตีกลับ");
           return `${w.woNo} (${parts.join(", ")})`;
@@ -83,7 +84,7 @@ export async function POST(
         .join(", ");
       return apiError(
         422,
-        `ยังมีใบงานที่ยังไม่เสร็จสิ้นตาม Need หรือค้างซ่อม: ${details} — กรุณาตรวจให้ครบทุกใบงานก่อนส่งต่อ QA`,
+        `ยังมีใบงานที่ตรวจไม่ครบตามยอดมอบหมายหรือ Need หรือค้างซ่อม: ${details} — กรุณาตรวจให้ครบทุกใบงานก่อนส่งต่อ QA`,
         { at },
       );
     }

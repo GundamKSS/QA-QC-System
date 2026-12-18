@@ -31,6 +31,7 @@ export type AuditAction =
   | "plan.vendor"
   | "plan.edit"
   | "plan.submit_to_qa"
+  | "plan.recall_from_qa"
   | "report.defect_summary"
   | "report.export_excel"
   | "reports.export_excel"

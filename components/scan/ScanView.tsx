@@ -9,7 +9,7 @@ import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import { useJobsData } from "@/components/jobs/useJobsData";
 import { checkStickerScanCode } from "@/lib/plans/qr";
-import { OPEN_WORK_ORDER_STATUSES } from "@/lib/plans/rules";
+import { acceptsInspections } from "@/lib/plans/job-progress";
 import { isJobCompletedForUser } from "@/lib/scan/rules";
 import type { JobItem } from "@/lib/plans/jobs";
 import type { ScanLookupResult } from "@/lib/scan/service";
@@ -45,7 +45,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
   // Active open jobs available for inspection (filtering out jobs where the user already completed their quota or is not an assignee)
   const availableJobs: JobItem[] = (scanResult?.availableJobs ?? jobsPayload?.jobs ?? []).filter(
     (job) =>
-      OPEN_WORK_ORDER_STATUSES.includes(job.status) &&
+      acceptsInspections(job) &&
       !isJobCompletedForUser(job, me) &&
       (job.assignees.length === 0 || (me ? job.assignees.some((p) => String(p.userId) === String(me)) : false)),
   );
@@ -120,6 +120,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
       planId: job.planId,
       modelCode: job.modelCode,
       description: job.description,
+      calledQty: job.calledQty,
       qtyNeed: job.qtyNeed,
       qtyDone: job.qtyDone,
       vendorName: job.vendorName,

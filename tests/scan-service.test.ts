@@ -108,6 +108,20 @@ describe("isJobCompletedForUser rule", () => {
 });
 
 describe("lookupScan — Service logic with quota check", () => {
+  it.each([
+    ["SUBMITTED", 3, true],
+    ["SUBMITTED", 4, false],
+    ["CLOSED", 3, false],
+  ] as const)("offers extra QC scans only before QA handoff with capacity (%s, %i)", async (status, qtyDone, available) => {
+    const job = {
+      ...sampleJob, status, qtyDone, calledQty: 4, qtyNeed: 3,
+      assignees: [{ ...sampleJob.assignees[0], targetQty: 2, doneQty: 1 }, { userId: "43", name: "QC", doneQty: 2 }],
+    };
+    mocks.loadJobs.mockResolvedValue({ view: "mine", me: "42", jobs: [job], reworks: [] });
+    const result = await lookupScan(inspectorUser, "SN69/00004");
+    expect(result.availableJobs).toEqual(available ? [job] : []);
+  });
+
   it("automatically matches in-house pump QR when user still has quota remaining", async () => {
     const rawQr =
       "5x3 HP 260L. (PP-23P) + MOTOR|FG1004-000675|WC:WMT-409|MODEL:PP-23P|FIC:FG-MT-00156|Date:2569/10/22|WO1274/69|SN69/00014-15";
@@ -125,9 +139,10 @@ describe("lookupScan — Service logic with quota check", () => {
     }
   });
 
-  it("does NOT match or include in availableJobs if user already completed their assigned quota", async () => {
+  it("allows extra QC inspections after meeting a personal target while the team still needs units", async () => {
     const completedJob: JobItem = {
       ...sampleJob,
+      qtyDone: 5,
       assignees: [
         {
           userId: "42",
@@ -153,10 +168,9 @@ describe("lookupScan — Service logic with quota check", () => {
 
     expect(result.kind).toBe("INTERNAL_PUMP");
     if (result.kind === "INTERNAL_PUMP") {
-      // Must not match to prevent checking more!
-      expect(result.matchedJob).toBeNull();
-      expect(result.completedNote).toContain("คุณตรวจครบตามยอดที่ได้รับมอบหมายในใบงาน QP-2610-001-01 แล้ว");
-      expect(result.availableJobs).toHaveLength(0);
+      expect(result.matchedJob).toEqual(completedJob);
+      expect(result.completedNote).toBeNull();
+      expect(result.availableJobs).toHaveLength(1);
     }
   });
 

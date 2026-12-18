@@ -1033,11 +1033,19 @@ export function InspectionRunnerView({
     setSubmitMissingItemIds([]);
 
     try {
+      const validItemIds = new Set(items.map((item) => item.id));
+      const scopedAnswers: Record<number, ItemAnswer> = {};
+      for (const [rawId, ans] of Object.entries(answers)) {
+        const numericId = Number(rawId);
+        if (validItemIds.has(numericId)) {
+          scopedAnswers[numericId] = ans;
+        }
+      }
       const res = await submitInspectionApi(inspection.id, {
         planId: inspection.planId,
         workOrderId: inspection.workOrderId ?? "",
         role: inspection.role,
-        answers,
+        answers: scopedAnswers,
         decision,
         unitPhotos: showWalkaround ? unitPhotos : [],
         overviewVideo: draft.overviewVideo,
@@ -1051,6 +1059,9 @@ export function InspectionRunnerView({
       } else {
         setSubmitError(res.message || "ไม่สามารถบันทึกผลการตรวจได้");
         setSubmitMissingItemIds(Array.isArray(res.missingItemIds) ? res.missingItemIds : []);
+        if (res.message?.includes("หัวข้อในร่างไม่ตรงกับแบบตรวจ")) {
+          setTemplateCheckSeq((n) => n + 1);
+        }
       }
     } catch {
       setSubmitError("เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง");

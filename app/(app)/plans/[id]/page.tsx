@@ -36,6 +36,7 @@ async function Plan({ params, searchParams }: { params: Promise<{ id: string }>;
       canManageWork={canAccessPage(user.roles, "work-order")}
       canCorrectInspection={dbConfigured() && canCorrectQcInspection(user)}
       isHead={isQcHeadOrAdmin}
+      canRecall={user.roles.includes("QC_HEAD")}
       qaHref={qaWorkspaceHref(user.roles, user.programRole)}
     />
   );

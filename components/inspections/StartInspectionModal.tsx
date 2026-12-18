@@ -18,6 +18,7 @@ export type WorkOrderInfo = {
   planId: number;
   modelCode: string;
   description?: string | null;
+  calledQty?: number;
   qtyNeed: number;
   qtyDone: number;
   vendorName?: string | null;
@@ -200,7 +201,7 @@ export function StartInspectionModal({
         <div className="min-w-0">
           <h2 id={`${id}-title`} className="text-lg text-ti-50">
             {workOrder.qtyDone > 0
-              ? `ตรวจเครื่องถัดไป (เครื่องที่ ${workOrder.qtyDone + 1}/${workOrder.qtyNeed})`
+              ? `ตรวจเครื่องถัดไป (เครื่องที่ ${workOrder.qtyDone + 1})`
               : `เริ่มตรวจเครื่องแรก (1/${workOrder.qtyNeed})`}{" "}
             <span className="font-mono text-sm text-ti-300">({workOrder.woNo})</span>
           </h2>
@@ -234,6 +235,7 @@ export function StartInspectionModal({
         <LiveQuotaBadge
           workOrderId={workOrder.id}
           initialNeed={workOrder.qtyNeed}
+          initialLimit={workOrder.role === "QC" ? workOrder.calledQty : undefined}
           initialDone={workOrder.qtyDone}
           onQuotaChange={setQuota}
         />

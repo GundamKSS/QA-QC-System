@@ -1,4 +1,5 @@
 import "server-only";
+import { summarizeWorkOrders, type IncompleteWorkOrderInfo } from "@/lib/plans/service";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 import type { PlanInspectionSummary } from "@/lib/inspections/types";
 import type { PlanStatus } from "./rules";
@@ -52,13 +53,7 @@ export type PlanView = {
 
 export type PlanHistoryItem = Omit<PlanHistoryEntry, "at"> & { at: string };
 
-export type IncompleteWorkOrder = {
-  woNo: string;
-  qtyNeed: number;
-  qtyDone: number;
-  reworkCount: number;
-  status: string;
-};
+export type IncompleteWorkOrder = IncompleteWorkOrderInfo;
 
 export type PlanWorkOrderSummary = {
   totalCount: number;
@@ -155,45 +150,7 @@ export async function loadPlanDetail(planId: number, canEdit: boolean): Promise<
   };
   try {
     const workOrders = await store.workOrdersOf(planId);
-    let reworks: { planId: number; workOrderId: string }[] = [];
-    try {
-      reworks = await getInspectionStore().getPendingReworks();
-    } catch {
-      reworks = [];
-    }
-    const reworkMap = new Map<string, number>();
-    for (const rw of reworks) {
-      if (rw.planId === planId) {
-        reworkMap.set(rw.workOrderId, (reworkMap.get(rw.workOrderId) ?? 0) + 1);
-      }
-    }
-
-    const activeWorkOrders = workOrders.filter(
-      (wo) => wo.type !== "QA" && wo.status !== "CANCELLED" && wo.status !== "FAILED",
-    );
-
-    const incompleteWorkOrders: IncompleteWorkOrder[] = [];
-    for (const wo of activeWorkOrders) {
-      const rwCount = reworkMap.get(wo.id) ?? 0;
-      const isNeedUnmet = wo.type === "QC" && wo.qtyDone < wo.qtyNeed;
-      const isReturned = wo.status === "RETURNED";
-      if (rwCount > 0 || isNeedUnmet || isReturned) {
-        incompleteWorkOrders.push({
-          woNo: wo.woNo,
-          qtyNeed: wo.qtyNeed,
-          qtyDone: wo.qtyDone,
-          reworkCount: rwCount,
-          status: wo.status,
-        });
-      }
-    }
-
-    workOrderSummary = {
-      totalCount: workOrders.length,
-      activeCount: activeWorkOrders.length,
-      allCompleted: activeWorkOrders.length > 0 && incompleteWorkOrders.length === 0,
-      incompleteWorkOrders,
-    };
+    workOrderSummary = await summarizeWorkOrders(workOrders, getInspectionStore(), planId);
   } catch {
     workOrderSummary = {
       totalCount: 0,

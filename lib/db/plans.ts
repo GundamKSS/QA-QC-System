@@ -1,3 +1,4 @@
+import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import "server-only";
 import { sql, getPool } from "./pool";
 import {
@@ -131,6 +132,40 @@ UPDATE dbo.work_orders
  WHERE plan_id = @id AND status IN ('IN_PROGRESS', 'SUBMITTED', 'RETURNED');
 SELECT CAST(1 AS BIT) AS done;`;
 
+// Compete with QA acceptance on the plan row before touching either side's work orders.
+const RECALL_FROM_QA = `
+UPDATE dbo.plans
+   SET status = 'QC_REVIEW', updated_at = SYSUTCDATETIME(), updated_by = @by
+ WHERE id = @id AND status = 'QA_PENDING'
+   AND qa_accepted_at IS NULL AND qa_accepted_by IS NULL;
+IF @@ROWCOUNT = 0
+BEGIN
+    SELECT CAST(0 AS BIT) AS done;
+    RETURN;
+END
+
+IF EXISTS (
+    SELECT 1 FROM dbo.work_orders WITH (UPDLOCK, HOLDLOCK)
+     WHERE plan_id = @id AND type = 'QA' AND qty_done > 0
+) OR EXISTS (
+    SELECT 1 FROM dbo.unit_inspections
+     WHERE plan_id = @id AND role = 'QA' AND status <> 'CANCELLED'
+)
+BEGIN
+    SELECT CAST(0 AS BIT) AS done;
+    RETURN;
+END
+
+UPDATE dbo.work_orders
+   SET status = CASE WHEN type = 'QC' THEN 'SUBMITTED' ELSE 'CLOSED' END,
+       updated_at = SYSUTCDATETIME(), updated_by = @by
+ WHERE plan_id = @id AND ((type = 'QC' AND status = 'CLOSED')
+                       OR (type = 'QA' AND status = 'IN_PROGRESS'));
+
+INSERT INTO dbo.plan_status_history (plan_id, from_status, to_status, by_user_id, reason)
+VALUES (@id, 'QA_PENDING', 'QC_REVIEW', @by, @reason);
+SELECT CAST(1 AS BIT) AS done;`;
+
 const SUBMIT_PLAN_TO_QA = `
 DECLARE @aql_level VARCHAR(10), @qa_required INT, @lot_qty INT, @plan_no VARCHAR(16), @next_seq INT;
 
@@ -151,6 +186,24 @@ BEGIN
      ORDER BY CASE WHEN @lot_qty <= a.lot_max THEN 0 ELSE 1 END, a.lot_min DESC;
 END
 
+IF EXISTS (
+  SELECT 1 FROM dbo.work_orders w WITH (UPDLOCK, HOLDLOCK)
+  WHERE w.plan_id = @id AND w.type = 'QC' AND w.status IN ('IN_PROGRESS', 'SUBMITTED', 'RETURNED')
+    AND (w.status = 'RETURNED' OR w.qty_done < w.qty_need OR NOT (${qcAssignmentsMetSql("w.id")})
+      OR EXISTS (
+        SELECT 1 FROM dbo.unit_inspections i
+         WHERE i.work_order_id = w.id AND i.status = 'COMPLETED'
+           AND i.result = 'NOT_PASSED' AND i.action = 'REWORK'
+           AND NOT EXISTS (
+             SELECT 1 FROM dbo.unit_inspections child
+             WHERE child.parent_inspection_id = i.id AND child.status = 'COMPLETED'
+           )
+      ))
+)
+BEGIN
+    SELECT CAST(0 AS BIT) AS done;
+    RETURN;
+END
 UPDATE dbo.plans
    SET status = 'QA_PENDING',
        aql_level = COALESCE(aql_level, @aql_level),
@@ -182,6 +235,7 @@ BEGIN
     BEGIN
         UPDATE dbo.work_orders
            SET qty_need = @qa_required,
+               status = CASE WHEN status = 'CLOSED' AND qty_done = 0 THEN 'IN_PROGRESS' ELSE status END,
                updated_at = SYSUTCDATETIME(),
                updated_by = @by
          WHERE plan_id = @id AND type = 'QA' AND status <> 'CANCELLED';
@@ -290,10 +344,12 @@ function inspectorsSql(side: "QC" | "QA") {
         OUTER APPLY (
           SELECT COUNT(*) AS qty FROM dbo.unit_inspections i
            WHERE i.work_order_id = w.id AND i.inspector_id = u.id
-             AND i.role = '${side}' AND i.status = 'COMPLETED'
+             AND i.role = '${side}' AND i.status = 'COMPLETED' AND i.parent_inspection_id IS NULL
         ) done
         CROSS APPLY (SELECT CASE
-          WHEN w.type <> '${side}' OR w.qty_need <= w.qty_done THEN 0
+          WHEN w.type <> '${side}' THEN 0
+          WHEN w.type = 'QC' AND done.qty = 0 AND w.qty_done >= w.qty_need THEN 1
+          WHEN w.qty_need <= w.qty_done THEN 0
           WHEN a.target_qty IS NULL THEN w.qty_need - w.qty_done
           WHEN a.target_qty <= done.qty THEN 0
           WHEN a.target_qty - done.qty > w.qty_need - w.qty_done THEN w.qty_need - w.qty_done
@@ -627,6 +683,27 @@ export function createSqlPlanStore(): PlanStore {
       }
     },
 
+    async recallFromQa(id, change) {
+      const tx = new sql.Transaction(await getPool());
+      await tx.begin();
+      try {
+        const result = await new sql.Request(tx)
+          .input("id", sql.BigInt, id)
+          .input("by", sql.BigInt, change.by)
+          .input("reason", sql.NVarChar(400), change.reason)
+          .query<{ done: boolean }>(RECALL_FROM_QA);
+        if (!result.recordset[0]?.done) {
+          await tx.rollback();
+          return false;
+        }
+        await tx.commit();
+        return true;
+      } catch (error) {
+        await tx.rollback().catch(() => undefined);
+        throw error;
+      }
+    },
+
     async submitPlanToQa(id, change) {
       const pool = await getPool();
       const tx = new sql.Transaction(pool);
@@ -864,6 +941,9 @@ export function createSqlPlanStore(): PlanStore {
         if (missing.length > 0) return await stop({ kind: "assignees_unavailable" as const, userIds: missing });
 
         const { type, need } = planWorkOrder({ calledQty: input.calledQty, qcRequired: plan.qc_required, qcDoneBefore: plan.qc_done_total });
+        if (type === "QC" && input.assigneeIds.length > input.calledQty) {
+          return await stop({ kind: "more_people_than_units" as const });
+        }
         const woNo = formatWorkOrderNo(plan.plan_no, seq);
         const inserted = await new sql.Request(tx)
           .input("plan", sql.BigInt, input.planId)
@@ -929,7 +1009,8 @@ export function createSqlPlanStore(): PlanStore {
       const side = options?.side === "QA" ? "w.type = 'QA'" : options?.side === "QC" ? "w.type <> 'QA'" : "";
       const sideClause = side ? ` AND ${side}` : "";
       const live = options?.activeOnly
-        ? `w.status IN ('IN_PROGRESS', 'RETURNED') AND p.status NOT IN ('CANCELLED', 'COMPLETED')${sideClause}${mine}`
+        ? `(w.status IN ('IN_PROGRESS', 'RETURNED') OR (w.type = 'QC' AND w.status = 'SUBMITTED' AND w.qty_done < w.called_qty))
+           AND p.status NOT IN ('CANCELLED', 'COMPLETED')${sideClause}${mine}`
         : `w.status <> 'CANCELLED' AND p.status <> 'CANCELLED'${sideClause}${mine}`;
       const request = () => (userId === null ? pool.request() : pool.request().input("user", sql.BigInt, userId));
       const rows = await request().query<WorkOrderRow & { plan_no: string; model_code: string; description: string | null; doc_type: DocType; doc_no: string; vendor_name: string | null }>(`

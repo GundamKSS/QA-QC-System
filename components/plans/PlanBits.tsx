@@ -1,3 +1,4 @@
+import type { IncompleteWorkOrder } from "@/lib/plans/detail";
 import { CHECKLIST_STATUSES, checklistStatusOf, daysLeft, PROGRESS_LABELS, progressOf, type PlanStatus, type Progress } from "@/lib/plans/rules";
 
 /** Small pieces shared by the plan list, the plan page and the jobs screen (docs/15). No state, so server pages and client views both use them. */
@@ -21,6 +22,15 @@ const PROGRESS_TONE: Record<Progress, string> = {
 /** Progress of a plan as the list and the page show it. Nothing is inspected yet before work orders (step 7), so due_at / rework are off. */
 export function planProgress(plan: { status: PlanStatus; qcDoneTotal: number; qcRequired: number; waitingGoods: boolean }) {
   return progressOf({ status: plan.status, inspected: plan.qcDoneTotal, required: plan.qcRequired, waitingGoods: plan.waitingGoods });
+}
+
+export function workOrderPendingText(order: IncompleteWorkOrder) {
+  const details = [`ตรวจแล้ว ${order.qtyDone}/${order.qtyNeed} เครื่อง`];
+  if (order.qtyDone < order.qtyNeed) details.push(`ต้องตรวจเพิ่ม ${order.qtyNeed - order.qtyDone} เครื่อง`);
+  if (order.assignmentShortfalls) details.push(...order.assignmentShortfalls);
+  if (order.reworkCount > 0) details.push(`ค้าง Rework ${order.reworkCount} เครื่อง รอแก้ไขและตรวจซ้ำให้ผ่าน`);
+  if (order.status === "RETURNED") details.push("ใบงานถูกตีกลับ");
+  return details.join(" · ");
 }
 
 export function ProgressBadge({ progress }: { progress: Progress | null }) {

@@ -83,6 +83,8 @@ export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput,
   switch (result.kind) {
     case "opened":
       return { kind: "opened", id: result.id, woNo: result.woNo, type: result.type, need: result.need, assigneeIds: people.ids };
+    case "more_people_than_units":
+      return { kind: "invalid", errors: { assignees: result.kind } };
     case "call_in":
       return { kind: "invalid", errors: { calledQty: result.error }, remaining: result.remaining, minimum: result.minimum };
     case "same_day":
@@ -111,6 +113,9 @@ export async function setWorkOrderAssignees(
   const effectiveQty = input.totalQty ?? existingWo?.calledQty ?? null;
   const people = checkAssignees(input.assignees, minAssigneesFor(effectiveQty));
   if (!people.ok) return { kind: "invalid", error: people.error };
+  if (existingWo?.type === "QC" && people.ids.length > existingWo.calledQty) {
+    return { kind: "invalid", error: "more_people_than_units" };
+  }
   let validatedTargets: (number | null)[] | undefined;
   if (input.assigneeTargets) {
     const targetCheck = validateAssigneeTargets(input.assigneeTargets, people.ids.length, effectiveQty);
@@ -202,6 +207,8 @@ export function workOrderErrorMessage(
       return "ต้องเลือกผู้ตรวจอย่างน้อย 2 คน (ช่อง 1 และ 2)";
     case "duplicate":
       return "เลือกคนเดียวกันซ้ำ";
+    case "more_people_than_units":
+      return "จำนวนผู้ตรวจเกินจำนวนเครื่องที่เรียกเข้า ต้องมีอย่างน้อยคนละ 1 เครื่อง";
     case "too_many":
       return `เลือกได้ไม่เกิน ${MAX_ASSIGNEES} คน`;
     case "target_qty_mismatch":

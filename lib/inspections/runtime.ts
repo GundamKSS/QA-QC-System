@@ -14,7 +14,12 @@ const globalStore = globalThis as typeof globalThis & {
 export function getInspectionStore(): InspectionStore {
   if (globalStore.__qcheckInspectionStore) return globalStore.__qcheckInspectionStore;
   if (dbConfigured()) return createSqlInspectionStore();
-  globalStore.__qcheckInspectionStore ??= createMemoryInspectionStore();
+  globalStore.__qcheckInspectionStore ??= createMemoryInspectionStore({
+    async getWorkOrder(id) {
+      const { getPlanStore } = await import("@/lib/plans/runtime");
+      return getPlanStore().getWorkOrder(id);
+    },
+  });
   return globalStore.__qcheckInspectionStore;
 }
 

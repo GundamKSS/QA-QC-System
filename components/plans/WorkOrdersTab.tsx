@@ -1,5 +1,6 @@
 "use client";
 
+import { assignmentsMet } from "@/lib/plans/job-progress";
 import Link from "next/link";
 import { LoadError } from "@/components/feedback/LoadError";
 import type { PlanView } from "@/lib/plans/detail";
@@ -19,13 +20,17 @@ const WO_TONE: Record<WorkOrderStatus, string> = {
   CANCELLED: "border-carbon-600/80 bg-carbon-900/60 text-ti-500",
 };
 
-function WorkOrderStatusBadge({ workOrder }: { workOrder: WorkOrderRow }) {
+function WorkOrderStatusBadge({ workOrder, planStatus }: { workOrder: WorkOrderRow; planStatus: PlanView["status"] }) {
+  if (workOrder.type === "QA" && workOrder.status === "IN_PROGRESS" && planStatus === "QA_PENDING") {
+    return <span className="text-xs font-medium text-amber-500">รอ QA รับงาน</span>;
+  }
   const isComplete =
     workOrder.status === "SUBMITTED" ||
     (workOrder.status === "IN_PROGRESS" &&
       (workOrder.type === "QC" || workOrder.type === "QA") &&
       workOrder.qtyNeed > 0 &&
       workOrder.qtyDone >= workOrder.qtyNeed &&
+      (workOrder.type !== "QC" || assignmentsMet(workOrder.assignees)) &&
       (workOrder.reworkCount ?? 0) === 0);
 
   if (isComplete) {
@@ -179,7 +184,7 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
                       </td>
                       <td className="px-3 py-2"><People workOrder={wo} /></td>
                       <td className="px-3 py-2">
-                        <WorkOrderStatusBadge workOrder={wo} />
+                        <WorkOrderStatusBadge workOrder={wo} planStatus={plan.status} />
                         {wo.cancelReason && <span className="mt-1 block text-xs text-ti-500">เหตุผล: {wo.cancelReason}</span>}
                       </td>
                       {canManage && <td className="px-3 py-2"><RowActions planId={plan.id} workOrder={wo} inspectors={inspectors} qaHref={qaHref} /></td>}
@@ -205,7 +210,7 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className={`font-mono font-semibold ${isCancelled ? "text-ti-500 line-through" : "text-ti-50"}`}>{wo.woNo}</span>
-                    <WorkOrderStatusBadge workOrder={wo} />
+                    <WorkOrderStatusBadge workOrder={wo} planStatus={plan.status} />
                   </div>
                   <p className={isCancelled ? "text-ti-500" : ""}>{dateText(wo.calledDate)} · เรียกเข้า {wo.calledQty.toLocaleString("th-TH")} · {WORK_ORDER_TYPE_LABELS[wo.type]}</p>
                   <p className={`font-mono ${isCancelled ? "text-ti-500" : ""}`}>
@@ -231,6 +236,7 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
 
 function People({ workOrder }: { workOrder: WorkOrderRow }) {
   const isCancelled = workOrder.status === "CANCELLED";
+  const showActual = workOrder.type === "QC" && workOrder.qtyDone >= workOrder.qtyNeed && assignmentsMet(workOrder.assignees);
   if (workOrder.type === "QA" && workOrder.assignees.length === 0) {
     return (
       <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-xs font-medium text-sky-300">
@@ -241,8 +247,8 @@ function People({ workOrder }: { workOrder: WorkOrderRow }) {
   return (
     <ol className="space-y-1.5 text-xs">
       {workOrder.assignees.map((person) => {
-        const target = person.targetQty ?? null;
-        const complete = target != null && person.doneQty >= target;
+        const target = showActual ? null : person.targetQty ?? null;
+        const complete = person.reworkPending === 0 && (showActual || (target != null && person.doneQty >= target));
         return (
           <li key={person.userId} className="space-y-0.5">
             <div className={isCancelled ? "text-ti-500" : ""}>
@@ -253,7 +259,8 @@ function People({ workOrder }: { workOrder: WorkOrderRow }) {
               <span className={isCancelled ? "text-ti-500" : complete ? "text-emerald-300" : "text-ember-400"}>
                 ตรวจแล้ว {person.doneQty}{target != null ? `/${target}` : ""} ตัว
               </span>
-              {!isCancelled && complete && <span className="rounded bg-emerald-500/15 px-1.5 text-emerald-300">✓ เสร็จแล้ว</span>}
+              {showActual && person.targetQty != null && <span className="text-ti-400">มอบหมาย {person.targetQty} ตัว</span>}
+              {!isCancelled && complete && !showActual && <span className="rounded bg-emerald-500/15 px-1.5 text-emerald-300">✓ เสร็จแล้ว</span>}
               {!isCancelled && person.reworkPending > 0 && (
                 <span className="rounded border border-fail/40 bg-fail/15 px-1.5 text-fail">รอแก้ {person.reworkPending}</span>
               )}
@@ -288,6 +295,7 @@ function RowActions({ planId, workOrder, inspectors, qaHref }: { planId: number;
     (workOrder.status === "IN_PROGRESS" &&
       workOrder.type === "QC" &&
       workOrder.qtyDone >= workOrder.qtyNeed &&
+      (workOrder.type !== "QC" || assignmentsMet(workOrder.assignees)) &&
       (workOrder.reworkCount ?? 0) === 0);
 
   if (!OPEN_WORK_ORDER_STATUSES.includes(workOrder.status) || isComplete) return null;

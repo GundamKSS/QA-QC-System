@@ -54,7 +54,10 @@ export async function loadWorkOrderList(planId: number, canManage: boolean): Pro
   const store = getPlanStore();
   const plan = await store.getPlan(planId);
   if (!plan) return { kind: "not_found" };
-  const workOrders = await store.workOrdersOf(plan.id);
+  const orders = await store.workOrdersOf(plan.id);
+  const workOrders = orders.filter((wo) =>
+    !(plan.status === "QC_REVIEW" && wo.type === "QA" && wo.status === "CLOSED" && wo.qtyDone === 0),
+  );
   let reworks: PendingReworkItem[] = [];
   let progress: Map<string, InspectorProgress> | undefined;
   try {

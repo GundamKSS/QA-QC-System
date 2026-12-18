@@ -36,6 +36,7 @@
 | 2 | `POST /api/admin/users` (201) · `PATCH /api/admin/users/[id]` · `POST …/[id]/reset-pin` · `…/unlock-pin` · `…/active` | `create/update/resetPin/unlockPin/setActive` | ✅ |
 | 3 | `POST /api/master/[table]` (201) · `PATCH /api/master/[table]/[id]` · `POST …/[id]/active` | `saveMasterAction` (สร้าง/แก้), `setMasterActiveAction` | ✅ |
 | 4 | `POST /api/plans` (201) · `GET /api/plans/lookup-doc` · `POST /api/plans/[id]/cancel` · `…/waiting-goods` · `PATCH …/vendor` | `openPlanAction`, `lookupReceiptDocAction`, `cancelPlanAction`, `setWaitingGoodsAction`, `setPlanVendorAction` | ✅ |
+| 4 | `POST /api/plans/[id]/recall-from-qa` | หัวหน้า QC ระบุ `reason` เพื่อดึงแผนจาก `QA_PENDING` กลับ `QC_REVIEW` ก่อน QA รับงาน | ✅ |
 | 5 | `POST /api/plans/[id]/work-orders` (201) · `PUT …/work-orders/[woId]/assignees` · `POST …/[woId]/cancel` | `openWorkOrderAction`, `setWorkOrderAssigneesAction`, `cancelWorkOrderAction` | ✅ (ลบ `plans/actions.ts` ทั้งไฟล์แล้ว) |
 | 6 | `POST /api/auth/login` · `POST /api/auth/logout` (ย้ายจาก `/auth/logout`) | `login`, route ออกจากระบบเดิม | ✅ เลือกทาง A (รอ hydrate) — ดู §6 · ลบ `login/actions.ts` แล้ว: **ไม่เหลือ Server Action ในโปรเจกต์** |
 | ตรวจเครื่อง | `POST /api/inspections/claim` · `GET /api/inspections/template` | จองตามโควตาในธุรกรรมเดียว ตรวจบัญชีเดิมเมื่อส่งคิวออฟไลน์ และใช้เวอร์ชันที่ตรึงไว้เมื่อระบุ inspectionId | ✅ |

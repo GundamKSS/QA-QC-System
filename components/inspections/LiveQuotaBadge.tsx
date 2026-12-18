@@ -10,6 +10,7 @@ import type { InspectionQuota } from "@/lib/inspections/store";
 type Props = {
   workOrderId: string;
   initialNeed: number;
+  initialLimit?: number;
   initialDone: number;
   onQuotaChange?: (quota: InspectionQuota) => void;
 };
@@ -22,7 +23,7 @@ function mergeOfflineClaims(base: InspectionQuota, workOrderId: string): Inspect
   const extraClaims = offlineClaims.filter((c) => !existingSerials.has(c.serialPump));
   const mergedClaims = [...base.activeClaims, ...extraClaims];
   const inProgress = mergedClaims.length;
-  const remaining = Math.max(0, base.qtyNeed - base.qtyDone - inProgress);
+  const remaining = Math.max(0, base.remaining - extraClaims.length);
 
   return {
     ...base,
@@ -40,6 +41,7 @@ function mergeOfflineClaims(base: InspectionQuota, workOrderId: string): Inspect
 export function LiveQuotaBadge({
   workOrderId,
   initialNeed,
+  initialLimit = initialNeed,
   initialDone,
   onQuotaChange,
 }: Props) {
@@ -49,11 +51,11 @@ export function LiveQuotaBadge({
       qtyNeed: initialNeed,
       qtyDone: initialDone,
       inProgress: 0,
-      remaining: Math.max(0, initialNeed - initialDone),
+      remaining: Math.max(0, initialLimit - initialDone),
       activeClaims: [],
     };
     return mergeOfflineClaims(base, workOrderId);
-  }, [initialNeed, initialDone, workOrderId]);
+  }, [initialLimit, initialNeed, initialDone, workOrderId]);
 
   const [quota, setQuota] = useState<InspectionQuota>(() => buildFallbackQuota());
   const [loading, setLoading] = useState(false);
@@ -132,7 +134,7 @@ export function LiveQuotaBadge({
 
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="rounded-control bg-carbon-900 p-2 border border-carbon-700">
-          <span className="block text-[11px] text-ti-400">เป้าหมาย</span>
+          <span className="block text-[11px] text-ti-400">เป้าขั้นต่ำ</span>
           <span className="font-mono text-base font-semibold text-ti-100">{quota.qtyNeed}</span>
         </div>
         <div className="rounded-control bg-carbon-900 p-2 border border-carbon-700">
@@ -146,7 +148,7 @@ export function LiveQuotaBadge({
               : "bg-carbon-900 border-carbon-700 text-ti-100"
           }`}
         >
-          <span className="block text-[11px] text-ti-400">คงเหลือ</span>
+          <span className="block text-[11px] text-ti-400">เปิดตรวจได้อีก</span>
           <span className="font-mono text-base font-bold">
             {quota.remaining} <span className="text-xs font-normal text-ti-400">เครื่อง</span>
           </span>

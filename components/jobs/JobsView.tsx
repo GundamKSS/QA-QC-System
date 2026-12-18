@@ -10,7 +10,7 @@ import { dateText, QcBar } from "@/components/plans/PlanBits";
 import { readOfflineInspections } from "@/lib/inspections/offline-sync";
 import type { InspectionDraft, PendingReworkItem } from "@/lib/inspections/types";
 import type { JobAssignee, JobItem, JobsPayload, JobsViewName } from "@/lib/plans/jobs";
-import { jobPendingDays } from "@/lib/plans/job-progress";
+import { acceptsInspections, assignmentsMet, canInspectExtra, jobPendingDays } from "@/lib/plans/job-progress";
 import { OPEN_WORK_ORDER_STATUSES, WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS, thaiToday } from "@/lib/plans/rules";
 import { useJobsData } from "./useJobsData";
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
@@ -88,6 +88,7 @@ export function JobsView({
             planId: inspectingJob.planId,
             modelCode: inspectingJob.modelCode,
             description: inspectingJob.description,
+            calledQty: inspectingJob.calledQty,
             qtyNeed: inspectingJob.qtyNeed,
             qtyDone: inspectingJob.qtyDone,
             vendorName: inspectingJob.vendorName,
@@ -115,6 +116,10 @@ function useScrollToAlert(targetId: string | null, notification: string | null, 
 
 type FilterKey = "all" | "rework" | "in_progress" | "todo" | "done";
 
+function quotaMet(job: JobItem) {
+  return job.qtyNeed > 0 && job.qtyDone >= job.qtyNeed && (job.type !== "QC" || assignmentsMet(job.assignees));
+}
+
 function Lists({
   data,
   loading,
@@ -140,40 +145,15 @@ function Lists({
     timeZone: "Asia/Bangkok",
   }).format(new Date());
 
-  // ตรวจสอบว่าสำหรับผู้ตรวจรายบุคคล งานนี้ตัวเองตรวจเสร็จสมบูรณ์แล้วหรือไม่
-  // (ตรวจครบตามยอด targetQty และไม่มีงาน rework ค้างที่ต้องแก้)
-  const isMineCompleted = (job: JobItem) => {
-    if (!me) return false;
-    const person = job.assignees.find((p) => String(p.userId) === String(me));
-    if (!person) return false;
-    const target = person.targetQty ?? null;
-    const done = person.doneQty ?? 0;
-    const rework = person.reworkPending ?? 0;
-    const drafts = person.drafts?.length ?? 0;
-    return target != null && done >= target && rework === 0 && drafts === 0;
-  };
-
-  // ตรวจสอบว่างานนี้เสร็จสิ้นแล้วหรือไม่ (ใช้เหมือนกันทั้งในหน้าแท็บ "ทั้งหมด" และ "ของฉัน"):
-  // 1) ถ้าผู้ใช้ล็อกอินได้รับมอบหมายงานนี้: ยึดตามยอดที่ตัวเองทำเสร็จตามที่ HeadQC มอบหมาย (targetQty)
-  // 2) ถ้าผู้ใช้ไม่ได้อยู่ในรายชื่อผู้ตรวจ (เช่น หัวหน้าดูงานรวมของทีมในแท็บทั้งหมด): ถือว่าเสร็จเมื่อตรวจครบตามยอดใบงาน (qtyNeed) หรือทุกคนตรวจครบตามเป้า
   const isJobCompleted = (job: JobItem) => {
-    // ถ้าสถานะใบงานถูกปิด/ส่งแล้ว ถือว่าเสร็จสิ้นทั้งหมด
     if (!OPEN_WORK_ORDER_STATUSES.includes(job.status)) return true;
+    if (job.status === "RETURNED") return false;
 
-    // ถ้าตัวเองได้รับมอบหมายในงานนี้ ให้ยึดตามยอดที่ตัวเองทำเสร็จตามที่ HeadQC มอบหมาย
-    if (me && job.assignees.some((p) => String(p.userId) === String(me))) {
-      return isMineCompleted(job);
-    }
-
-    // สำหรับงานที่ตัวเองไม่ได้เป็นผู้ตรวจ (ดูในแท็บทั้งหมด) ให้ถือว่าเสร็จเมื่อตรวจครบตามยอดใบงาน หรือผู้ตรวจทุกคนตรวจครบตามเป้า
-    const isOverallComplete = job.qtyNeed > 0 && job.qtyDone >= job.qtyNeed && (job.reworkCount ?? 0) === 0;
-    const isAllAssigneesComplete =
-      job.assignees.length > 0 &&
-      job.assignees.every(
-        (p) => p.targetQty != null && (p.doneQty ?? 0) >= p.targetQty && (p.reworkPending ?? 0) === 0 && (p.drafts?.length ?? 0) === 0
-      );
-
-    return isOverallComplete || isAllAssigneesComplete;
+    const mine = me ? job.assignees.find((person) => String(person.userId) === String(me)) : null;
+    if (mine && ((mine.reworkPending ?? 0) > 0 || mine.drafts?.length)) return false;
+    if (mine && job.type === "QC" && job.qtyDone >= job.qtyNeed) return Boolean(mine.doneQty) && job.reworkCount === 0;
+    if (mine?.targetQty != null) return (mine.doneQty ?? 0) >= mine.targetQty;
+    return quotaMet(job) && job.reworkCount === 0;
   };
 
   // งานที่ยังตรวจไม่ครบ จะคงอยู่ใน open เสมอ ไม่ว่าจะข้ามเดือนหรือไม่ก็ตาม (ทั้งในแท็บทั้งหมดและงานของฉัน)
@@ -182,7 +162,8 @@ function Lists({
 
   // "งานที่เสร็จแล้ว เมื่อเริ่มเดือนใหม่ ให้ไปดูที่ประวัติ เพราะอยากให้เห็นแค่งานของเดือนนั้นๆ"
   // แสดงเฉพาะงานที่เสร็จสิ้นของเดือนปัจจุบันในหน้า Jobs งานเดือนก่อนหน้าดูได้ที่ /history
-  const done = allDone.filter((job) => job.calledDate.slice(0, 7) >= currentMonth);
+  const done = allDone.filter((job) => job.calledDate.slice(0, 7) >= currentMonth ||
+    (job.type === "QC" && acceptsInspections(job)));
   const previousMonthDoneCount = allDone.length - done.length;
 
   // Categorize open work orders by the 4 priorities:
@@ -565,9 +546,22 @@ function progressPct(person: JobAssignee) {
 }
 
 /** The signed-in inspector's own share of a work order: how many machines to check, how many done, what still needs fixing. */
-function MyShare({ person, complete, open }: { person: JobAssignee; complete: boolean; open: boolean }) {
+function MyShare({ person, complete, job }: { person: JobAssignee; complete: boolean; job: JobItem }) {
+  const open = OPEN_WORK_ORDER_STATUSES.includes(job.status);
   const done = person.doneQty ?? 0;
   const pending = person.reworkPending ?? 0;
+  if (job.type === "QC" && quotaMet(job)) {
+    return (
+      <div className="space-y-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-2.5 text-xs">
+        <div className="flex flex-wrap justify-between gap-1 font-semibold text-ti-50">
+          <span>งานของฉัน · {person.name}</span>
+          <span>ตรวจแล้ว {done} เครื่อง</span>
+        </div>
+        <p className="text-ti-300">ขั้นต่ำคนละ 1 เครื่อง{person.targetQty != null && ` · มอบหมาย ${person.targetQty} เครื่อง`}</p>
+        <p className="font-medium text-emerald-400">{job.qtyDone > job.qtyNeed ? `ตรวจแล้ว ${job.qtyDone} เครื่อง · Need ${job.qtyNeed}` : `ใบงานตรวจครบ ${job.qtyDone}/${job.qtyNeed} เครื่อง`}</p>
+      </div>
+    );
+  }
   return (
     <div className="space-y-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
@@ -583,6 +577,10 @@ function MyShare({ person, complete, open }: { person: JobAssignee; complete: bo
         <div><p className="text-ti-400">ตรวจแล้ว</p><p className="font-mono text-base text-ti-50">{done}</p></div>
         <div><p className="text-ti-400">เหลือ</p><p className="font-mono text-base text-ember-300">{person.targetQty != null ? Math.max(0, person.targetQty - done) : "—"}</p></div>
       </div>
+      {job.type === "QC" && <p className="text-ti-300">ยอดตรวจทั้งใบงาน {job.qtyDone} เครื่อง · Need {job.qtyNeed} เครื่อง</p>}
+      {!open && person.targetQty != null && done < person.targetQty && (
+        <p className="font-medium text-amber-400">ต่ำกว่ายอดมอบหมาย {person.targetQty - done} เครื่อง</p>
+      )}
       {person.targetQty == null && <p className="text-ti-400">ยังไม่กำหนดยอดตรวจรายคน</p>}
       {open && !complete && <p className="text-amber-300">{person.assignedAt ? `ค้าง ${jobPendingDays(person.assignedAt)} วัน · นับจากวันที่จ่ายงานให้คุณ` : "ไม่พบวันที่จ่ายงาน"}</p>}
       {person.targetQty != null && (
@@ -597,22 +595,22 @@ function MyShare({ person, complete, open }: { person: JobAssignee; complete: bo
 }
 
 /** One inspector's progress on a work order — what QC Head sees for each person. */
-function PersonProgress({ person }: { person: JobAssignee }) {
+function PersonProgress({ person, showActual }: { person: JobAssignee; showActual: boolean }) {
   const done = person.doneQty ?? 0;
-  const target = person.targetQty ?? null;
-  const complete = target != null && done >= target;
+  const target = showActual ? null : person.targetQty ?? null;
+  const complete = showActual || (target != null && done >= target);
   const pending = person.reworkPending ?? 0;
   return (
     <li className="space-y-1 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="font-medium text-ti-100 min-w-0 break-words">
-          {person.name}{target != null ? ` (${target} ตัว)` : ""}
+          {person.name}{person.targetQty != null ? ` (มอบหมาย ${person.targetQty} ตัว)` : ""}
         </span>
         <span className="flex flex-wrap items-center gap-1.5 font-mono shrink-0">
           <span className={`whitespace-nowrap ${complete ? "text-emerald-300" : "text-ember-300"}`}>
             ตรวจแล้ว {done}{target != null ? `/${target}` : ""} ตัว
           </span>
-          {complete && pending === 0 && <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1.5 text-emerald-300">✓ เสร็จ</span>}
+          {!showActual && complete && pending === 0 && <span className="whitespace-nowrap rounded bg-emerald-500/15 px-1.5 text-emerald-300">✓ เสร็จ</span>}
           {pending > 0 && <span className="whitespace-nowrap rounded border border-fail/40 bg-fail/15 px-1.5 text-fail">รอแก้ {pending}</span>}
           {(person.rejectedQty ?? 0) > 0 && <span className="whitespace-nowrap rounded border border-carbon-600 px-1.5 text-ti-400">Reject {person.rejectedQty}</span>}
         </span>
@@ -667,7 +665,9 @@ function Card({
 
   const hasDrafts = allDrafts.length > 0;
   const isMyComplete = isMyTargetReached && (myAssignee?.reworkPending ?? 0) === 0 && !hasDrafts;
-  const isJobFullyInspected = job.qtyNeed > 0 && job.qtyDone >= job.qtyNeed && job.reworkCount === 0;
+  const met = quotaMet(job);
+  const available = acceptsInspections(job);
+  const isJobFullyInspected = met && job.reworkCount === 0 && job.status !== "RETURNED";
   const fix = job.type === "CALLIN_FIX";
   const myDoneCount = myAssignee?.doneQty ?? 0;
   const isStarted = (myAssignee ? myDoneCount : job.qtyDone) > 0;
@@ -697,7 +697,7 @@ function Card({
           )}
         </div>
         <div className="flex flex-col items-end gap-1 shrink-0">
-          {myAssignee && isMyComplete && OPEN_WORK_ORDER_STATUSES.includes(job.status) ? (
+          {myAssignee && isMyComplete && !met && OPEN_WORK_ORDER_STATUSES.includes(job.status) ? (
             <>
               <span className="whitespace-nowrap rounded-full border border-emerald-500/60 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
                 เสร็จสิ้น (ส่วนตัว)
@@ -736,12 +736,12 @@ function Card({
         </div>
       ) : null}
       {myAssignee ? (
-        <MyShare person={myAssignee} complete={isMyComplete} open={OPEN_WORK_ORDER_STATUSES.includes(job.status)} />
+        <MyShare person={myAssignee} complete={isMyComplete} job={job} />
       ) : (
         job.assignees.length > 0 && (
           <ul className="space-y-1.5 pt-1" aria-label="ความคืบหน้าผู้ตรวจ">
             {job.assignees.map((person) => (
-              <PersonProgress key={person.userId} person={person} />
+              <PersonProgress key={person.userId} person={person} showActual={job.type === "QC" && met} />
             ))}
           </ul>
         )
@@ -757,7 +757,7 @@ function Card({
       ) : (
         body
       )}
-      {OPEN_WORK_ORDER_STATUSES.includes(job.status) && hasDrafts ? (
+      {(available || OPEN_WORK_ORDER_STATUSES.includes(job.status)) && hasDrafts ? (
         <div className="space-y-2 pt-1">
           {allDrafts.map((draft) => (
             <Link
@@ -770,8 +770,14 @@ function Card({
             </Link>
           ))}
         </div>
-      ) : OPEN_WORK_ORDER_STATUSES.includes(job.status) && !fix ? (
-        isMyComplete ? (
+      ) : available && !fix ? (
+        myAssignee && job.type === "QC" && myDoneCount > 0 && !met && !canInspectExtra(job, myAssignee.userId) ? (
+          <p className="text-sm text-ti-300">รอผู้ตรวจคนอื่นตรวจให้ครบขั้นต่ำคนละ 1 เครื่อง</p>
+        ) : myAssignee && !pendingRework && (met || isMyComplete) && canInspectExtra(job, myAssignee.userId) ? (
+          <button type="button" onClick={() => onStartInspection(job)} className="min-h-11 w-full rounded-control app-primary-action bg-ember-500 px-3 py-2 text-sm font-semibold text-carbon-900">
+            ตรวจเพิ่ม (เหลือ {job.calledQty - job.qtyDone} เครื่อง)
+          </button>
+        ) : isMyComplete && !met ? (
           <button
             type="button"
             disabled
@@ -779,6 +785,8 @@ function Card({
           >
             คุณตรวจครบตามยอดแล้ว (รอผู้ตรวจท่านอื่นให้ครบใบงาน)
           </button>
+        ) : met && (job.reworkCount > 0 || pendingRework > 0) ? (
+          <p className="text-sm font-medium text-fail">รอแก้ไขและตรวจซ้ำให้ผ่านก่อนปิดใบงาน</p>
         ) : isMyTargetReached && (myAssignee?.reworkPending ?? 0) > 0 ? (
           <button
             type="button"

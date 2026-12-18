@@ -10,10 +10,15 @@ import type { PlanActionState } from "@/lib/plans/state";
 const idle: PlanActionState = { status: "idle" };
 const failed = (message: string): PlanActionState => ({ status: "error", message, at: Date.now() });
 
-/** BR-13 / docs/15 §3: "ยกเลิกแผน" opens a confirm dialog that needs a reason. */
-export function CancelPlanButton({ planId, planNo }: { planId: number; planNo: string }) {
+export function PlanReasonButton({ planId, planNo, actionType }: {
+  planId: number;
+  planNo: string;
+  actionType: "cancel" | "recall-from-qa";
+}) {
+  const recall = actionType === "recall-from-qa";
+  const label = recall ? "ดึงงานกลับ QC" : "ยกเลิกแผน";
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [state, action, pending] = useApiAction(`/api/plans/${planId}/cancel`, idle, failed);
+  const [state, action, pending] = useApiAction(`/api/plans/${planId}/${actionType}`, idle, failed);
   // Controlled, so React's form reset after the action doesn't wipe the reason when the server refuses.
   const [reason, setReason] = useState("");
   const base = useId();
@@ -23,9 +28,11 @@ export function CancelPlanButton({ planId, planNo }: { planId: number; planNo: s
       <button
         type="button"
         onClick={() => dialogRef.current?.showModal()}
-        className="inline-flex h-9 items-center justify-center whitespace-nowrap rounded-control border border-fail/55 bg-carbon-800 px-3 text-xs font-medium text-fail hover:bg-fail/10 transition-colors cursor-pointer"
+        className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-control border bg-carbon-800 px-3 text-xs font-medium transition-colors cursor-pointer ${
+          recall ? "border-amber-600 text-amber-800 hover:bg-amber-500/10 dark:text-amber-300" : "border-fail/55 text-fail hover:bg-fail/10"
+        }`}
       >
-        ยกเลิกแผน
+        {label}
       </button>
       <dialog
         ref={dialogRef}
@@ -33,12 +40,14 @@ export function CancelPlanButton({ planId, planNo }: { planId: number; planNo: s
         className="m-auto w-[min(28rem,calc(100vw-2rem))] app-panel rounded-panel border border-carbon-600 bg-carbon-800 p-0 text-ti-50 backdrop:bg-black/70"
       >
         <form action={action} className="space-y-4 p-5">
-          <h2 id={`${base}-title`} className="text-lg text-ti-50">ยกเลิกแผน <span className="font-mono">{planNo}</span>?</h2>
+          <h2 id={`${base}-title`} className="text-lg text-ti-50">{label} <span className="font-mono">{planNo}</span>?</h2>
           <p className="text-sm text-ti-400">
-            แผนที่ยกเลิกจะไม่แสดงในรายการตั้งต้น และกู้คืนไม่ได้ — ถ้ากรอกผิด เปิดแผนใหม่ด้วย Invoice/PO + Model เดิมได้
+            {recall
+              ? "ระบบจะนำแผนออกจากคิว QA และเปิดใบงานเดิมให้ QC ตรวจเพิ่ม ผลตรวจและประวัติ Rework จะยังอยู่ครบ เมื่อตรวจเสร็จให้ส่ง QA อีกครั้ง"
+              : "แผนที่ยกเลิกจะไม่แสดงในรายการตั้งต้น และกู้คืนไม่ได้ — ถ้ากรอกผิด เปิดแผนใหม่ด้วย Invoice/PO + Model เดิมได้"}
           </p>
           <label className="block space-y-1 text-sm text-ti-400">
-            <span>เหตุผลที่ยกเลิก <span className="text-ember-400">*</span></span>
+            <span>{recall ? "เหตุผลที่ดึงงานกลับ" : "เหตุผลที่ยกเลิก"} <span className="text-ember-400">*</span></span>
             <textarea
               name="reason"
               required
@@ -52,14 +61,14 @@ export function CancelPlanButton({ planId, planNo }: { planId: number; planNo: s
           {state.status === "error" && <p role="alert" className="text-sm text-red-300">{state.message}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => dialogRef.current?.close()} className="h-11 rounded-control border border-ti-600 px-4 text-sm text-ti-200 hover:border-ti-400">
-              ไม่ยกเลิก
+              {recall ? "กลับ" : "ไม่ยกเลิก"}
             </button>
             <button
               type="submit"
               disabled={pending || !reason.trim()}
-              className="h-11 rounded-control bg-fail px-4 text-sm font-semibold text-carbon-900 hover:opacity-90 disabled:opacity-50"
+              className={`h-11 rounded-control px-4 text-sm font-semibold text-carbon-900 hover:opacity-90 disabled:opacity-50 ${recall ? "bg-amber-500" : "bg-fail"}`}
             >
-              {pending ? "กำลังยกเลิก…" : "ยืนยันยกเลิกแผน"}
+              {pending ? "กำลังบันทึก…" : `ยืนยัน${label}`}
             </button>
           </div>
         </form>

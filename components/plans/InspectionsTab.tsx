@@ -17,7 +17,7 @@ type InspectionPayload = {
   summary: PlanInspectionSummary;
 };
 
-type FilterKey = "all" | "pass" | "rework" | "reject";
+type FilterKey = "history" | "all" | "pass" | "rework" | "reject";
 
 export function InspectionsTab({ planId, canCorrect }: Props) {
   const { data, loading, error, reload } = useApiRead<InspectionPayload>(`/api/plans/${planId}/inspections`);
@@ -33,15 +33,19 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
 
   const { inspections, summary } = data;
 
-  const filteredInspections = inspections.filter((item) => {
+  const current = inspections.filter((item) => !item.hasChildInspection);
+  const openReworks = current.filter(isOpenRework);
+  const completedCount = current.filter((item) => item.status === "COMPLETED").length;
+  const hasHistory = current.length < inspections.length;
+  const filteredInspections = filter === "history" ? inspections : current.filter((item) => {
     if (filter === "pass") return item.result === "PASS";
-    if (filter === "rework") return item.result === "NOT_PASSED" && item.failureDecision === "REWORK";
+    if (filter === "rework") return isOpenRework(item);
     if (filter === "reject") return item.result === "NOT_PASSED" && item.failureDecision === "REJECT";
     return true;
   });
 
   const editButton = (item: PlanUnitInspectionItem) =>
-    canCorrect && item.status === "COMPLETED" && (
+    canCorrect && !item.hasChildInspection && item.status === "COMPLETED" && (
       <Link href={`/inspections/${item.id}/correction?planId=${planId}`}
         className="inline-flex min-h-9 items-center justify-center rounded-control border border-carbon-600 px-3 text-xs font-medium text-ti-100 hover:border-ember-400"
         aria-label={`แก้ไขเช็กลิสต์ ${item.serialPump ?? item.woNo}`}>
@@ -56,17 +60,17 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-4">
         <div className="text-center">
-          <p className="text-xs text-ti-400">ตรวจแล้วทั้งหมด</p>
-          <p className="font-mono text-2xl font-semibold text-ti-50">{inspections.length}</p>
+          <p className="text-xs text-ti-400">ตรวจเสร็จแล้ว (ผลล่าสุด)</p>
+          <p className="font-mono text-2xl font-semibold text-ti-50">{completedCount}</p>
         </div>
         <div className="text-center">
           <p className="text-xs text-pass">ผ่านเกณฑ์ (PASS)</p>
           <p className="font-mono text-2xl font-semibold text-pass">{summary.passCount}</p>
         </div>
         <div className="text-center">
-          <p className="text-xs text-fail">รอ Rework แก้ไข</p>
-          <p className={`font-mono text-2xl font-semibold ${summary.reworkCount > 0 ? "text-fail animate-pulse" : "text-ti-400"}`}>
-            {summary.reworkCount}
+          <p className="text-xs text-fail">Rework ค้างอยู่</p>
+          <p className={`font-mono text-2xl font-semibold ${openReworks.length > 0 ? "text-fail animate-pulse" : "text-ti-400"}`}>
+            {openReworks.length}
           </p>
         </div>
         <div className="text-center">
@@ -84,8 +88,8 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
             filter === "all" ? "bg-ember-500/20 text-ember-300 border-ember-500/40" : "bg-carbon-800 text-ti-400 border-carbon-700 hover:text-ti-200"
           }`}
         >
-          <span>ทั้งหมด</span>
-          <span className="font-mono text-[11px] font-semibold">{inspections.length}</span>
+          <span>ผลล่าสุด</span>
+          <span className="font-mono text-[11px] font-semibold">{current.length}</span>
         </button>
         <button
           type="button"
@@ -97,18 +101,16 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
           <span>ผ่าน</span>
           <span className="font-mono text-[11px] font-semibold">{summary.passCount}</span>
         </button>
-        {summary.reworkCount > 0 && (
-          <button
-            type="button"
-            onClick={() => setFilter("rework")}
-            className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium border transition-colors ${
-              filter === "rework" ? "bg-fail/20 text-fail border-fail/40" : "bg-carbon-800 text-fail border-carbon-700 hover:border-fail/30"
-            }`}
-          >
-            <span>รอ Rework</span>
-            <span className="font-mono text-[11px] font-semibold">{summary.reworkCount}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setFilter("rework")}
+          className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium border transition-colors ${
+            filter === "rework" ? "bg-fail/20 text-fail border-fail/40" : "bg-carbon-800 text-fail border-carbon-700 hover:border-fail/30"
+          }`}
+        >
+          <span>Rework ค้างอยู่</span>
+          <span className="font-mono text-[11px] font-semibold">{openReworks.length}</span>
+        </button>
         {summary.rejectCount > 0 && (
           <button
             type="button"
@@ -121,12 +123,23 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
             <span className="font-mono text-[11px] font-semibold">{summary.rejectCount}</span>
           </button>
         )}
+        {hasHistory && (
+          <button
+            type="button"
+            onClick={() => setFilter("history")}
+            className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium border ${
+              filter === "history" ? "bg-ember-500/20 text-ember-300 border-ember-500/40" : "bg-carbon-800 text-ti-400 border-carbon-700 hover:text-ti-200"
+            }`}
+          >
+            ทุกครั้งที่ตรวจ ({inspections.length})
+          </button>
+        )}
       </nav>
 
       {/* Empty State */}
       {filteredInspections.length === 0 ? (
         <div className="rounded-panel border border-dashed border-carbon-600 p-6 text-center text-sm text-ti-400">
-          {inspections.length === 0
+          {filter === "rework" ? "ไม่มีงาน Rework ค้างอยู่" : inspections.length === 0
             ? "ยังไม่มีรายการตรวจ — เมื่อ QC เริ่มตรวจเครื่องในใบงาน ผลการตรวจจะแสดงที่นี่แบบเรียลไทม์"
             : "ไม่พบรายการตรวจในตัวกรองนี้"}
         </div>
@@ -149,9 +162,7 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {filteredInspections.map((item) => {
-                  const needsRework = item.result === "NOT_PASSED" && item.failureDecision === "REWORK";
-                  return (
+                {filteredInspections.map((item) => (
                   <tr key={item.id} className="border-t border-carbon-700 align-top text-ti-200 hover:bg-carbon-750 transition-colors">
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -179,10 +190,10 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                       )}
                     </td>
                     <td className="px-3 py-2.5">
-                      <ResultBadge result={item.result} decision={item.failureDecision} status={item.status} adminStatus={item.adminStatus} />
+                      <ResultBadge roundNo={item.roundNo} historical={item.hasChildInspection} result={item.result} decision={item.failureDecision} status={item.status} adminStatus={item.adminStatus} />
                     </td>
                     <td className="px-3 py-2.5 text-xs">
-                      {item.defectNames ? (
+                      {item.failedItemCount > 0 && item.defectNames ? (
                         <span className="text-fail font-medium">{item.defectNames} ({item.failedItemCount} จุด)</span>
                       ) : item.result === "PASS" ? (
                         <span className="text-ti-500">ไม่มีข้อบกพร่อง</span>
@@ -196,7 +207,7 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                     </td>
                     <td className="space-y-2 px-3 py-2.5 text-right">
                       {editButton(item)}
-                      {needsRework && (
+                      {needsRework(item) && (
                         <Link
                           href={`/inspections/${item.id}/rework`}
                           className="inline-flex h-8 items-center rounded-control bg-fail px-3 text-xs font-semibold text-carbon-900 hover:brightness-105"
@@ -206,8 +217,7 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                       )}
                     </td>
                   </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>
@@ -232,13 +242,13 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                     </div>
                     {item.serialMotor && <p className="text-xs font-mono text-ti-400">Motor: {item.serialMotor}</p>}
                   </div>
-                  <ResultBadge result={item.result} decision={item.failureDecision} status={item.status} adminStatus={item.adminStatus} />
+                  <ResultBadge roundNo={item.roundNo} historical={item.hasChildInspection} result={item.result} decision={item.failureDecision} status={item.status} adminStatus={item.adminStatus} />
                 </div>
                 <div className="flex items-center justify-between text-xs text-ti-400 border-t border-carbon-750 pt-2">
                   <span>ใบงาน: {item.woNo}</span>
                   <span>{item.roundNo > 1 ? `รอบ ${item.roundNo} (Rework)` : "รอบ 1"}</span>
                 </div>
-                {item.defectNames && (
+                {item.failedItemCount > 0 && item.defectNames && (
                   <p className="text-xs text-fail font-medium bg-fail/10 rounded p-2 border border-fail/20">
                     ข้อบกพร่อง: {item.defectNames} ({item.failedItemCount} จุด)
                   </p>
@@ -248,7 +258,7 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                   <span>{item.submittedAt ? when.format(new Date(item.submittedAt)) : dateText(item.startedAt)}</span>
                 </div>
                 {editButton(item)}
-                {item.result === "NOT_PASSED" && item.failureDecision === "REWORK" && (
+                {needsRework(item) && (
                   <Link
                     href={`/inspections/${item.id}/rework`}
                     className="flex h-10 w-full items-center justify-center rounded-control bg-fail text-xs font-semibold text-carbon-900 hover:brightness-105"
@@ -265,12 +275,24 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
   );
 }
 
+function isOpenRework(item: PlanUnitInspectionItem) {
+  return needsRework(item) || (item.status === "IN_PROGRESS" && item.roundNo > 1);
+}
+
+function needsRework(item: PlanUnitInspectionItem) {
+  return !item.hasChildInspection && item.status === "COMPLETED" && item.result === "NOT_PASSED" && item.failureDecision === "REWORK";
+}
+
 function ResultBadge({
+  roundNo,
+  historical,
   result,
   decision,
   status,
   adminStatus,
 }: {
+  roundNo: number;
+  historical?: boolean;
   result: "PASS" | "NOT_PASSED" | "CONCESSION" | null;
   decision: "REWORK" | "REJECT" | "CHOOSE" | null;
   status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
@@ -298,10 +320,12 @@ function ResultBadge({
   ) : null;
 
   let mainBadge;
-  if (status === "IN_PROGRESS") {
-    mainBadge = <span className="inline-block rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">กำลังตรวจ...</span>;
+  if (historical && decision === "REWORK") {
+    mainBadge = <span className="text-xs text-ti-400">ส่งแก้ไขแล้ว (รอบก่อน)</span>;
+  } else if (status === "IN_PROGRESS") {
+    mainBadge = <span className="inline-block rounded-full border border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-xs text-amber-300">{roundNo > 1 ? "กำลัง Rework" : "กำลังตรวจ..."}</span>;
   } else if (result === "PASS") {
-    mainBadge = <span className="inline-block rounded-full border border-pass/50 bg-pass/20 px-2 py-0.5 text-xs font-medium text-pass">ผ่าน</span>;
+    mainBadge = <span className="inline-block rounded-full border border-pass/50 bg-pass/20 px-2 py-0.5 text-xs font-medium text-pass">{roundNo > 1 ? "ผ่านหลัง Rework" : "ผ่าน"}</span>;
   } else if (result === "CONCESSION") {
     mainBadge = <span className="inline-block rounded-full border border-amber-500/50 bg-amber-500/20 px-2 py-0.5 text-xs font-medium text-amber-300">อนุโลม</span>;
   } else if (result === "NOT_PASSED") {

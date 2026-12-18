@@ -357,6 +357,7 @@ export type PlanUnitInspectionItem = {
   startedAt: string;
   submittedAt: string | null;
   status: "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+  hasChildInspection?: boolean;
   failedItemCount: number;
   defectNames: string | null;
   adminStatus?: UnitAdminStatusInfo | null;
