@@ -10,7 +10,7 @@ import { dateText, QcBar } from "@/components/plans/PlanBits";
 import { readOfflineInspections } from "@/lib/inspections/offline-sync";
 import type { InspectionDraft, PendingReworkItem } from "@/lib/inspections/types";
 import type { JobAssignee, JobItem, JobsPayload, JobsViewName } from "@/lib/plans/jobs";
-import { acceptsInspections, assignmentsMet, canInspectExtra, jobPendingDays } from "@/lib/plans/job-progress";
+import { acceptsInspections, assignmentsMet, canClaimQc, jobPendingDays } from "@/lib/plans/job-progress";
 import { OPEN_WORK_ORDER_STATUSES, WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS, thaiToday } from "@/lib/plans/rules";
 import { useJobsData } from "./useJobsData";
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
@@ -117,7 +117,7 @@ function useScrollToAlert(targetId: string | null, notification: string | null, 
 type FilterKey = "all" | "rework" | "in_progress" | "todo" | "done";
 
 function quotaMet(job: JobItem) {
-  return job.qtyNeed > 0 && job.qtyDone >= job.qtyNeed && (job.type !== "QC" || assignmentsMet(job.assignees));
+  return job.qtyNeed > 0 && job.qtyDone >= job.qtyNeed && (job.type !== "QC" || assignmentsMet(job));
 }
 
 function Lists({
@@ -146,13 +146,13 @@ function Lists({
   }).format(new Date());
 
   const isJobCompleted = (job: JobItem) => {
-    if (!OPEN_WORK_ORDER_STATUSES.includes(job.status)) return true;
+    if (!OPEN_WORK_ORDER_STATUSES.includes(job.status) && !acceptsInspections(job)) return true;
     if (job.status === "RETURNED") return false;
 
     const mine = me ? job.assignees.find((person) => String(person.userId) === String(me)) : null;
     if (mine && ((mine.reworkPending ?? 0) > 0 || mine.drafts?.length)) return false;
+    if (mine?.targetQty != null && acceptsInspections(job)) return (mine.doneQty ?? 0) >= mine.targetQty;
     if (mine && job.type === "QC" && job.qtyDone >= job.qtyNeed) return Boolean(mine.doneQty) && job.reworkCount === 0;
-    if (mine?.targetQty != null) return (mine.doneQty ?? 0) >= mine.targetQty;
     return quotaMet(job) && job.reworkCount === 0;
   };
 
@@ -174,7 +174,7 @@ function Lists({
   // 2. งานที่ทำค้างอยู่ (มีเครื่องที่เปิดตรวจค้างไว้จริง ๆ)
   const inProgressJobs = open
     .filter((job) => {
-      if (job.status !== "IN_PROGRESS" || job.type === "CALLIN_FIX") return false;
+      if (job.status === "RETURNED" || !acceptsInspections(job) || job.type === "CALLIN_FIX") return false;
       const mine = me ? job.assignees.find((p) => String(p.userId) === String(me)) : null;
       if (mine) return (mine.drafts?.length ?? 0) > 0;
       return job.assignees.some((p) => (p.drafts?.length ?? 0) > 0);
@@ -184,7 +184,7 @@ function Lists({
   // 3. งานที่ต้องทำ (ยังไม่เริ่มตรวจ + งานที่ยังเหลือยอดต้องตรวจต่อ + งานเรียกเข้าแก้ไข)
   const notStartedJobs = open
     .filter((job) => {
-      if (job.status !== "IN_PROGRESS" || job.type === "CALLIN_FIX") return false;
+      if (job.status === "RETURNED" || !acceptsInspections(job) || job.type === "CALLIN_FIX") return false;
       const mine = me ? job.assignees.find((p) => String(p.userId) === String(me)) : null;
       if (mine) return (mine.drafts?.length ?? 0) === 0;
       return !job.assignees.some((p) => (p.drafts?.length ?? 0) > 0);
@@ -547,17 +547,17 @@ function progressPct(person: JobAssignee) {
 
 /** The signed-in inspector's own share of a work order: how many machines to check, how many done, what still needs fixing. */
 function MyShare({ person, complete, job }: { person: JobAssignee; complete: boolean; job: JobItem }) {
-  const open = OPEN_WORK_ORDER_STATUSES.includes(job.status);
+  const open = OPEN_WORK_ORDER_STATUSES.includes(job.status) || acceptsInspections(job);
   const done = person.doneQty ?? 0;
   const pending = person.reworkPending ?? 0;
-  if (job.type === "QC" && quotaMet(job)) {
+  if (job.type === "QC" && (quotaMet(job) || (!open && job.qtyDone >= job.qtyNeed))) {
     return (
       <div className="space-y-1.5 rounded-control border border-carbon-600 bg-carbon-900 p-2.5 text-xs">
         <div className="flex flex-wrap justify-between gap-1 font-semibold text-ti-50">
           <span>งานของฉัน · {person.name}</span>
           <span>ตรวจแล้ว {done} เครื่อง</span>
         </div>
-        <p className="text-ti-300">ขั้นต่ำคนละ 1 เครื่อง{person.targetQty != null && ` · มอบหมาย ${person.targetQty} เครื่อง`}</p>
+        <p className="text-ti-300">{person.targetQty != null ? `มอบหมาย ${person.targetQty} เครื่อง` : "ขั้นต่ำคนละ 1 เครื่อง"}</p>
         <p className="font-medium text-emerald-400">{job.qtyDone > job.qtyNeed ? `ตรวจแล้ว ${job.qtyDone} เครื่อง · Need ${job.qtyNeed}` : `ใบงานตรวจครบ ${job.qtyDone}/${job.qtyNeed} เครื่อง`}</p>
       </div>
     );
@@ -717,7 +717,7 @@ function Card({
             </>
           ) : (
             <span className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${OPEN_WORK_ORDER_STATUSES.includes(job.status) ? "border-ember-500/60 text-ember-400" : "border-carbon-600 text-ti-400"}`}>
-              {WORK_ORDER_STATUS_LABELS[job.status]}
+              {job.status === "SUBMITTED" && available && !met ? "รอตรวจตามยอดมอบหมาย" : WORK_ORDER_STATUS_LABELS[job.status]}
             </span>
           )}
         </div>
@@ -741,7 +741,7 @@ function Card({
         job.assignees.length > 0 && (
           <ul className="space-y-1.5 pt-1" aria-label="ความคืบหน้าผู้ตรวจ">
             {job.assignees.map((person) => (
-              <PersonProgress key={person.userId} person={person} showActual={job.type === "QC" && met} />
+              <PersonProgress key={person.userId} person={person} showActual={job.type === "QC" && (met || (!available && !OPEN_WORK_ORDER_STATUSES.includes(job.status) && job.qtyDone >= job.qtyNeed))} />
             ))}
           </ul>
         )
@@ -771,9 +771,9 @@ function Card({
           ))}
         </div>
       ) : available && !fix ? (
-        myAssignee && job.type === "QC" && myDoneCount > 0 && !met && !canInspectExtra(job, myAssignee.userId) ? (
-          <p className="text-sm text-ti-300">รอผู้ตรวจคนอื่นตรวจให้ครบขั้นต่ำคนละ 1 เครื่อง</p>
-        ) : myAssignee && !pendingRework && (met || isMyComplete) && canInspectExtra(job, myAssignee.userId) ? (
+        myAssignee && job.type === "QC" && !canClaimQc(job, myAssignee.userId) ? (
+          <p className="text-sm text-ti-300">เครื่องที่เหลือเป็นยอดมอบหมายของผู้ตรวจคนอื่น</p>
+        ) : myAssignee && !pendingRework && (isMyComplete || (met && myAssignee.targetQty == null)) && canClaimQc(job, myAssignee.userId) ? (
           <button type="button" onClick={() => onStartInspection(job)} className="min-h-11 w-full rounded-control app-primary-action bg-ember-500 px-3 py-2 text-sm font-semibold text-carbon-900">
             ตรวจเพิ่ม (เหลือ {job.calledQty - job.qtyDone} เครื่อง)
           </button>
@@ -785,7 +785,7 @@ function Card({
           >
             คุณตรวจครบตามยอดแล้ว (รอผู้ตรวจท่านอื่นให้ครบใบงาน)
           </button>
-        ) : met && (job.reworkCount > 0 || pendingRework > 0) ? (
+        ) : (met || job.qtyDone >= job.qtyNeed) && (job.reworkCount > 0 || pendingRework > 0) ? (
           <p className="text-sm font-medium text-fail">รอแก้ไขและตรวจซ้ำให้ผ่านก่อนปิดใบงาน</p>
         ) : isMyTargetReached && (myAssignee?.reworkPending ?? 0) > 0 ? (
           <button

@@ -103,7 +103,7 @@ describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection l
     expect(await store.getQuota(workOrderId)).toMatchObject({ qtyDone: 1, remaining: 0, inProgress: 0 });
   });
 
-  it("recalls a 2+1 QC handoff, inspects unit four and resubmits the same QA order until accepted", async () => {
+  it.each([true, false])("inspects a fourth QC unit and hands off 4/3 with assigned targets (%s)", async (assigned) => {
     const plans = createSqlPlanStore();
     const wo = randomUUID();
     const seed = await pool.request()
@@ -111,19 +111,21 @@ describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection l
       .input("first", sql.BigInt, inspectorId)
       .input("second", sql.BigInt, otherInspectorId)
       .input("source", sql.BigInt, planId)
+      .input("target", sql.Int, assigned ? 2 : null)
+      .input("suffix", sql.VarChar(4), assigned ? "0002" : "0003")
       .query(`
         IF NOT EXISTS (SELECT 1 FROM dbo.aql_table WHERE level='NORMAL' AND lot_min<=4 AND is_active=1)
           INSERT dbo.aql_table(level,lot_min,lot_max,code_letter,sample_size,ac,re) VALUES ('NORMAL',2,8,'A',2,0,1);
-        INSERT dbo.receipt_docs(doc_type,doc_no,doc_no_normalized,origin) VALUES ('PO','RECALL','RECALL','DOMESTIC');
+        INSERT dbo.receipt_docs(doc_type,doc_no,doc_no_normalized,origin) VALUES ('PO','RECALL-' + @suffix,'RECALL-' + @suffix,'DOMESTIC');
         DECLARE @doc bigint = SCOPE_IDENTITY();
         INSERT dbo.plans(plan_no,receipt_doc_id,model_id,lot_qty,lot_called_total,opened_by,qc_template_version_id,qc_percent,qc_required,status,aql_level)
-          SELECT 'QP-2611-0002',@doc,model_id,4,4,@first,qc_template_version_id,75,3,'QC_IN_PROGRESS','NORMAL'
+          SELECT 'QP-2611-' + @suffix,@doc,model_id,4,4,@first,qc_template_version_id,75,3,'QC_IN_PROGRESS','NORMAL'
           FROM dbo.plans WHERE id=@source;
         DECLARE @plan bigint = SCOPE_IDENTITY();
         INSERT dbo.work_orders(id,plan_id,seq,wo_no,type,called_qty,called_date,qty_need)
-          VALUES (@wo,@plan,1,'QP-2611-0002-1','QC',4,GETDATE(),3);
+          VALUES (@wo,@plan,1,'QP-2611-' + @suffix + '-1','QC',4,GETDATE(),3);
         INSERT dbo.work_order_assignees(work_order_id,slot,user_id,target_qty,assigned_by)
-          VALUES (@wo,1,@first,2,@first),(@wo,2,@second,2,@first);
+          VALUES (@wo,1,@first,@target,@first),(@wo,2,@second,@target,@first);
         SELECT @plan AS id;
       `);
     const id = Number(seed.recordset[0].id);
@@ -144,21 +146,32 @@ describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection l
     await inspect(2, inspectorId);
     await inspect(3, otherInspectorId);
     expect(await store.getQuota(wo)).toMatchObject({ qtyDone: 3, remaining: 1 });
-    expect((await send()).kind).toBe("submitted");
-    expect(await plans.getPlan(id)).toMatchObject({ status: "QA_PENDING", qcDoneTotal: 3 });
-    expect(await store.getQuota(wo)).toMatchObject({ remaining: 0 });
-    const initial = await qaOrders();
-    expect(initial).toHaveLength(1);
-    const qaId = initial[0].id;
-    expect((await recall()).kind).toBe("recalled");
-    expect(await plans.getPlan(id)).toMatchObject({ status: "QC_REVIEW", qcDoneTotal: 3 });
-    expect(await qaOrders()).toMatchObject([{ id: qaId, status: "CLOSED" }]);
+    let recalledQaId: string | undefined;
+    if (assigned) {
+      expect((await send()).kind).toBe("work_orders_incomplete");
+      expect(await plans.submitPlanToQa(id, { from: "QC_IN_PROGRESS", by: inspectorId, reason: "QA" })).toBe(false);
+      const extra = await store.claimUnit({
+        planId: id, workOrderId: wo, inspectorId, inspectorName: "QC Test",
+        role: "QC", serialEntryMode: "MANUAL", entryMode: "LIVE", serialPump: "RECALL-4",
+      });
+      expect(extra.kind).toBe("quota_full");
+    } else {
+      expect((await send()).kind).toBe("submitted");
+      expect(await plans.getPlan(id)).toMatchObject({ status: "QA_PENDING", qcDoneTotal: 3 });
+      expect(await store.getQuota(wo)).toMatchObject({ remaining: 0 });
+      const initial = await qaOrders();
+      expect(initial).toHaveLength(1);
+      recalledQaId = initial[0].id;
+      expect((await recall()).kind).toBe("recalled");
+      expect(await plans.getPlan(id)).toMatchObject({ status: "QC_REVIEW", qcDoneTotal: 3 });
+      expect(await qaOrders()).toMatchObject([{ id: recalledQaId, status: "CLOSED" }]);
+    }
     expect(await store.getQuota(wo)).toMatchObject({ qtyDone: 3, remaining: 1 });
-    await inspect(4, inspectorId);
+    await inspect(4, assigned ? otherInspectorId : inspectorId);
     expect(await store.getQuota(wo)).toMatchObject({ qtyDone: 4, remaining: 0 });
     expect((await send()).kind).toBe("submitted");
     expect(await plans.getPlan(id)).toMatchObject({ status: "QA_PENDING", qcDoneTotal: 4, qcRequired: 3 });
-    expect(await qaOrders()).toMatchObject([{ id: qaId, status: "IN_PROGRESS", qtyDone: 0 }]);
+    expect(await qaOrders()).toMatchObject([{ ...(recalledQaId ? { id: recalledQaId } : {}), status: "IN_PROGRESS", qtyDone: 0 }]);
     expect((await acceptQaPlan({ planId: id, actorId: otherInspectorId, actorName: "QA Test" })).kind).toBe("accepted");
     expect((await recall()).kind).toBe("conflict");
     expect(await plans.getPlan(id)).toMatchObject({ status: "QA_IN_PROGRESS", qcDoneTotal: 4 });

@@ -503,7 +503,7 @@ describe("inspections service", () => {
 
 it("allows additional units but reserves the last called machine for the other QC inspector", async () => {
   const store = createMemoryInspectionStore();
-  store.seedWorkOrder({ id: "WO-001", qtyNeed: 3, calledQty: 4, qcAssigneeIds: ["A", "B"] });
+  store.seedWorkOrder({ id: "WO-001", qtyNeed: 3, calledQty: 4, qcAssignees: [{ userId: "A" }, { userId: "B" }] });
   const claim = (actorId: string, serialPump: string) => claimUnitInspection(
     store, { planId: 100, workOrderId: "WO-001", serialPump }, { actorId, actorName: actorId },
   );

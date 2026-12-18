@@ -1,3 +1,4 @@
+import { acceptsInspections } from "@/lib/plans/job-progress";
 import "server-only";
 
 import type { SessionUser } from "@/lib/auth/types";
@@ -192,7 +193,8 @@ export async function loadInspectorDashboard(
     const drafts = prog?.drafts ?? [];
     const isCompleted = mineTarget > 0 && mineDone >= mineTarget && reworkPending === 0 && drafts.length === 0;
 
-    const isOpenStatus = OPEN_WORK_ORDER_STATUSES.includes(job.status);
+    const isOpenStatus = OPEN_WORK_ORDER_STATUSES.includes(job.status) ||
+      (job.type === "QC" && mine?.targetQty != null && acceptsInspections(job));
 
     if (isOpenStatus && !isCompleted) {
       const remaining = Math.max(0, mineTarget - mineDone);

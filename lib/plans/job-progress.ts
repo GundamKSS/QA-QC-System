@@ -9,28 +9,34 @@ export function jobPendingDays(assignedAt: string, at = new Date()): number {
   return Number.isFinite(start) ? Math.max(0, Math.floor((today - start) / 86_400_000)) : 0;
 }
 
-type Assignment = { doneQty?: number };
+type Assignment = { doneQty?: number; targetQty?: number | null };
 
-export function assignmentsMet(people: readonly Assignment[]) {
-  return people.every((person) => (person.doneQty ?? 0) >= 1);
+// Previously completed orders may have exhausted the call-in with uneven assignments.
+export function qcAssignmentRemaining(person: Assignment, hasCapacity = true) {
+  const required = hasCapacity ? (person.targetQty ?? 1) : 1;
+  return Math.max(0, required - (person.doneQty ?? 0));
 }
 
-/** SUBMITTED means the QC minimum was reached. Handoff to QA closes the work order. */
+export function assignmentsMet(job: { qtyDone: number; calledQty: number; assignees: readonly Assignment[] }) {
+  return job.assignees.every((person) => qcAssignmentRemaining(person, job.qtyDone < job.calledQty) === 0);
+}
+
+/** SUBMITTED QC orders can still accept inspections until handoff or the called quantity is reached. */
 export function acceptsInspections(job: { type: string; status: WorkOrderStatus; qtyDone: number; calledQty: number }) {
   if (job.type !== "QC") return OPEN_WORK_ORDER_STATUSES.includes(job.status);
   return job.qtyDone < job.calledQty && (job.status === "SUBMITTED" || OPEN_WORK_ORDER_STATUSES.includes(job.status));
 }
 
-/** Reserve one machine for every other inspector who has yet to start. */
-export function canInspectExtra(job: {
+/** A QC inspector can use their remaining assignment, or take unreserved capacity. */
+export function canClaimQc(job: {
   type?: string; calledQty?: number; qtyDone: number;
   assignees?: readonly (Assignment & { userId: string })[];
 }, userId: string) {
   if (job.type !== "QC" || !job.calledQty || !job.assignees?.length) return false;
-  const reserved = job.assignees.filter((person) => person.userId !== userId && !person.doneQty).length;
-  return extraQcAvailable(job.calledQty, job.qtyDone, reserved);
-}
-
-export function extraQcAvailable(called: number, claimed: number, reserved: number) {
-  return called - claimed > reserved;
+  const remaining = job.calledQty - job.qtyDone;
+  const mine = job.assignees.find((person) => person.userId === userId);
+  if (!mine || remaining <= 0) return false;
+  if (qcAssignmentRemaining(mine) > 0) return true;
+  const reserved = job.assignees.reduce((sum, person) => sum + qcAssignmentRemaining(person), 0);
+  return remaining > reserved;
 }

@@ -24,13 +24,16 @@ function WorkOrderStatusBadge({ workOrder, planStatus }: { workOrder: WorkOrderR
   if (workOrder.type === "QA" && workOrder.status === "IN_PROGRESS" && planStatus === "QA_PENDING") {
     return <span className="text-xs font-medium text-amber-500">รอ QA รับงาน</span>;
   }
+  if (workOrder.type === "QC" && workOrder.status === "SUBMITTED" && !assignmentsMet(workOrder)) {
+    return <span className="text-xs font-medium text-amber-500">รอตรวจตามยอดมอบหมาย</span>;
+  }
   const isComplete =
     workOrder.status === "SUBMITTED" ||
     (workOrder.status === "IN_PROGRESS" &&
       (workOrder.type === "QC" || workOrder.type === "QA") &&
       workOrder.qtyNeed > 0 &&
       workOrder.qtyDone >= workOrder.qtyNeed &&
-      (workOrder.type !== "QC" || assignmentsMet(workOrder.assignees)) &&
+      (workOrder.type !== "QC" || assignmentsMet(workOrder)) &&
       (workOrder.reworkCount ?? 0) === 0);
 
   if (isComplete) {
@@ -236,7 +239,8 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
 
 function People({ workOrder }: { workOrder: WorkOrderRow }) {
   const isCancelled = workOrder.status === "CANCELLED";
-  const showActual = workOrder.type === "QC" && workOrder.qtyDone >= workOrder.qtyNeed && assignmentsMet(workOrder.assignees);
+  const showActual = workOrder.type === "QC" && workOrder.qtyDone >= workOrder.qtyNeed &&
+    (workOrder.status === "CLOSED" || assignmentsMet(workOrder));
   if (workOrder.type === "QA" && workOrder.assignees.length === 0) {
     return (
       <span className="inline-flex items-center gap-1 rounded bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-xs font-medium text-sky-300">
@@ -295,7 +299,7 @@ function RowActions({ planId, workOrder, inspectors, qaHref }: { planId: number;
     (workOrder.status === "IN_PROGRESS" &&
       workOrder.type === "QC" &&
       workOrder.qtyDone >= workOrder.qtyNeed &&
-      (workOrder.type !== "QC" || assignmentsMet(workOrder.assignees)) &&
+      (workOrder.type !== "QC" || assignmentsMet(workOrder)) &&
       (workOrder.reworkCount ?? 0) === 0);
 
   if (!OPEN_WORK_ORDER_STATUSES.includes(workOrder.status) || isComplete) return null;

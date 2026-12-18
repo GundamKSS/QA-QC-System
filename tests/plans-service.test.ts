@@ -449,7 +449,7 @@ describe("submitPlanToQa (BR-07, FR-RPT-06)", () => {
     expect(finishedResult).toMatchObject({ kind: "submitted", planNo: "QP-2610-0001" });
   });
 
-  it("requires one initial QC inspection per person even after meeting Need", async () => {
+  it("reserves both assigned machines per inspector and hands off 4/3 after completing the fourth", async () => {
     const store = setupWithInspectors();
     await openPlan(store, invoice({ lotQty: 30 }), actor);
     const wo = await store.openWorkOrder({
@@ -457,32 +457,40 @@ describe("submitPlanToQa (BR-07, FR-RPT-06)", () => {
       assigneeIds: ["7", "8"], assigneeTargets: [2, 2], by: "7",
     });
     if (wo.kind !== "opened") throw new Error("work order not opened");
-    store.recordQcDone(wo.id, ["A", "B", "C"]);
-    const inspections = dummyInspectionStore({ passCount: 3, reworkCount: 0, rejectCount: 0, inProgressCount: 0 });
-    const counts = new Map<string, number>([["7", 3], ["8", 0]]);
-    inspections.getInspectorProgress = async () => new Map(Array.from(counts, ([id, done]) => [
-      `${wo.id}:${id}`, { done, passed: done, reworkPending: 0, rejected: 0 },
-    ]));
-    expect(await submitPlanToQa(store, inspections, { planId: 1 }, actor)).toMatchObject({
-      kind: "work_orders_incomplete",
-      incompleteWorkOrders: [{ assignmentShortfalls: ["ปรีชา ยังไม่ได้ตรวจ (ขั้นต่ำ 1 เครื่อง)"] }],
+    const inspections = createMemoryInspectionStore(store);
+    const send = () => submitPlanToQa(store, inspections, { planId: 1 }, actor);
+    const claim = (inspectorId: string, serialPump: string) => inspections.claimUnit({
+      planId: 1, workOrderId: wo.id, inspectorId, inspectorName: "QC", serialPump,
+      role: "QC", serialEntryMode: "MANUAL", entryMode: "LIVE",
     });
-    counts.set("7", 2);
-    counts.set("8", 1);
-    store.setStatus(wo.id, "SUBMITTED");
-    const live = createMemoryInspectionStore(store);
-    expect(await live.getQuota(wo.id)).toMatchObject({ qtyNeed: 3, qtyDone: 3, remaining: 1 });
-    const progress = inspections.getInspectorProgress;
-    inspections.getInspectorProgress = async (ids) => {
-      const rows = await progress(ids);
-      rows.get(`${wo.id}:8`)!.drafts = [{ inspectionId: "4", serialPump: "D" }];
-      return rows;
+    const complete = async (claimResult: Awaited<ReturnType<typeof claim>>) => {
+      if (claimResult.kind !== "claimed") throw new Error(`Unexpected claim status: ${claimResult.kind}`);
+      const { id, inspectorId } = claimResult.inspection;
+      expect(await inspections.submitResult({
+        planId: 1, workOrderId: wo.id, role: "QC", inspectorId, inspectionId: id,
+        answers: {}, result: "PASS", action: null, suggestedAction: null,
+      })).toMatchObject({ kind: "saved" });
     };
-    expect(await submitPlanToQa(store, inspections, { planId: 1 }, actor)).toMatchObject({ kind: "work_orders_incomplete" });
-    inspections.getInspectorProgress = progress;
-    expect(await submitPlanToQa(store, inspections, { planId: 1 }, actor)).toMatchObject({ kind: "submitted" });
-    expect(await store.getWorkOrder(wo.id)).toMatchObject({ status: "CLOSED", qtyDone: 3 });
-    expect(await live.getQuota(wo.id)).toMatchObject({ remaining: 0 });
+
+    await complete(await claim("7", "A"));
+    await complete(await claim("7", "B"));
+    expect(await claim("7", "C")).toMatchObject({ kind: "quota_full" });
+    await complete(await claim("8", "C"));
+    store.setStatus(wo.id, "SUBMITTED"); // An order that reached Need under the previous completion rule.
+    expect(await send()).toMatchObject({
+      kind: "work_orders_incomplete",
+      incompleteWorkOrders: [{ qtyNeed: 3, qtyDone: 3, assignmentShortfalls: ["ปรีชา เหลือตรวจ 1 เครื่อง"] }],
+    });
+    const fourth = await claim("8", "D");
+    expect(await send()).toMatchObject({
+      kind: "work_orders_incomplete",
+      incompleteWorkOrders: [{ assignmentShortfalls: ["ปรีชา มีเครื่องที่ยังตรวจไม่เสร็จ"] }],
+    });
+    await complete(fourth);
+    expect(await inspections.getQuota(wo.id)).toMatchObject({ qtyNeed: 3, qtyDone: 4, remaining: 0 });
+    expect(await send()).toMatchObject({ kind: "submitted" });
+    expect(await store.getPlan(1)).toMatchObject({ status: "QA_PENDING", qcDoneTotal: 4, qcRequired: 3 });
+    expect(await store.getWorkOrder(wo.id)).toMatchObject({ status: "CLOSED", qtyDone: 4 });
   });
 
   it("recalls a pending handoff once, permits the fourth machine and closes the same order on resubmission", async () => {

@@ -307,6 +307,8 @@ export interface PlanStore {
   /** "ประวัติ" (docs/18): work orders no longer in anyone's hands — newest call-in first. userId null = everyone's. */
   jobHistory(filter: JobHistoryFilter): Promise<{ rows: JobCard[]; total: number }>;
   /** W4: replace the people (still 2–5, validated by the service) while the work order is open. */
+  /** DB-less inspection submission records new QC serials on the shared plan. */
+  recordQcDone?(workOrderId: string, serials: readonly string[]): number;
   setAssignees(id: string, change: { assigneeIds: readonly string[]; assigneeTargets?: readonly (number | null)[]; by: string }): Promise<SetAssigneesResult>;
   /** W4: cancel with a reason before any result; the called quantity returns to the lot, ASSIGNED → OPEN when none is left. */
   cancelWorkOrder(id: string, change: { by: string; reason: string }): Promise<CancelWorkOrderResult>;
@@ -370,7 +372,6 @@ export function createMemoryPlanStore(
     setQcPercent(percent: number): void;
     /** Tests: deactivate someone, or record results on a work order. */
     setInspectorActive(id: string, active: boolean): void;
-    /** Submitted units by Serial; returns how many were new to the plan (True, docs/17 §1.3). */
     recordQcDone(workOrderId: string, serials: readonly string[]): number;
     /** Tests: move a work order to SUBMITTED / CLOSED without the inspection module. */
     setStatus(workOrderId: string, status: WorkOrderStatus): void;
@@ -653,7 +654,7 @@ export function createMemoryPlanStore(
             const target = wo.assigneeTargets?.[index];
             const sharedRemaining = Math.max(0, wo.qtyNeed - wo.qtyDone);
             const inspected = done.get(`${wo.id}:${id}`) ?? 0;
-            const remaining = Math.max(inspected ? 0 : 1, target == null ? sharedRemaining : Math.min(sharedRemaining, target - inspected));
+            const remaining = Math.max(inspected ? 0 : 1, target == null ? sharedRemaining : (wo.qtyDone < wo.calledQty ? target - inspected : 0));
             openUnits += remaining;
             if (remaining > 0) models.add(plans.find((plan) => plan.id === wo.planId)!.modelId);
           }

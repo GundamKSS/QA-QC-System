@@ -16,19 +16,31 @@ function renderJob(status: string, qtyDone: number, reworkPending = 0) {
   const job = {
     id: "sample", woNo: "QP-2612-0004-1", calledDate: thaiToday(new Date()), type: "QC",
     calledQty: 4, qtyNeed: 3, qtyDone, status, reworkCount: reworkPending,
-    assignees: [{ userId: "1", name: "QC", targetQty: 2, doneQty: 1, reworkPending }],
+    assignees: [
+      { userId: "1", name: "QC", targetQty: 2, doneQty: qtyDone === 4 ? 2 : 1, reworkPending },
+      { userId: "2", name: "QC 2", targetQty: 2, doneQty: Math.min(2, qtyDone - 1) },
+    ],
   };
   readJobs.mockReturnValue({ data: { me: "1", view: "mine", jobs: [job] } });
   return renderToStaticMarkup(createElement(JobsView, { view: "mine", isHead: false, notification: null }));
 }
 
-it.each(["SUBMITTED", "CLOSED", "IN_PROGRESS"])("shows actual contribution when the team met Need (%s)", (status) => {
+it.each(["SUBMITTED", "IN_PROGRESS"])("lets the assigned inspector continue from 1/2 when the team has reached 3/3 (%s)", (status) => {
   const html = renderJob(status, 3);
-  expect(html).toContain("ตรวจแล้ว 1 เครื่อง");
+  expect(html).toContain("ตรวจแล้ว 1 / 2 ตัว");
+  expect(html).toContain("ตรวจต่อ (เครื่องที่ 2/2)");
+  expect(html).not.toContain("ตรวจครบตามยอดทั้งใบงานแล้ว");
+});
+
+it("shows four completed inspections against the original target of three", () => {
+  expect(renderJob("SUBMITTED", 4)).toContain("ตรวจแล้ว 4 เครื่อง · Need 3");
+});
+
+it("does not offer to continue an inspection on a closed order", () => {
+  const html = renderJob("CLOSED", 3);
   expect(html).toContain("ใบงานตรวจครบ 3/3 เครื่อง");
-  expect(html).not.toContain("1 / 2 ตัว");
-  expect(html).not.toContain("เหลือ</p>");
-  expect(html.includes("ตรวจเพิ่ม (เหลือ 1 เครื่อง)")).toBe(status !== "CLOSED");
+  expect(html).not.toContain("ตรวจต่อ (เครื่องที่");
+  expect(html).not.toContain("ตรวจเพิ่ม");
 });
 
 it("shows actual contributions on a closed order in the head's team view", () => {

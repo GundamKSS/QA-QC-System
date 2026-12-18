@@ -348,6 +348,8 @@ function inspectorsSql(side: "QC" | "QA") {
         ) done
         CROSS APPLY (SELECT CASE
           WHEN w.type <> '${side}' THEN 0
+          WHEN w.type = 'QC' AND w.qty_done < w.called_qty AND a.target_qty IS NOT NULL
+            THEN CASE WHEN a.target_qty > done.qty THEN a.target_qty - done.qty ELSE 0 END
           WHEN w.type = 'QC' AND done.qty = 0 AND w.qty_done >= w.qty_need THEN 1
           WHEN w.qty_need <= w.qty_done THEN 0
           WHEN a.target_qty IS NULL THEN w.qty_need - w.qty_done

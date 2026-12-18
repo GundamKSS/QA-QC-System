@@ -1,5 +1,5 @@
 import type { PlanStore } from "@/lib/plans/store";
-import { acceptsInspections, extraQcAvailable } from "@/lib/plans/job-progress";
+import { acceptsInspections, canClaimQc } from "@/lib/plans/job-progress";
 import type { InspectionVideo } from "@/lib/inspections/types";
 import type { StoredInspectionDraft } from "./draft";
 import type { TemplateVersionSummary } from "./template-sync";
@@ -275,6 +275,8 @@ export const DEMO_DEFECTS_BY_ITEM: Record<number, SelectedDefect[]> = {
   ],
 };
 
+type QcAssignee = { userId: string; targetQty?: number | null };
+
 export type MemoryInspectionStore = InspectionStore & {
   seedTemplate(
     planId: number,
@@ -286,18 +288,18 @@ export type MemoryInspectionStore = InspectionStore & {
     qtyNeed: number;
     qtyDone?: number;
     calledQty?: number;
-    qcAssigneeIds?: string[];
+    qcAssignees?: QcAssignee[];
     planId?: number;
     woNo?: string;
   }): void;
 };
 
 /** In-memory inspection store for development, demonstration, and tests. */
-export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrder">): MemoryInspectionStore {
+export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrder" | "recordQcDone">): MemoryInspectionStore {
   const inspections = new Map<string, StoredInspection>();
   const drafts = new Map<string, StoredInspectionDraft>();
   // Work order status: id -> { qtyNeed, qtyDone }
-  const workOrders = new Map<string, { qtyNeed: number; qtyDone: number; calledQty?: number; qcAssigneeIds?: string[] }>();
+  const workOrders = new Map<string, { qtyNeed: number; qtyDone: number; calledQty?: number; qcAssignees?: QcAssignee[] }>();
 
   async function refreshOrder(id: string) {
     const order = await plans?.getWorkOrder(id);
@@ -306,16 +308,10 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       qtyNeed: order.qtyNeed,
       qtyDone: Math.max(order.qtyDone, workOrders.get(id)?.qtyDone ?? 0),
       calledQty: acceptsInspections(order) ? order.calledQty : 0,
-      qcAssigneeIds: order.assignees.map((person) => person.userId),
+      qcAssignees: order.assignees,
     });
   }
 
-  function missingInspectors(id: string) {
-    const started = new Set(Array.from(inspections.values())
-      .filter((item) => item.workOrderId === id && item.status !== "CANCELLED" && !item.parentInspectionId)
-      .map((item) => item.inspectorId));
-    return workOrders.get(id)?.qcAssigneeIds?.filter((person) => !started.has(person)) ?? [];
-  }
   const versions = new Map<string, InspectionTemplateData>();
   const customTemplates = new Map<string, InspectionTemplateData>();
 
@@ -475,12 +471,24 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       }
 
       const order = workOrders.get(input.workOrderId);
-      if (input.role === "QC" && order?.qcAssigneeIds?.length) {
-        if (!order.qcAssigneeIds.includes(input.inspectorId)) return { kind: "not_found", message: "ไม่ได้รับมอบหมายใบงานนี้" };
-        const missing = missingInspectors(input.workOrderId);
-        const claimed = quota.qtyDone + quota.inProgress;
-        if (!missing.includes(input.inspectorId) && !extraQcAvailable(order.calledQty ?? order.qtyNeed, claimed, missing.length)) {
-          return { kind: "quota_full", message: "เครื่องที่เหลือเป็นยอดขั้นต่ำของผู้ตรวจคนอื่น", quota };
+      if (input.role === "QC" && order?.qcAssignees?.length) {
+        if (!order.qcAssignees.some((person) => person.userId === input.inspectorId)) {
+          return { kind: "not_found", message: "ไม่ได้รับมอบหมายใบงานนี้" };
+        }
+        const counts = new Map<string, number>();
+        for (const item of inspections.values()) {
+          if (item.workOrderId === input.workOrderId && item.status !== "CANCELLED" && !item.parentInspectionId) {
+            counts.set(item.inspectorId, (counts.get(item.inspectorId) ?? 0) + 1);
+          }
+        }
+        const canClaim = canClaimQc({
+          type: "QC",
+          calledQty: order.calledQty ?? order.qtyNeed,
+          qtyDone: quota.qtyDone + quota.inProgress,
+          assignees: order.qcAssignees.map((person) => ({ ...person, doneQty: counts.get(person.userId) })),
+        }, input.inspectorId);
+        if (!canClaim) {
+          return { kind: "quota_full", message: "เครื่องที่เหลือเป็นยอดมอบหมายของผู้ตรวจคนอื่น", quota };
         }
       }
 
@@ -604,7 +612,8 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       drafts.delete(input.inspectionId);
 
       const wo = workOrders.get(input.workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
-      wo.qtyDone += 1;
+      const recorded = input.role === "QC" ? plans?.recordQcDone?.(input.workOrderId, [item.serialPump]) : undefined;
+      wo.qtyDone += recorded ?? 1;
       workOrders.set(input.workOrderId, wo);
 
       return {

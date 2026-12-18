@@ -1,3 +1,4 @@
+import { qcAssignmentRemaining } from "@/lib/plans/job-progress";
 import { cancelBlock, canFlagWaitingGoods, MAX_CANCEL_REASON, normalizeDocNo, periodOf, qcDeadline, qcRequired, type CancelBlock, type PlanStatus } from "./rules";
 import type { DocPlan, DocType, OpenPlanResult, PlanStore, ReceiptDoc, ReceiptDocHeader, UpdatePlanSnapshot, WorkOrder } from "./store";
 import type { InspectionStore } from "@/lib/inspections/store";
@@ -446,7 +447,10 @@ export async function summarizeWorkOrders(workOrders: WorkOrder[], inspectionSto
       for (const person of wo.assignees) {
         const inspected = progress.get(`${wo.id}:${person.userId}`);
         if (inspected?.drafts?.length) assignmentShortfalls.push(`${person.name} มีเครื่องที่ยังตรวจไม่เสร็จ`);
-        else if (!inspected?.done) assignmentShortfalls.push(`${person.name} ยังไม่ได้ตรวจ (ขั้นต่ำ 1 เครื่อง)`);
+        else {
+          const remaining = qcAssignmentRemaining({ ...person, doneQty: inspected?.done }, wo.qtyDone < wo.calledQty);
+          if (remaining > 0) assignmentShortfalls.push(`${person.name} เหลือตรวจ ${remaining} เครื่อง`);
+        }
       }
     }
     if (rwCount > 0 || isNeedUnmet || isReturned || assignmentShortfalls.length) {

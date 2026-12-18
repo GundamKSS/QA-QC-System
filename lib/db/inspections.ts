@@ -1,4 +1,4 @@
-import { extraQcAvailable, acceptsInspections } from "@/lib/plans/job-progress";
+import { canClaimQc, acceptsInspections } from "@/lib/plans/job-progress";
 import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import { parseOverviewRules } from "@/lib/inspections/overview-rules";
 import "server-only";
@@ -306,13 +306,12 @@ async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Pr
     const allAssigneesRes = await tx
       .request()
       .input("workOrderId", sql.UniqueIdentifier, input.workOrderId)
-      .query<{ user_id: number; full_name: string; called_qty: number; started: boolean }>(`
-        SELECT a.user_id, u.full_name, w.called_qty,
-               CASE WHEN EXISTS (
-                 SELECT 1 FROM dbo.unit_inspections i
+      .query<{ user_id: number; full_name: string; called_qty: number; target_qty: number | null; claimed_qty: number }>(`
+        SELECT a.user_id, u.full_name, w.called_qty, a.target_qty,
+               (SELECT COUNT(*) FROM dbo.unit_inspections i
                  WHERE i.work_order_id = a.work_order_id AND i.inspector_id = a.user_id
                    AND i.parent_inspection_id IS NULL AND i.status IN ('COMPLETED', 'IN_PROGRESS')
-               ) THEN 1 ELSE 0 END AS started
+               ) AS claimed_qty
           FROM dbo.work_order_assignees a
           JOIN dbo.work_orders w ON w.id = a.work_order_id
           LEFT JOIN dbo.users u ON u.id = a.user_id
@@ -344,12 +343,16 @@ async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Pr
 
     if (input.role === "QC" && allAssigneesRes.recordset.length > 0) {
       const people = allAssigneesRes.recordset;
-      const { called_qty } = people[0];
-      const claimed = quota.qtyDone + quota.inProgress;
-      const reserved = people.filter((person) => !person.started && String(person.user_id) !== input.inspectorId).length;
-      const started = people.some((person) => person.started && String(person.user_id) === input.inspectorId);
-      if (started && !extraQcAvailable(called_qty, claimed, reserved)) {
-        return { kind: "quota_full", message: "เครื่องที่เหลือเป็นยอดขั้นต่ำของผู้ตรวจคนอื่น", quota };
+      const canClaim = canClaimQc({
+        type: "QC",
+        calledQty: people[0].called_qty,
+        qtyDone: quota.qtyDone + quota.inProgress,
+        assignees: people.map((person) => ({
+          userId: String(person.user_id), targetQty: person.target_qty, doneQty: person.claimed_qty,
+        })),
+      }, input.inspectorId);
+      if (!canClaim) {
+        return { kind: "quota_full", message: "เครื่องที่เหลือเป็นยอดมอบหมายของผู้ตรวจคนอื่น", quota };
       }
     }
   }

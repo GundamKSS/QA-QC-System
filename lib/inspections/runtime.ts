@@ -1,5 +1,6 @@
 import "server-only";
 import { dbConfigured } from "@/lib/db/config";
+import { getPlanStore } from "@/lib/plans/runtime";
 import { createSqlInspectionStore } from "@/lib/db/inspections";
 import { createMemoryInspectionStore, type InspectionStore } from "./store";
 
@@ -15,10 +16,8 @@ export function getInspectionStore(): InspectionStore {
   if (globalStore.__qcheckInspectionStore) return globalStore.__qcheckInspectionStore;
   if (dbConfigured()) return createSqlInspectionStore();
   globalStore.__qcheckInspectionStore ??= createMemoryInspectionStore({
-    async getWorkOrder(id) {
-      const { getPlanStore } = await import("@/lib/plans/runtime");
-      return getPlanStore().getWorkOrder(id);
-    },
+    getWorkOrder: (id) => getPlanStore().getWorkOrder(id),
+    recordQcDone: (id, serials) => getPlanStore().recordQcDone?.(id, serials) ?? 0,
   });
   return globalStore.__qcheckInspectionStore;
 }

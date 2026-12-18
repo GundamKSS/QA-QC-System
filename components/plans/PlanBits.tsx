@@ -64,7 +64,7 @@ export function Deadline({ deadline, today, docType, compact }: { deadline: stri
 export function QcBar({ done, required, className }: { done: number; required: number; className?: string }) {
   const percent = required > 0 ? Math.min(100, Math.round((done / required) * 100)) : 0;
   return (
-    <div role="progressbar" aria-label="QC ตรวจแล้ว" aria-valuemin={0} aria-valuemax={required} aria-valuenow={done} className={`h-1.5 overflow-hidden rounded-full bg-carbon-700 ${className ?? ""}`}>
+    <div role="progressbar" aria-label="QC ตรวจแล้ว" aria-valuemin={0} aria-valuemax={required} aria-valuenow={Math.min(done, required)} aria-valuetext={`ตรวจแล้ว ${done} จากเป้า ${required} เครื่อง`} className={`h-1.5 overflow-hidden rounded-full bg-carbon-700 ${className ?? ""}`}>
       <div className={`h-full rounded-full ${done >= required ? "bg-pass" : "bg-ember-500"}`} style={{ width: `${percent}%` }} />
     </div>
   );
