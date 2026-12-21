@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ getCurrentUser: vi.fn(), resolveActorId: vi.fn(), jobs: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getCurrentUser: vi.fn(), resolveActorId: vi.fn(), jobs: vi.fn(), listInspectors: vi.fn() }));
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUser: mocks.getCurrentUser }));
 vi.mock("@/lib/db/actor", () => ({ resolveActorId: mocks.resolveActorId }));
 vi.mock("@/lib/db/config", () => ({ dbConfigured: () => true }));
-vi.mock("@/lib/plans/runtime", () => ({ getPlanStore: () => ({ jobs: mocks.jobs }) }));
+vi.mock("@/lib/plans/runtime", () => ({ getPlanStore: () => ({ jobs: mocks.jobs, listInspectors: mocks.listInspectors }) }));
 
 import { GET } from "@/app/api/jobs/route";
 import { authPolicy } from "@/lib/config/auth";
@@ -95,4 +95,18 @@ describe("GET /api/jobs — answer", () => {
     mocks.jobs.mockRejectedValue(new TypeError("bug"));
     await expect(get()).rejects.toThrow("bug");
   });
+});
+
+it("only sends the QC roster to the QC team view", async () => {
+  const inspectors = [{ id: "1", name: "A", code: "F001", openWorkOrders: 0 }];
+  mocks.listInspectors.mockResolvedValue(inspectors);
+  expect((await (await get("?team=1")).json()).inspectors).toEqual(inspectors);
+  expect((await (await get("?team=1&view=mine")).json()).inspectors).toBeUndefined();
+  for (const role of ["QC_INSPECTOR", "QA_HEAD"]) {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: [role] });
+    for (const side of ["QC", "QA"]) {
+      expect((await (await get("?team=1&view=all&side=" + side)).json()).inspectors).toBeUndefined();
+    }
+  }
+  expect(mocks.listInspectors).toHaveBeenCalledTimes(1);
 });

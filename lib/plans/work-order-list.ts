@@ -21,7 +21,7 @@ export type WorkOrderAssigneeRow = WorkOrder["assignees"][number] & {
 export type WorkOrderRow = Omit<
   Pick<WorkOrder, "id" | "seq" | "woNo" | "type" | "calledQty" | "calledDate" | "qtyNeed" | "qtyDone" | "status" | "cancelReason" | "assignees">,
   "assignees"
-> & { reworkCount: number; assignees: WorkOrderAssigneeRow[] };
+> & { delegatedBy?: string; correctionLocked?: boolean; reworkCount: number; assignees: WorkOrderAssigneeRow[] };
 
 export type WorkOrderListPayload = {
   workOrders: WorkOrderRow[];
@@ -32,6 +32,7 @@ export type WorkOrderListPayload = {
 export type WorkOrderListResult = { kind: "not_found" } | { kind: "loaded"; payload: WorkOrderListPayload };
 
 const toRow = (wo: WorkOrder, reworkCount = 0, progress?: Map<string, InspectorProgress>): WorkOrderRow => ({
+  ...(wo.delegatedBy && { delegatedBy: wo.delegatedBy }),
   id: wo.id,
   seq: wo.seq,
   woNo: wo.woNo,

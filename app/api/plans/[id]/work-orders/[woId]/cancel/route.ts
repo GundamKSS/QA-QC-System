@@ -1,3 +1,4 @@
+import { DispatchError } from "@/lib/delegations/rules";
 import { readFields } from "@/lib/api/body";
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
@@ -39,6 +40,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     );
     revalidateWorkOrders(result.planId);
   } catch (error) {
+    if (error instanceof DispatchError) return apiError(error.status, error.message);
     return dbFailure(error, "cancel work order", { at });
   }
   return apiJson({ status: "done", at });

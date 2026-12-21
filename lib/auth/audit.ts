@@ -47,6 +47,8 @@ export type AuditAction =
   | "qa.confirm_plan"
   | "qa.return_unit_to_qc"
   /** Work orders (docs/16): opened with Need/type and people, people changed, cancelled with a reason. */
+  | "work_order.delegate"
+  | "work_order.revoke"
   | "work_order.open"
   | "work_order.assignees"
   | "work_order.cancel"

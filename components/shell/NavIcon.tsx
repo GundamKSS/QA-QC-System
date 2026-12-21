@@ -1,6 +1,7 @@
 import type { SVGProps } from "react";
 import {
   AlertIcon,
+  ClockIcon,
   DashboardIcon,
   HistoryIcon,
   HomeIcon,
@@ -19,6 +20,7 @@ const ICONS = {
   home: HomeIcon,
   history: HistoryIcon,
   dashboard: DashboardIcon,
+  delegations: ClockIcon,
   plans: PlansIcon,
   jobs: JobsIcon,
   scan: ScanIcon,

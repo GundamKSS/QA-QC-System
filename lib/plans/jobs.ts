@@ -6,7 +6,7 @@ import { getInspectionStore } from "@/lib/inspections/runtime";
 import type { InspectionDraft, InspectorProgress, PendingReworkItem } from "@/lib/inspections/types";
 import { OPEN_WORK_ORDER_STATUSES } from "./rules";
 import { getPlanStore } from "./runtime";
-import type { JobCard } from "./store";
+import type { Inspector, JobCard } from "./store";
 
 /**
  * "งานของฉัน" for `GET /api/jobs` (FR-JOB-03/04, docs/16 §5). The browser side (components/jobs) imports
@@ -37,14 +37,17 @@ export type JobAssignee = {
   passedQty?: number;
   reworkPending?: number;
   rejectedQty?: number;
+  /** Shared count only. Other people's draft IDs and serials stay private. */
+  inProgressQty?: number;
   /** Only on the signed-in person's own row: machines they opened but have not submitted — "ตรวจต่อ" goes straight back to them. */
   drafts?: InspectionDraft[];
 };
 
 export type JobItem = Pick<
   JobCard,
-  "id" | "planId" | "woNo" | "type" | "calledQty" | "calledDate" | "qtyNeed" | "qtyDone" | "status" | "modelCode" | "description" | "docType" | "docNo" | "vendorName"
+  "recalledFromQa" | "id" | "planId" | "woNo" | "type" | "calledQty" | "calledDate" | "qtyNeed" | "qtyDone" | "status" | "modelCode" | "description" | "docType" | "docNo" | "vendorName"
 > & {
+  correctionLocked?: boolean;
   assignees: JobAssignee[];
   reworkCount: number;
   adminEditingCount?: number;
@@ -52,7 +55,7 @@ export type JobItem = Pick<
 };
 
 /** `me` is the person's `users.id` (null when they have no row yet); without a database it is the session id. */
-export type JobsPayload = { view: JobsViewName; me: string | null; jobs: JobItem[]; reworks: PendingReworkItem[] };
+export type JobsPayload = { inspectors?: Inspector[]; view: JobsViewName; me: string | null; jobs: JobItem[]; reworks: PendingReworkItem[] };
 
 const toJobItem = (
   job: JobCard,
@@ -61,6 +64,7 @@ const toJobItem = (
   me?: string | null,
   planAdminCounts?: { editing: number; rework: number },
 ): JobItem => ({
+  ...(job.recalledFromQa ? { recalledFromQa: true } : {}),
   id: job.id,
   planId: job.planId,
   woNo: job.woNo,
@@ -82,6 +86,7 @@ const toJobItem = (
       name,
       targetQty,
       ...(assignedAt ? { assignedAt } : {}),
+      ...(job.type === "QC" && p?.drafts?.length ? { inProgressQty: p.drafts.length } : {}),
       ...(progress ? { doneQty: p?.done ?? 0, passedQty: p?.passed ?? 0, reworkPending: p?.reworkPending ?? 0, rejectedQty: p?.rejected ?? 0 } : {}),
       ...(me && String(userId) === String(me) && p?.drafts?.length ? { drafts: p.drafts } : {}),
     };
@@ -99,11 +104,13 @@ export async function loadJobs(
   user: SessionUser,
   requested: string | null,
   side?: "QC" | "QA",
+  includeTeam = false,
 ): Promise<JobsPayload> {
   const view = jobsView(user.roles, requested, side);
   const all = view === "all";
   const me = dbConfigured() ? await resolveActorId(user.id) : user.id;
 
+  let inspectors: Inspector[] | undefined;
   let jobs: JobCard[] = [];
   let reworks: PendingReworkItem[] = [];
   let progress: Map<string, InspectorProgress> | undefined;
@@ -111,6 +118,7 @@ export async function loadJobs(
 
   if (all || me) {
     const store = getPlanStore();
+    if (includeTeam && all && side !== "QA") inspectors = await store.listInspectors();
     const actorId = all ? null : me;
     // Every active notification must have a card to open, even beyond the history's 200-row limit.
     const [active, recent] = await Promise.all([
@@ -175,10 +183,12 @@ export async function loadJobs(
 
   return {
     view,
+    ...(inspectors && { inspectors }),
     me,
-    jobs: jobs.map((job) =>
-      toJobItem(job, reworkCounts.get(job.id) ?? 0, progress, me, planAdminMap.get(job.planId)),
-    ),
+    jobs: jobs.map((job) => ({
+      ...toJobItem(job, reworkCounts.get(job.id) ?? 0, progress, me, planAdminMap.get(job.planId)),
+      ...(job.delegatedBy && !user.roles.includes("ADMIN") && { correctionLocked: true }),
+    })),
     reworks,
   };
 }

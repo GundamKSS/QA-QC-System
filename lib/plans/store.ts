@@ -104,6 +104,7 @@ export type WorkOrderAssignee = { slot: number; userId: string; name: string; co
 
 /** One call-in of a plan (docs/13, docs/16): <plan no>-<seq>, Need and type picked by the system. */
 export type WorkOrder = {
+  delegatedBy?: string;
   id: string;
   planId: number;
   seq: number;
@@ -124,10 +125,11 @@ export type WorkOrder = {
 export type JobHistoryFilter = { userId: string | null; kind: "all" | "done" | "cancelled"; fromDate: string | null; page: number; pageSize: number };
 
 /** A work order as "งานของฉัน" shows it, with what the inspector needs to recognise the lot. */
-export type JobCard = WorkOrder & { planNo: string; modelCode: string; description: string | null; docType: DocType; docNo: string; vendorName: string | null };
+export type JobCard = WorkOrder & { recalledFromQa?: boolean; planNo: string; modelCode: string; description: string | null; docType: DocType; docNo: string; vendorName: string | null };
 
 /** Validated by the service; the store re-checks what depends on the locked plan (status, lot left, people). */
 export type NewWorkOrder = {
+  dispatch?: { grantId: number; requestId: string };
   planId: number;
   calledQty: number;
   calledDate: string;
@@ -150,6 +152,7 @@ export type OpenWorkOrderResult =
   | { kind: "assignees_unavailable"; userIds: string[] };
 
 export type SetAssigneesResult =
+  | { kind: "progress_conflict" }
   | { kind: "saved"; planId: number; woNo: string; before: string[] }
   | { kind: "not_found" }
   | { kind: "locked" }
@@ -315,7 +318,7 @@ export interface PlanStore {
 }
 
 type StoredPlan = Omit<PlanDetail, "doc" | "model" | "openedBy" | "responsibleQc"> & { docId: number; modelId: number; openedBy: string; responsibleQcId: string | null };
-type StoredWorkOrder = Omit<WorkOrder, "assignees"> & { assigneeIds: string[]; assigneeTargets?: (number | null)[]; assignedAt?: string };
+type StoredWorkOrder = Omit<WorkOrder, "assignees"> & { assigneeIds: string[]; assigneeTargets?: (number | null)[]; assignedAt?: string[] };
 type SeedInspector = { id: string; code: string; name: string; isActive: boolean };
 type HistoryRow = { planId: number; from: PlanStatus | null; to: PlanStatus; by: string; at: Date; reason: string | null };
 type StoredDoc = Omit<ReceiptDoc, "vendorName" | "planCount">;
@@ -359,7 +362,7 @@ export function createMemoryPlanStore(
       name: inspectors.get(userId)?.name ?? userId,
       code: inspectors.get(userId)?.code ?? "",
       targetQty: assigneeTargets?.[index] ?? null,
-      assignedAt: assignedAt ?? wo.createdAt.toISOString(),
+      assignedAt: assignedAt?.[index] ?? wo.createdAt.toISOString(),
     })),
   });
   const byJobOrder = (a: StoredWorkOrder, b: StoredWorkOrder) =>
@@ -730,6 +733,9 @@ export function createMemoryPlanStore(
           const plan = plans.find((item) => item.id === wo.planId)!;
           const doc = docs.find((item) => item.id === plan.docId)!;
           return {
+            ...(wo.type === "QC" && plan.status === "QC_REVIEW" && history.some((entry) =>
+              entry.planId === plan.id && entry.from === "QA_PENDING" && entry.to === "QC_REVIEW"
+            ) ? { recalledFromQa: true } : {}),
             ...toWorkOrder(wo), planNo: plan.planNo, modelCode: models.get(plan.modelId)?.code ?? "", description: plan.description,
             docType: doc.docType, docNo: doc.docNo, vendorName: vendorName(doc.vendorId),
           };
@@ -760,11 +766,11 @@ export function createMemoryPlanStore(
       const missing = unavailable(change.assigneeIds.filter((userId) => !wo.assigneeIds.includes(userId)));
       if (missing.length > 0) return { kind: "assignees_unavailable", userIds: missing };
       const before = wo.assigneeIds;
+      const previous = new Map(toWorkOrder(wo).assignees.map((person) => [person.userId, person.assignedAt]));
+      const now = new Date().toISOString();
+      wo.assignedAt = change.assigneeIds.map((id) => previous.get(id) ?? now);
       wo.assigneeIds = [...change.assigneeIds];
-      wo.assignedAt = new Date().toISOString();
-      if (change.assigneeTargets) {
-        wo.assigneeTargets = [...change.assigneeTargets];
-      }
+      wo.assigneeTargets = change.assigneeTargets ? [...change.assigneeTargets] : undefined;
       return { kind: "saved", planId: wo.planId, woNo: wo.woNo, before };
     },
     async cancelWorkOrder(id, change) {

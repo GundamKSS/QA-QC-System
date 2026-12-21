@@ -61,7 +61,7 @@ export type ClaimOutcome =
   | { kind: "claimed"; inspection: StoredInspection; quota: InspectionQuota }
   | { kind: "resumed"; inspection: StoredInspection; quota: InspectionQuota }
   | { kind: "already_completed"; message: string }
-  | { kind: "claimed_by_other"; message: string; inspectorName: string }
+  | { kind: "claimed_by_other"; message: string; inspectorName: string; quota: InspectionQuota }
   | { kind: "quota_full"; message: string; quota: InspectionQuota }
   | { kind: "not_found"; message: string };
 
@@ -454,7 +454,7 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
             return { kind: "resumed", inspection: item, quota };
           }
           return {
-            kind: "claimed_by_other",
+            kind: "claimed_by_other", quota,
             message: `เครื่องนี้กำลังตรวจโดย ${item.inspectorName ?? item.inspectorId} — ไม่สามารถตรวจซ้ำได้`,
             inspectorName: item.inspectorName ?? item.inspectorId,
           };

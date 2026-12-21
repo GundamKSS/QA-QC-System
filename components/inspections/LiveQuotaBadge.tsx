@@ -12,7 +12,9 @@ type Props = {
   initialNeed: number;
   initialLimit?: number;
   initialDone: number;
-  onQuotaChange?: (quota: InspectionQuota) => void;
+  liveQuota: InspectionQuota | null;
+  conflictQuota?: InspectionQuota;
+  onQuotaChange: (quota: InspectionQuota) => void;
 };
 
 function mergeOfflineClaims(base: InspectionQuota, workOrderId: string): InspectionQuota {
@@ -43,6 +45,8 @@ export function LiveQuotaBadge({
   initialNeed,
   initialLimit = initialNeed,
   initialDone,
+  liveQuota,
+  conflictQuota,
   onQuotaChange,
 }: Props) {
   const { isOnline, pendingCount } = useNetworkSync();
@@ -57,63 +61,44 @@ export function LiveQuotaBadge({
     return mergeOfflineClaims(base, workOrderId);
   }, [initialLimit, initialNeed, initialDone, workOrderId]);
 
-  const [quota, setQuota] = useState<InspectionQuota>(() => buildFallbackQuota());
+  const quota = liveQuota ?? buildFallbackQuota();
   const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  async function refresh() {
+  function refresh() {
     setLoading(true);
-    try {
-      const live = await fetchWorkOrderQuota(workOrderId);
-      const merged = mergeOfflineClaims(live, workOrderId);
-      setQuota(merged);
-      onQuotaChange?.(merged);
-    } catch {
-      const fallback = buildFallbackQuota();
-      setQuota(fallback);
-      onQuotaChange?.(fallback);
-    } finally {
-      setLoading(false);
-    }
+    setAttempt((value) => value + 1);
   }
 
+  // A conflict replaces the pre-claim snapshot. Discard reads started before it.
   useEffect(() => {
     let cancelled = false;
-
+    let pending = false;
     async function load() {
+      if (pending) return;
+      pending = true;
       try {
         if (!isOnline) {
-          const fallback = buildFallbackQuota();
-          if (!cancelled) {
-            setQuota(fallback);
-            onQuotaChange?.(fallback);
-          }
+          if (!conflictQuota) onQuotaChange(buildFallbackQuota());
           return;
         }
         const live = await fetchWorkOrderQuota(workOrderId);
-        if (!cancelled) {
-          const merged = mergeOfflineClaims(live, workOrderId);
-          setQuota(merged);
-          onQuotaChange?.(merged);
-        }
+        if (!cancelled) onQuotaChange(mergeOfflineClaims(live, workOrderId));
       } catch {
-        if (!cancelled) {
-          const fallback = buildFallbackQuota();
-          setQuota(fallback);
-          onQuotaChange?.(fallback);
-        }
+        // Keep the last known quota, especially when the server just refused a claim.
+      } finally {
+        pending = false;
+        if (!cancelled) setLoading(false);
       }
     }
 
     void load();
-    const timer = setInterval(() => {
-      void load();
-    }, 8000);
-
+    const timer = setInterval(load, 5000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [isOnline, workOrderId, buildFallbackQuota, onQuotaChange, pendingCount]);
+  }, [isOnline, workOrderId, buildFallbackQuota, onQuotaChange, pendingCount, conflictQuota, attempt]);
 
   const percent = quota.qtyNeed > 0 ? Math.round((quota.qtyDone / quota.qtyNeed) * 100) : 0;
   const isFull = quota.remaining <= 0;
@@ -178,12 +163,14 @@ export function LiveQuotaBadge({
                   <span className="font-semibold text-ti-100">{claim.serialPump}</span>
                   <span className="ml-2 text-[11px] text-ti-400">({claim.inspectorName})</span>
                 </div>
-                <Link
-                  href={`/inspections/${claim.inspectionId}`}
-                  className="rounded px-2 py-0.5 text-xs font-medium text-ember-400 hover:bg-carbon-800 transition-colors"
+                {!conflictQuota?.activeClaims.some((active) => active.inspectionId === claim.inspectionId) && (
+                  <Link
+                    href={`/inspections/${claim.inspectionId}`}
+                    className="rounded px-2 py-0.5 text-xs font-medium text-ember-400 hover:bg-carbon-800 transition-colors"
                 >
-                  ตรวจต่อ →
-                </Link>
+                    ตรวจต่อ →
+                  </Link>
+                )}
               </li>
             ))}
           </ul>

@@ -245,6 +245,7 @@ describe("PUT /api/plans/[id]/work-orders/[woId]/assignees", () => {
     [{ kind: "invalid", error: "first_two_required" }, 422, workOrderErrorMessage("assignees", "first_two_required")],
     [{ kind: "not_found" }, 404, "ไม่พบใบงานนี้"],
     [{ kind: "locked" }, 409, "ใบงานนี้ส่งแล้ว ปิดแล้ว หรือยกเลิกแล้ว — แก้ไม่ได้"],
+    [{ kind: "progress_conflict" }, 409, "ให้คงผู้ตรวจที่เริ่มงานแล้ว และกำหนดยอดไม่น้อยกว่าจำนวนที่ตรวจแล้วรวมกับที่กำลังตรวจ"],
     [{ kind: "assignees_unavailable", userIds: ["22"] }, 422, workOrderErrorMessage("assignees", "unavailable")],
   ])("maps %j to HTTP %i with the Thai message, no audit and no refresh", async (outcome, status, message) => {
     mocks.setWorkOrderAssignees.mockResolvedValue(outcome);

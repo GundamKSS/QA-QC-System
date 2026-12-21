@@ -45,7 +45,7 @@ function checkAssignees(
  * Opens one call-in of a plan (docs/16 §2, docs/17). Checks the form; the store re-checks, with the plan locked,
  * what can change underneath (status, lot left, Need, that day's work order, who is still an active QC Inspector).
  */
-export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput, context: { actorId: string; now?: Date }): Promise<OpenWorkOrderOutcome> {
+export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput, context: { actorId: string; now?: Date; dispatch?: { grantId: number; requestId: string } }): Promise<OpenWorkOrderOutcome> {
   const errors: Partial<Record<WorkOrderField, WorkOrderFieldError>> = {};
   const qty = input.calledQty;
   if (qty === null) errors.calledQty = "required";
@@ -79,6 +79,7 @@ export async function openWorkOrder(store: PlanStore, input: OpenWorkOrderInput,
     assigneeIds: people.ids,
     assigneeTargets: validatedTargets,
     by: context.actorId,
+    ...(context.dispatch && { dispatch: context.dispatch }),
   });
   switch (result.kind) {
     case "opened":

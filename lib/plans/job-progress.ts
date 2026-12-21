@@ -40,3 +40,15 @@ export function canClaimQc(job: {
   const reserved = job.assignees.reduce((sum, person) => sum + qcAssignmentRemaining(person), 0);
   return remaining > reserved;
 }
+
+export function preservesQcProgress(
+  started: readonly { userId: string; units: number }[],
+  ids: readonly string[],
+  targets?: readonly (number | null)[],
+) {
+  return started.every(({ userId, units }) => {
+    const slot = ids.indexOf(userId);
+    const target = targets?.[slot];
+    return slot >= 0 && (target == null || target >= units);
+  });
+}

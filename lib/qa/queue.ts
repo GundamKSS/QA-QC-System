@@ -1,4 +1,7 @@
+import { delegationSchema } from "@/lib/delegations/schema";
 import "server-only";
+import { bindDelegation, checkCorrection } from "@/lib/delegations/lock";
+import { DispatchError } from "@/lib/delegations/rules";
 import { getPool, sql } from "@/lib/db/pool";
 import { QA_INSPECTORS_SQL } from "@/lib/db/plans";
 import { parseAdminEditingFlag, resolveUnitAdminStatus } from "@/lib/inspections/correction";
@@ -43,6 +46,8 @@ export type QaFailedUnitItem = {
 };
 
 export type QaQueueItem = {
+  delegated?: boolean;
+  correctionLocked?: boolean;
   id: number;
   planNo: string;
   status: string;
@@ -102,7 +107,7 @@ export type QaQueuePayload = {
   missingAqlCount: number;
 };
 
-async function loadActiveAqlRules(pool: sql.ConnectionPool): Promise<readonly AqlRuleRow[]> {
+export async function loadActiveAqlRules(pool: sql.ConnectionPool): Promise<readonly AqlRuleRow[]> {
   try {
     const res = await pool.request().query(`
       SELECT level, lot_min, lot_max, code_letter, sample_size, ac, re
@@ -133,7 +138,7 @@ async function loadActiveAqlRules(pool: sql.ConnectionPool): Promise<readonly Aq
  * 2. A QA work order (`work_orders.type = 'QA'`, `<plan_no>-QA`) created with `qty_need = qa_required`
  */
 async function syncQaWorkOrderAndPlanAql(
-  pool: sql.ConnectionPool,
+  pool: sql.ConnectionPool | sql.Transaction,
   input: {
     planId: number;
     planNo: string;
@@ -246,6 +251,7 @@ export async function loadQaQueueData(options?: {
 }): Promise<QaQueuePayload> {
   const pool = await getPool();
   const aqlRules = await loadActiveAqlRules(pool);
+  const { linked } = await delegationSchema(pool);
   const me = options?.me ?? null;
   const isHead = options?.isHead ?? true;
 
@@ -347,6 +353,7 @@ export async function loadQaQueueData(options?: {
           FROM dbo.work_orders w
          WHERE w.plan_id = p.id AND w.type <> 'QA' AND w.status NOT IN ('CANCELLED', 'FAILED')
       ) AS qc_wo_nos,
+      qa_wo.delegation_id,
       qa_wo.id AS qa_wo_id,
       qa_wo.wo_no AS qa_wo_no,
       qa_wo.status AS qa_wo_status,
@@ -371,7 +378,7 @@ export async function loadQaQueueData(options?: {
     OUTER APPLY (
       SELECT TOP (1)
              CAST(w.id AS VARCHAR(36)) AS id,
-             w.wo_no,
+             w.wo_no, ${linked ? "w.delegation_id" : "NULL"} AS delegation_id,
              w.status,
              w.qty_need
         FROM dbo.work_orders w
@@ -462,6 +469,7 @@ export async function loadQaQueueData(options?: {
       qaPassedTotal: Number(row.qa_passed_total ?? 0),
       qaReworkPending: Number(row.qa_rework_pending ?? 0),
       qaRejectedTotal: Number(row.qa_rejected_total ?? 0),
+      ...(row.delegation_id && { delegated: true }),
       qaWorkOrderId,
       qaWorkOrderNo,
       qaWorkOrderStatus,
@@ -953,6 +961,7 @@ export async function acceptQaPlan(input: {
 }
 
 export type AssignQaInspectorsInput = {
+  delegationId?: number;
   planId: number;
   assignees: readonly { userId: string; targetQty: number | null }[];
   actorId: string | null;
@@ -1072,25 +1081,38 @@ export async function assignQaInspectors(
     }
   }
 
-  const synced = await syncQaWorkOrderAndPlanAql(pool, {
-    planId: Number(row.id),
-    planNo: String(row.plan_no),
-    lotQty,
-    aqlLevel,
-    qaRequired: calc.qaRequired,
-    currentPlanAql: row.plan_aql_level,
-    currentPlanQaRequired: row.qa_required,
-    qaWorkOrderId: row.qa_wo_id,
-    qaWorkOrderNeed: row.qa_wo_need,
-  });
-
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
-    await new sql.Request(tx)
-      .input("woId", sql.UniqueIdentifier, synced.qaWorkOrderId)
-      .query("DELETE FROM dbo.work_order_assignees WHERE work_order_id = @woId");
+    const locked = await new sql.Request(tx).input("plan", sql.BigInt, input.planId)
+      .query<{ status: string; level: string; lot: number }>(`
+        SELECT p.status, COALESCE(p.aql_level,m.default_aql_level) AS level, p.lot_qty AS lot
+        FROM dbo.plans p WITH (UPDLOCK,HOLDLOCK) JOIN dbo.models m WITH (HOLDLOCK) ON m.id=p.model_id
+        WHERE p.id=@plan`);
+    const current = locked.recordset[0];
+    if (!current || current.status !== row.status || current.level !== aqlLevel || Number(current.lot) !== lotQty) {
+      throw new DispatchError("ข้อมูลแผนเปลี่ยนไป กรุณาโหลดใหม่", 409);
+    }
+    const synced = await syncQaWorkOrderAndPlanAql(tx, {
+      planId: Number(row.id),
+      planNo: String(row.plan_no),
+      lotQty,
+      aqlLevel,
+      qaRequired: calc.qaRequired,
+      currentPlanAql: row.plan_aql_level,
+      currentPlanQaRequired: row.qa_required,
+      qaWorkOrderId: row.qa_wo_id,
+      qaWorkOrderNeed: row.qa_wo_need,
+    });
 
+    await checkCorrection(tx, synced.qaWorkOrderId, input.actorId, !!input.delegationId);
+    if (input.delegationId) {
+      if (!input.actorId) throw new DispatchError("ไม่พบผู้รับมอบหมาย");
+    } else {
+      await new sql.Request(tx)
+        .input("woId", sql.UniqueIdentifier, synced.qaWorkOrderId)
+        .query("DELETE FROM dbo.work_order_assignees WHERE work_order_id = @woId");
+    }
     for (let i = 0; i < clean.length; i++) {
       const item = clean[i];
       await new sql.Request(tx)
@@ -1141,20 +1163,22 @@ export async function assignQaInspectors(
       return { kind: "invalid_status", status: statusRes.recordset[0]?.current_status ?? row.status };
     }
 
+    if (input.delegationId && input.actorId) {
+      await bindDelegation(tx, input.delegationId, input.actorId, "QA", synced.qaWorkOrderId);
+    }
     await tx.commit();
+    return {
+      kind: "assigned",
+      planId: Number(row.id),
+      planNo: String(row.plan_no),
+      qaWorkOrderId: synced.qaWorkOrderId,
+      qaWorkOrderNo: synced.qaWorkOrderNo,
+      assigneeIds: clean.map((a) => String(a.userId)),
+    };
   } catch (err) {
     await tx.rollback().catch(() => undefined);
     throw err;
   }
-
-  return {
-    kind: "assigned",
-    planId: Number(row.id),
-    planNo: String(row.plan_no),
-    qaWorkOrderId: synced.qaWorkOrderId,
-    qaWorkOrderNo: synced.qaWorkOrderNo,
-    assigneeIds: clean.map((a) => String(a.userId)),
-  };
 }
 
 export type ConfirmQaPlanOutcome =

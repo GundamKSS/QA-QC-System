@@ -81,7 +81,7 @@ describe("GET /api/admin/users (list)", () => {
     expect(mocks.loadLocalUsers).not.toHaveBeenCalled();
   });
 
-  it.each(["QC_INSPECTOR", "QA_INSPECTOR", "PM"])("refuses %s, who may not open the users page", async (role) => {
+  it.each(["QC_HEAD", "QA_HEAD", "QC_INSPECTOR", "QA_INSPECTOR", "PM"])("refuses %s, who may not open the users page", async (role) => {
     mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
     expect((await get()).status).toBe(403);
     expect(mocks.loadLocalUsers).not.toHaveBeenCalled();
@@ -93,15 +93,14 @@ describe("GET /api/admin/users (list)", () => {
     expect(mocks.loadLocalUsers).not.toHaveBeenCalled();
   });
 
-  it.each(["ADMIN", "QC_HEAD"])("answers the payload as sent by the service for %s, with the actor's roles", async (role) => {
-    const payload = { canManage: role === "ADMIN", users: [{ id: "7", employeeCode: "F0007" }] };
-    mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
+  it("returns the user list for ADMIN and forwards the actor's roles", async () => {
+    const payload = { canManage: true, users: [{ id: "7", employeeCode: "F0007" }] };
     mocks.loadLocalUsers.mockResolvedValue(payload);
     const response = await get();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(payload);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(mocks.loadLocalUsers).toHaveBeenCalledWith("store", [role], undefined);
+    expect(mocks.loadLocalUsers).toHaveBeenCalledWith("store", ["ADMIN"], undefined);
   });
 
   it("needs no PIN pepper (it only reads) and writes no audit row or cache refresh", async () => {
@@ -266,16 +265,23 @@ describe("POST /api/admin/users/[id]/reset-pin", () => {
 });
 
 describe("POST /api/admin/users/[id]/unlock-pin", () => {
-  it("lets a QC Head through to the rule that decides whose PIN they may unlock", async () => {
-    mocks.getCurrentUser.mockResolvedValue({ ...admin, id: "2", employeeCode: "TRW0002", roles: ["QC_HEAD"] });
+  it.each(["QC_HEAD", "QA_HEAD"])("blocks %s before PIN unlock or audit", async role => {
+    mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
+    expect((await call(unlockPin)).status).toBe(403);
+    expect(mocks.unlockLocalPin).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("allows ADMIN to unlock a PIN and records the actor", async () => {
     const response = await call(unlockPin);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "done", message: "ปลดล็อก PIN ของ F0007 แล้ว" });
-    expect(mocks.unlockLocalPin).toHaveBeenCalledWith({ ...actorDeps, actor: { id: "2", roles: ["QC_HEAD"] } }, "7");
-    expect(mocks.audit).toHaveBeenCalledWith({ action: "user.pin_unlock", employeeCode: "TRW0002", userId: "2", target: { id: "7", employeeCode: "F0007" } }, trail);
+    expect(mocks.unlockLocalPin).toHaveBeenCalledWith(actorDeps, "7");
+    expect(mocks.audit).toHaveBeenCalledWith({ action: "user.pin_unlock", employeeCode: "TRW0001", userId: "1", target: { id: "7", employeeCode: "F0007" } }, trail);
   });
 
-  it("answers 403 when a QC Head targets someone who is not a QC inspector", async () => {
+  it("answers 403 without auditing when the PIN service refuses the operation", async () => {
     mocks.unlockLocalPin.mockResolvedValue({ ok: false, error: "forbidden" });
     expect((await call(unlockPin)).status).toBe(403);
     expect(mocks.audit).not.toHaveBeenCalled();

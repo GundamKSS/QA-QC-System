@@ -285,7 +285,7 @@ async function claimInTransaction(tx: sql.Transaction, input: NewClaimInput): Pr
         };
       }
       return {
-        kind: "claimed_by_other",
+        kind: "claimed_by_other", quota,
         message: `เครื่องนี้กำลังตรวจโดย ${row.inspector_name} — ไม่สามารถตรวจซ้ำได้`,
         inspectorName: row.inspector_name,
       };

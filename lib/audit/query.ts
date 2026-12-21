@@ -43,6 +43,8 @@ const ACTION_LABELS: Record<string, string> = {
   "plan.vendor": "แก้ไข Vendor ของแผน",
   "plan.recall_from_qa": "ดึงงานกลับ QC ก่อน QA รับงาน",
   "plan.submit_to_qa": "ส่งต่อแผนให้ฝ่าย QA",
+  "work_order.delegate": "มอบหมายหรือปรับเวลาจ่ายงานแทน",
+  "work_order.revoke": "ถอนสิทธิ์จ่ายงานแทน",
   "work_order.open": "เปิดใบงานเรียกเข้า",
   "work_order.assignees": "แก้ไขผู้รับผิดชอบใบงาน",
   "work_order.cancel": "ยกเลิกใบงาน",

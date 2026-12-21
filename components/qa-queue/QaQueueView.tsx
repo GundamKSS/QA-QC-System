@@ -848,7 +848,7 @@ function QueueCard({
               <span>
                 ต้องตรวจ {item.qaRequired} · ตรวจแล้ว {item.qaDoneTotal}
               </span>
-              {isHead && !isCompleted && !isWaitingAccept && (
+              {isHead && !item.correctionLocked && !isCompleted && !isWaitingAccept && (
                 <button
                   type="button"
                   onClick={onAssign}

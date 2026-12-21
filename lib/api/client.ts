@@ -73,7 +73,7 @@ export function useApiCall<State extends { status: string }>(url: string, failed
 /** Minimum gap between focus/visibility auto-refreshes so alt-tabbing doesn't spam identical GETs. */
 const FOCUS_REFRESH_COOLDOWN_MS = 1_500;
 
-export function useApiRead<T extends object>(url: string) {
+export function useApiRead<T extends object>(url: string, pollMs = 0) {
   const router = useRouter();
   const [attempt, setAttempt] = useState(0);
   const [settled, setSettled] = useState<ReadSettled<T> | null>(null);
@@ -83,30 +83,44 @@ export function useApiRead<T extends object>(url: string) {
   const key = `${version}.${attempt}|${url}`;
 
   useEffect(() => {
-    lastFetchedAtRef.current = Date.now();
     const controller = new AbortController();
-    void readApi<T>(url, { signal: controller.signal }).then((result) => {
+    let pending = false;
+    let lastPayload: string | undefined;
+    // Background reads reuse the settled key so the list never enters its loading state.
+    const fetchCurrent = async () => {
+      if (pending) return;
+      pending = true;
+      lastFetchedAtRef.current = Date.now();
+      const result = await readApi<T>(url, { signal: controller.signal });
+      pending = false;
       if (controller.signal.aborted) return;
+      if (pollMs) {
+        const payload = JSON.stringify(result);
+        if (payload === lastPayload) return;
+        lastPayload = payload;
+      }
       setSettled((previous) => settleRead(previous, key, result));
       if (!result.ok && result.redirectTo) router.push(result.redirectTo);
-    });
-    return () => controller.abort();
-  }, [url, key, router]);
+    };
+    void fetchCurrent();
 
-  useEffect(() => {
     const refreshIfStale = () => {
       if (document.visibilityState !== "visible") return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (Date.now() - lastFetchedAtRef.current < FOCUS_REFRESH_COOLDOWN_MS) return;
-      setAttempt((count) => count + 1);
+      if (pollMs) void fetchCurrent();
+      else setAttempt((count) => count + 1);
     };
+    const timer = pollMs > 0 ? window.setInterval(refreshIfStale, pollMs) : undefined;
     window.addEventListener("focus", refreshIfStale);
     document.addEventListener("visibilitychange", refreshIfStale);
     return () => {
+      controller.abort();
+      window.clearInterval(timer);
       window.removeEventListener("focus", refreshIfStale);
       document.removeEventListener("visibilitychange", refreshIfStale);
     };
-  }, []);
+  }, [url, key, router, pollMs]);
 
   const reload = useCallback(() => setAttempt((count) => count + 1), []);
   return { ...readView(settled, key), reload };

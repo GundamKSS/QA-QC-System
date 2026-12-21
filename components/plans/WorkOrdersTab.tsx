@@ -172,7 +172,7 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
                             : "text-ti-200 hover:bg-carbon-700/20"
                       }`}
                     >
-                      <td className={`px-3 py-2 font-mono ${isCancelled ? "text-ti-500 line-through" : ""}`}>{wo.woNo}</td>
+                      <td className={`px-3 py-2 font-mono ${isCancelled ? "text-ti-500 line-through" : ""}`}>{wo.woNo}{wo.delegatedBy && <small className="block text-ember-300">จ่ายโดย {wo.delegatedBy}</small>}</td>
                       <td className="px-3 py-2">{dateText(wo.calledDate)}</td>
                       <td className="px-3 py-2 text-right font-mono">{wo.calledQty.toLocaleString("th-TH")}</td>
                       <td className="px-3 py-2">{WORK_ORDER_TYPE_LABELS[wo.type]}</td>
@@ -212,7 +212,7 @@ export function WorkOrdersTab({ plan, canManage, opened, qaHref = null }: Props)
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className={`font-mono font-semibold ${isCancelled ? "text-ti-500 line-through" : "text-ti-50"}`}>{wo.woNo}</span>
+                    <span className={`font-mono font-semibold ${isCancelled ? "text-ti-500 line-through" : "text-ti-50"}`}>{wo.woNo}{wo.delegatedBy && <small className="block text-ember-300">จ่ายโดย {wo.delegatedBy}</small>}</span>
                     <WorkOrderStatusBadge workOrder={wo} planStatus={plan.status} />
                   </div>
                   <p className={isCancelled ? "text-ti-500" : ""}>{dateText(wo.calledDate)} · เรียกเข้า {wo.calledQty.toLocaleString("th-TH")} · {WORK_ORDER_TYPE_LABELS[wo.type]}</p>
@@ -280,6 +280,7 @@ function People({ workOrder }: { workOrder: WorkOrderRow }) {
 }
 
 function RowActions({ planId, workOrder, inspectors, qaHref }: { planId: number; workOrder: WorkOrderRow; inspectors: Inspector[]; qaHref: string | null }) {
+  if (workOrder.correctionLocked) return <span className="text-xs text-ember-300">แก้ไขโดย Admin เท่านั้น</span>;
   if (workOrder.type === "QA") {
     if (!qaHref) return null;
     return (

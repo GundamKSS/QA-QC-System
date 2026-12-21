@@ -1,5 +1,6 @@
 "use client";
 
+import { TeamWorkload } from "@/components/jobs/TeamWorkload";
 import Link from "next/link";
 import { AppBack } from "@/components/ui/AppBack";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -47,7 +48,7 @@ export function JobsView({
   subtitle,
   baseUrl = "/jobs",
 }: Props) {
-  const { data, loading, error, reload } = useJobsData(view, notification, side);
+  const { data, loading, error, reload } = useJobsData(view, notification, side, 5_000);
   const targetId = notification?.split(":")[0] || null;
   const [inspectingJob, setInspectingJob] = useState<JobItem | null>(null);
   useScrollToAlert(targetId, notification, data !== null && !loading);
@@ -65,6 +66,9 @@ export function JobsView({
       baseUrl={baseUrl}
     >
       {error && <LoadError message={error} onRetry={reload} />}
+      {isHead && all && view === "all" && side !== "QA" && data?.inspectors && (
+        <TeamWorkload jobs={data.jobs} inspectors={data.inspectors} />
+      )}
       {data ? (
         <Lists
           data={data}
@@ -120,6 +124,11 @@ function quotaMet(job: JobItem) {
   return job.qtyNeed > 0 && job.qtyDone >= job.qtyNeed && (job.type !== "QC" || assignmentsMet(job));
 }
 
+function canInspectAfterRecall(job: JobItem, person?: JobAssignee | null) {
+  return job.recalledFromQa && person && job.status !== "RETURNED" && acceptsInspections(job)
+    && !job.reworkCount && !person.reworkPending && !person.drafts?.length && canClaimQc(job, person.userId);
+}
+
 function Lists({
   data,
   loading,
@@ -151,6 +160,7 @@ function Lists({
 
     const mine = me ? job.assignees.find((person) => String(person.userId) === String(me)) : null;
     if (mine && ((mine.reworkPending ?? 0) > 0 || mine.drafts?.length)) return false;
+    if (canInspectAfterRecall(job, mine)) return false;
     if (mine?.targetQty != null && acceptsInspections(job)) return (mine.doneQty ?? 0) >= mine.targetQty;
     if (mine && job.type === "QC" && job.qtyDone >= job.qtyNeed) return Boolean(mine.doneQty) && job.reworkCount === 0;
     return quotaMet(job) && job.reworkCount === 0;
@@ -664,9 +674,14 @@ function Card({
   }, [myAssignee?.drafts, offlineDrafts]);
 
   const hasDrafts = allDrafts.length > 0;
+  const recalled = !hasDrafts && canInspectAfterRecall(job, myAssignee);
   const isMyComplete = isMyTargetReached && (myAssignee?.reworkPending ?? 0) === 0 && !hasDrafts;
   const met = quotaMet(job);
   const available = acceptsInspections(job);
+  const inspecting = job.assignees.filter((person) => (person.inProgressQty ?? 0) > 0);
+  const inProgress = inspecting.reduce((sum, person) => sum + (person.inProgressQty ?? 0), 0);
+  const remaining = job.calledQty - job.qtyDone - inProgress;
+  const waitingForOthers = available && job.type === "QC" && !hasDrafts && inProgress > 0 && remaining <= 0;
   const isJobFullyInspected = met && job.reworkCount === 0 && job.status !== "RETURNED";
   const fix = job.type === "CALLIN_FIX";
   const myDoneCount = myAssignee?.doneQty ?? 0;
@@ -697,7 +712,15 @@ function Card({
           )}
         </div>
         <div className="flex flex-col items-end gap-1 shrink-0">
-          {myAssignee && isMyComplete && !met && OPEN_WORK_ORDER_STATUSES.includes(job.status) ? (
+          {waitingForOthers ? (
+            <span className="rounded-full border border-sky-500/60 bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+              กำลังตรวจ
+            </span>
+          ) : recalled ? (
+            <span className="rounded-full border border-amber-500/60 bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">
+              ดึงกลับมาตรวจเพิ่ม
+            </span>
+          ) : myAssignee && isMyComplete && !met && OPEN_WORK_ORDER_STATUSES.includes(job.status) ? (
             <>
               <span className="whitespace-nowrap rounded-full border border-emerald-500/60 bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300">
                 เสร็จสิ้น (ส่วนตัว)
@@ -770,12 +793,16 @@ function Card({
             </Link>
           ))}
         </div>
+      ) : waitingForOthers ? (
+        <p role="status" className="rounded-control border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 dark:text-sky-200">
+          {inspecting.map((person) => person.name).join(", ")} กำลังตรวจ{inProgress === 1 ? `เครื่องที่ ${job.qtyDone + 1}` : `อยู่ ${inProgress} เครื่อง`}
+        </p>
       ) : available && !fix ? (
         myAssignee && job.type === "QC" && !canClaimQc(job, myAssignee.userId) ? (
           <p className="text-sm text-ti-300">เครื่องที่เหลือเป็นยอดมอบหมายของผู้ตรวจคนอื่น</p>
-        ) : myAssignee && !pendingRework && (isMyComplete || (met && myAssignee.targetQty == null)) && canClaimQc(job, myAssignee.userId) ? (
+        ) : recalled || (myAssignee && !pendingRework && (isMyComplete || (met && myAssignee.targetQty == null)) && canClaimQc(job, myAssignee.userId)) ? (
           <button type="button" onClick={() => onStartInspection(job)} className="min-h-11 w-full rounded-control app-primary-action bg-ember-500 px-3 py-2 text-sm font-semibold text-carbon-900">
-            ตรวจเพิ่ม (เหลือ {job.calledQty - job.qtyDone} เครื่อง)
+            ตรวจเพิ่ม (เหลือ {remaining} เครื่อง)
           </button>
         ) : isMyComplete && !met ? (
           <button

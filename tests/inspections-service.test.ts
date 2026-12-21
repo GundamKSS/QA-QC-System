@@ -119,6 +119,7 @@ describe("inspections service", () => {
     expect(collision.kind).toBe("claimed_by_other");
     if (collision.kind === "claimed_by_other") {
       expect(collision.inspectorName).toBe(ctxA.actorName);
+      expect(collision.quota).toMatchObject({ remaining: 1, inProgress: 1, activeClaims: [{ inspectorName: ctxA.actorName }] });
     }
 
     // 4. Inspector B claims unit 2 -> remaining becomes 0

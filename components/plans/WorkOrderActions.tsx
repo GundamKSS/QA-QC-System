@@ -27,7 +27,7 @@ export function EditAssigneesButton({
   workOrderId: string;
   woNo: string;
   calledQty?: number;
-  assignees: WorkOrderAssignee[];
+  assignees: Pick<WorkOrderAssignee, "userId" | "name" | "targetQty">[];
   inspectors: Inspector[];
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);

@@ -11,9 +11,11 @@ export function useJobsData(
   view: JobsViewName,
   notification: string | null,
   side?: "QC" | "QA",
+  pollMs = 0,
 ) {
   const query = new URLSearchParams({ view });
+  if (view === "all" && side !== "QA") query.set("team", "1");
   if (notification) query.set("notification", notification);
   if (side) query.set("side", side);
-  return useApiRead<JobsPayload>(`/api/jobs?${query}`);
+  return useApiRead<JobsPayload>(`/api/jobs?${query}`, pollMs);
 }

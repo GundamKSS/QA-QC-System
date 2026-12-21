@@ -293,3 +293,28 @@ describe("/api/qa-queue", () => {
     expect(res.status).toBe(409);
   });
 });
+
+it("does not let a QA inspector change AQL through the standard queue", async () => {
+  mocks.getCurrentUser.mockResolvedValue(qaInspector);
+  const response = await POST(new Request("http://localhost:3000/api/qa-queue", {
+    method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ action: "set_aql", planId: 7, aqlLevel: "NORMAL" }),
+  }));
+  expect(response.status).toBe(403);
+});
+
+it("prevents inspectors from returning units through the head queue", async () => {
+  mocks.getCurrentUser.mockResolvedValue(qaInspector);
+  const response = await POST(new Request("http://localhost:3000/api/qa-queue", {
+    method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" },
+    body: JSON.stringify({ action: "return_to_qc", inspectionId: "ui-999" }),
+  }));
+  expect(response.status).toBe(403);
+});
+
+it.each(["QA_HEAD", "ADMIN"])("reports correction rights for delegated orders to %s", async role => {
+  mocks.getCurrentUser.mockResolvedValue({ ...qaHead, roles: [role] });
+  mocks.loadQaQueueData.mockResolvedValue({ queue: [{ delegated: true }] });
+  const response = await GET(new Request("http://localhost:3000/api/qa-queue"));
+  expect(!!(await response.json()).queue[0].correctionLocked).toBe(role !== "ADMIN");
+});

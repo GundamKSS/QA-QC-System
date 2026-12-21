@@ -1,3 +1,4 @@
+import { managedSides } from "@/lib/delegations/rules";
 import { ROLES, type ProgramRole, type Role } from "@/lib/auth/types";
 import { canAccessPage } from "@/lib/auth/page-access";
 
@@ -5,7 +6,7 @@ import { canAccessPage } from "@/lib/auth/page-access";
  * App-shell navigation (docs/09). Pure data so the tab rules can be tested without React;
  * the components map `icon` to an SVG.
  */
-export type NavIcon = "history" | "home" | "dashboard" | "plans" | "jobs" | "scan" | "alerts" | "more" | "master" | "reports" | "settings" | "users";
+export type NavIcon = "history" | "home" | "dashboard" | "plans" | "jobs" | "scan" | "alerts" | "more" | "master" | "reports" | "settings" | "users" | "delegations";
 
 export type NavItem = {
   label: string;
@@ -35,13 +36,15 @@ export function isAvailable(href: string): boolean {
   const path = href.split("?")[0];
   // /plans/<number> is a real plan; the Home mock rows link to ids like plan-001 and stay disabled.
   return (
-    ["/home", "/more", "/alerts", "/admin/users", "/admin/audit", "/master", "/plans", "/plans/new", "/jobs", "/history", "/scan", "/settings", "/qa-queue", "/reports"].includes(path) ||
+    ["/home", "/more", "/delegations", "/alerts", "/admin/users", "/admin/audit", "/master", "/plans", "/plans/new", "/jobs", "/history", "/scan", "/settings", "/qa-queue", "/reports"].includes(path) ||
     /^\/plans\/\d+(\/work-orders\/new|\/report)?$/.test(path)
   );
 }
 
 /** Mobile bottom tabs: dedicated Home, role-specific shortcuts, Alerts, and More (up to 6 tabs). */
 export function bottomTabs(roles: readonly Role[], programRole?: ProgramRole): NavItem[] {
+  //console.log("bottomTabs", roles, programRole);
+  console.log(canAccessPage(roles, "home", programRole), roles, programRole);
   switch (primaryRole(roles)) {
     case "QC_INSPECTOR":
       return [home, { label: "งานของฉัน", href: "/jobs", icon: "jobs" }, scan, history, alerts, more];
@@ -66,6 +69,7 @@ export function bottomTabs(roles: readonly Role[], programRole?: ProgramRole): N
         more,
       ];
     default: {
+
       if (!canAccessPage(roles, "home", programRole)) return [];
       const tabs: NavItem[] = [home];
       if (canAccessPage(roles, "plans", programRole)) tabs.push({ label: "แผน", href: "/plans", icon: "plans" });
@@ -88,7 +92,7 @@ export const canOpenPlan = (roles: readonly Role[], programRole?: ProgramRole) =
 export const canSeeMaster = (roles: readonly Role[], programRole?: ProgramRole) =>
   canAccessPage(roles, "master", programRole);
 
-/** Sidebar on ≥ 768 px: the same places as the tabs, plus what mobile keeps under "เพิ่มเติม". */
+/** Sidebar on ≥ 640 px: the same places as the tabs, plus what mobile keeps under "เพิ่มเติม". */
 export function sidebarSections(roles: readonly Role[], programRole?: ProgramRole): { title: string; items: NavItem[] }[] {
   if (!canAccessPage(roles, "home", programRole)) return [];
   const work: NavItem[] = [
@@ -138,6 +142,15 @@ export function sidebarSections(roles: readonly Role[], programRole?: ProgramRol
   const manage: NavItem[] = [];
   if (canAccessPage(roles, "reports", programRole)) manage.push({ label: "รายงาน", href: "/reports", icon: "reports", hint: "Report QC/QA และสรุปผลการตรวจ" });
   if (canSeeMaster(roles, programRole)) manage.push({ label: "ข้อมูลหลัก", href: "/master", icon: "master", hint: "Brand, Model, Vendor, อาการ และวิธีแก้" });
+  if (canAccessPage(roles, "jobs", programRole)) {
+    const manager = managedSides(roles).length > 0;
+    manage.push({
+      label: manager ? "มอบหมายสิทธิ์ชั่วคราว" : "สิทธิ์ที่ได้รับมอบหมาย",
+      href: "/delegations",
+      icon: "delegations",
+      hint: manager ? "กำหนดผู้จ่ายงานแทนและช่วงเวลา" : "ดูช่วงเวลาและจ่ายงานแทนหัวหน้า",
+    });
+  }
   if (canAccessPage(roles, "users", programRole)) manage.push({ label: "ผู้ใช้และสิทธิ์", href: "/admin/users", icon: "users", hint: "กำหนดสิทธิ์ผู้ใช้ระบบกลางและผู้ใช้หน้างาน PIN" });
   if (canAccessPage(roles, "audit", programRole)) manage.push({ label: "ประวัติการใช้งาน (Audit)", href: "/admin/audit", icon: "history", hint: "ตรวจสอบประวัติการเข้าสู่ระบบและแก้ไขข้อมูล" });
   if (canAccessPage(roles, "settings", programRole)) manage.push({ label: "การตั้งค่า และอุปกรณ์", href: "/settings", icon: "settings", hint: "อุปกรณ์ส่วนกลางและค่าตั้งระบบ" });

@@ -11,6 +11,7 @@ import { canAccessPage, type AppPage } from "@/lib/auth/page-access";
 export const metadata = { title: "เพิ่มเติม" };
 
 const MORE_MENU = [
+  { label: "มอบหมายสิทธิ์ชั่วคราว", href: "/delegations", page: "jobs" },
   { label: "แผนตรวจ", href: "/plans", page: "plans" },
   { label: "เปิดแผนตรวจ", href: "/plans/new", page: "plan-open" },
   { label: "งานของฉัน (QC)", href: "/jobs", page: "jobs" },

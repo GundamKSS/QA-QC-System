@@ -1,3 +1,7 @@
+import { delegationSchema } from "@/lib/delegations/schema";
+import { bindDelegation, checkCorrection } from "@/lib/delegations/lock";
+import { DispatchError } from "@/lib/delegations/rules";
+import { preservesQcProgress } from "@/lib/plans/job-progress";
 import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import "server-only";
 import { sql, getPool } from "./pool";
@@ -364,11 +368,20 @@ function inspectorsSql(side: "QC" | "QA") {
 const INSPECTORS = inspectorsSql("QC");
 export const QA_INSPECTORS_SQL = inspectorsSql("QA");
 
-const WO_SELECT = `
+async function workOrderSelect(pool: sql.ConnectionPool) {
+  const { linked, ready } = await delegationSchema(pool);
+  const attribution = ready ? `
+    (SELECT CONCAT(a.full_name,N' แทน ',h.full_name) FROM dbo.work_order_delegations d
+       JOIN dbo.users a ON a.id=d.delegate_id JOIN dbo.users h ON h.id=d.granted_by
+       WHERE d.id=w.delegation_id)` : linked ? "CASE WHEN w.delegation_id IS NOT NULL THEN N'ผู้รับมอบหมาย' END" : "NULL";
+  return `
   SELECT CAST(w.id AS VARCHAR(36)) AS id, CAST(w.plan_id AS VARCHAR(20)) AS plan_id, w.seq, w.wo_no, w.type, w.called_qty,
-         CONVERT(CHAR(10), w.called_date, 23) AS called_date, w.qty_need, w.qty_done, w.status, w.remarks, w.cancel_reason, w.created_at`;
+         CONVERT(CHAR(10), w.called_date, 23) AS called_date, w.qty_need, w.qty_done, w.status, w.remarks, w.cancel_reason, w.created_at,
+         ${attribution} AS delegated_by`;
+}
 
 type WorkOrderRow = {
+  delegated_by?: string;
   id: string; plan_id: string; seq: number; wo_no: string; type: WorkOrderType; called_qty: number; called_date: string; qty_need: number;
   qty_done: number; status: WorkOrderStatus; remarks: string | null; cancel_reason: string | null; created_at: Date;
 };
@@ -388,6 +401,7 @@ function toWorkOrders(rows: WorkOrderRow[], assignees: AssigneeRow[]): WorkOrder
   return rows.map((row) => ({
     id: row.id, planId: Number(row.plan_id), seq: row.seq, woNo: row.wo_no, type: row.type, calledQty: row.called_qty, calledDate: row.called_date,
     qtyNeed: row.qty_need, qtyDone: row.qty_done, status: row.status, remarks: row.remarks, cancelReason: row.cancel_reason, createdAt: row.created_at,
+    ...(row.delegated_by && { delegatedBy: row.delegated_by }),
     assignees: (byWorkOrder.get(row.id) ?? []).sort((a, b) => a.slot - b.slot),
   }));
 }
@@ -423,14 +437,19 @@ async function writeAssignees(
     }
   });
   await request.query(`
-    DELETE FROM dbo.work_order_assignees WHERE work_order_id = @wo;
-    INSERT INTO dbo.work_order_assignees (work_order_id, slot, user_id, target_qty, assigned_by)
-    VALUES ${userIds
+    DECLARE @prior TABLE (user_id BIGINT PRIMARY KEY, assigned_at DATETIME2(0));
+    DELETE FROM dbo.work_order_assignees
+      OUTPUT deleted.user_id, deleted.assigned_at INTO @prior
+      WHERE work_order_id = @wo;
+    INSERT INTO dbo.work_order_assignees (work_order_id, slot, user_id, target_qty, assigned_by, assigned_at)
+    SELECT @wo, picked.slot, picked.user_id, picked.target_qty, @by, COALESCE(previous.assigned_at, SYSUTCDATETIME())
+    FROM (VALUES ${userIds
       .map((_, index) => {
         const hasTarget = targets?.[index] !== undefined && targets?.[index] !== null && !Number.isNaN(targets[index]);
-        return `(@wo, ${index + 1}, @a${index}, ${hasTarget ? `@t${index}` : "NULL"}, @by)`;
+        return `(${index + 1}, @a${index}, ${hasTarget ? `@t${index}` : "NULL"})`;
       })
-      .join(", ")};`);
+      .join(", ")}) AS picked(slot, user_id, target_qty)
+    LEFT JOIN @prior previous ON previous.user_id = picked.user_id;`);
 }
 
 const isDuplicateKey = (error: unknown) => {
@@ -935,6 +954,9 @@ export function createSqlPlanStore(): PlanStore {
         const plan = locked.recordset[0];
         if (!plan) return await stop({ kind: "plan_not_found" as const });
         if (!canOpenWorkOrder(plan.status)) return await stop({ kind: "plan_closed" as const, status: plan.status });
+        if (input.dispatch && !["OPEN","ASSIGNED","QC_IN_PROGRESS","QC_REVIEW"].includes(plan.status)) {
+          throw new DispatchError("แผนไม่อยู่ในขั้นตอน QC", 409);
+        }
         const seq = plan.last_seq + 1;
         const lot = { lotQty: plan.lot_qty, lotCalledTotal: plan.lot_called_total, qcRequired: plan.qc_required, qcDoneBefore: plan.qc_done_total, nextSeq: seq };
         const error = callInError({ ...lot, calledQty: input.calledQty });
@@ -978,6 +1000,14 @@ export function createSqlPlanStore(): PlanStore {
                    updated_at = SYSUTCDATETIME(), updated_by = @by
              WHERE id = @plan;
             ${SETTLE_LOT}`);
+        if (input.dispatch) {
+          await bindDelegation(tx, input.dispatch.grantId, input.by, "QC", id);
+          const saved = await new sql.Request(tx).input("id", sql.UniqueIdentifier, id)
+            .input("token", sql.UniqueIdentifier, input.dispatch.requestId).query(`
+              UPDATE dbo.work_orders SET dispatch_request=@token OUTPUT inserted.id
+              WHERE id=@id AND NOT EXISTS (SELECT 1 FROM dbo.work_orders WITH (UPDLOCK,HOLDLOCK) WHERE dispatch_request=@token)`);
+          if (!saved.recordset.length) throw new DispatchError("คำขอนี้บันทึกไปแล้ว", 409);
+        }
         await tx.commit();
         return { kind: "opened", id, woNo, seq, type, need };
       } catch (error) {
@@ -988,7 +1018,7 @@ export function createSqlPlanStore(): PlanStore {
 
     async workOrdersOf(planId) {
       const pool = await getPool();
-      const rows = await pool.request().input("plan", sql.BigInt, planId).query<WorkOrderRow>(`${WO_SELECT} FROM dbo.work_orders w WHERE w.plan_id = @plan ORDER BY w.seq`);
+      const rows = await pool.request().input("plan", sql.BigInt, planId).query<WorkOrderRow>(`${await workOrderSelect(pool)} FROM dbo.work_orders w WHERE w.plan_id = @plan ORDER BY w.seq`);
       const people = await pool.request().input("plan", sql.BigInt, planId).query<AssigneeRow>(
         `${ASSIGNEE_SELECT} JOIN dbo.work_orders w ON w.id = a.work_order_id WHERE w.plan_id = @plan`,
       );
@@ -998,7 +1028,7 @@ export function createSqlPlanStore(): PlanStore {
     async getWorkOrder(id) {
       if (!GUID.test(id)) return null;
       const pool = await getPool();
-      const rows = await pool.request().input("id", sql.UniqueIdentifier, id).query<WorkOrderRow>(`${WO_SELECT} FROM dbo.work_orders w WHERE w.id = @id`);
+      const rows = await pool.request().input("id", sql.UniqueIdentifier, id).query<WorkOrderRow>(`${await workOrderSelect(pool)} FROM dbo.work_orders w WHERE w.id = @id`);
       if (!rows.recordset[0]) return null;
       const people = await pool.request().input("id", sql.UniqueIdentifier, id).query<AssigneeRow>(`${ASSIGNEE_SELECT} WHERE a.work_order_id = @id`);
       return toWorkOrders(rows.recordset, people.recordset)[0];
@@ -1015,8 +1045,12 @@ export function createSqlPlanStore(): PlanStore {
            AND p.status NOT IN ('CANCELLED', 'COMPLETED')${sideClause}${mine}`
         : `w.status <> 'CANCELLED' AND p.status <> 'CANCELLED'${sideClause}${mine}`;
       const request = () => (userId === null ? pool.request() : pool.request().input("user", sql.BigInt, userId));
-      const rows = await request().query<WorkOrderRow & { plan_no: string; model_code: string; description: string | null; doc_type: DocType; doc_no: string; vendor_name: string | null }>(`
-        ${WO_SELECT}, p.plan_no, m.code AS model_code, p.description, d.doc_type, d.doc_no, v.name AS vendor_name
+      const rows = await request().query<WorkOrderRow & { recalled_from_qa: boolean; plan_no: string; model_code: string; description: string | null; doc_type: DocType; doc_no: string; vendor_name: string | null }>(`
+        ${await workOrderSelect(pool)}, p.plan_no, m.code AS model_code, p.description, d.doc_type, d.doc_no, v.name AS vendor_name,
+          CAST(CASE WHEN w.type = 'QC' AND p.status = 'QC_REVIEW' AND EXISTS (
+            SELECT 1 FROM dbo.plan_status_history h
+             WHERE h.plan_id = p.id AND h.from_status = 'QA_PENDING' AND h.to_status = 'QC_REVIEW'
+          ) THEN 1 ELSE 0 END AS bit) AS recalled_from_qa
           FROM dbo.work_orders w
           JOIN dbo.plans p ON p.id = w.plan_id
           JOIN dbo.models m ON m.id = p.model_id
@@ -1030,6 +1064,7 @@ export function createSqlPlanStore(): PlanStore {
       );
       const workOrders = toWorkOrders(rows.recordset, people.recordset);
       return rows.recordset.map((row, index): JobCard => ({
+        ...(row.recalled_from_qa ? { recalledFromQa: true } : {}),
         ...workOrders[index], planNo: row.plan_no, modelCode: row.model_code, description: row.description, docType: row.doc_type,
         docNo: row.doc_no, vendorName: row.vendor_name,
       }));
@@ -1055,7 +1090,7 @@ export function createSqlPlanStore(): PlanStore {
         .input("offset", sql.Int, (filter.page - 1) * filter.pageSize)
         .input("limit", sql.Int, filter.pageSize)
         .query<WorkOrderRow & { plan_no: string; model_code: string; description: string | null; doc_type: DocType; doc_no: string; vendor_name: string | null }>(`
-          ${WO_SELECT}, p.plan_no, m.code AS model_code, p.description, d.doc_type, d.doc_no, v.name AS vendor_name
+          ${await workOrderSelect(pool)}, p.plan_no, m.code AS model_code, p.description, d.doc_type, d.doc_no, v.name AS vendor_name
             FROM dbo.work_orders w
             JOIN dbo.plans p ON p.id = w.plan_id
             JOIN dbo.models m ON m.id = p.model_id
@@ -1094,16 +1129,33 @@ export function createSqlPlanStore(): PlanStore {
           await tx.rollback();
           return wo ? { kind: "locked" } : { kind: "not_found" };
         }
+        await checkCorrection(tx, id, change.by);
+        if (wo.type === "QA") throw new DispatchError("กรุณาแก้ผู้ตรวจในคิว QA ตามยอด AQL", 409);
         const current = await new sql.Request(tx).input("id", sql.UniqueIdentifier, id).query<{ user_id: string }>(
           "SELECT CAST(user_id AS VARCHAR(20)) AS user_id FROM dbo.work_order_assignees WHERE work_order_id = @id ORDER BY slot",
         );
         const before = current.recordset.map((row) => row.user_id);
         // People already on the work order may stay even if deactivated since; newcomers must be active QC.
         const newcomers = change.assigneeIds.filter((userId) => !before.includes(userId));
-        const missing = newcomers.length > 0 ? await unavailableInspectors(tx, newcomers, wo.type === "QA" ? "QA" : "QC") : [];
+        const missing = newcomers.length > 0 ? await unavailableInspectors(tx, newcomers, "QC") : [];
         if (missing.length > 0) {
           await tx.rollback();
           return { kind: "assignees_unavailable", userIds: missing };
+        }
+        if (wo.type === "QC") {
+          // Check under the same work-order lock used by claims. Rechecks don't consume a second unit.
+          const progress = await new sql.Request(tx).input("id", sql.UniqueIdentifier, id)
+            .query<{ userId: string; units: number }>(`
+              SELECT CAST(i.inspector_id AS VARCHAR(20)) AS userId,
+                     SUM(CASE WHEN i.parent_inspection_id IS NULL THEN 1 ELSE 0 END) AS units
+                FROM dbo.unit_inspections i
+                JOIN dbo.work_order_assignees a ON a.work_order_id = i.work_order_id AND a.user_id = i.inspector_id
+               WHERE i.work_order_id = @id AND i.status IN ('IN_PROGRESS', 'COMPLETED')
+               GROUP BY i.inspector_id`);
+          if (!preservesQcProgress(progress.recordset, change.assigneeIds, change.assigneeTargets)) {
+            await tx.rollback();
+            return { kind: "progress_conflict" };
+          }
         }
         await writeAssignees(tx, id, change.assigneeIds, change.assigneeTargets, change.by);
         await new sql.Request(tx)
@@ -1131,10 +1183,12 @@ export function createSqlPlanStore(): PlanStore {
       try {
         // Plan first, then the work order — the same order as openWorkOrder, so the two can't deadlock.
         await new sql.Request(tx).input("plan", sql.BigInt, planId).query("SELECT id FROM dbo.plans WITH (UPDLOCK, HOLDLOCK) WHERE id = @plan");
-        const locked = await new sql.Request(tx).input("id", sql.UniqueIdentifier, id).query<{ status: WorkOrderStatus; qty_done: number; called_qty: number; wo_no: string }>(
-          "SELECT status, qty_done, called_qty, wo_no FROM dbo.work_orders WITH (UPDLOCK, HOLDLOCK) WHERE id = @id",
+        const locked = await new sql.Request(tx).input("id", sql.UniqueIdentifier, id).query<{ status: WorkOrderStatus; qty_done: number; called_qty: number; wo_no: string; type: WorkOrderType }>(
+          "SELECT status, qty_done, called_qty, wo_no, type FROM dbo.work_orders WITH (UPDLOCK, HOLDLOCK) WHERE id = @id",
         );
         const wo = locked.recordset[0];
+        if (wo) await checkCorrection(tx, id, change.by);
+        if (wo?.type === "QA") throw new DispatchError("กรุณาแก้ผู้ตรวจในคิว QA ใบงาน QA ไม่ใช่ยอดเรียกเข้า QC", 409);
         const block = wo ? workOrderBlock({ status: wo.status, qtyDone: wo.qty_done }, "cancel") : null;
         if (!wo || block) {
           await tx.rollback();

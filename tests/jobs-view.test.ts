@@ -73,3 +73,54 @@ it("keeps rework visible even when the team met Need", () => {
 it("stops offering extra QC inspections at the called quantity", () => {
   expect(renderJob("SUBMITTED", 4)).not.toContain("ตรวจเพิ่ม");
 });
+
+function renderRecall(recalledFromQa: boolean, qtyDone = 3, status = "SUBMITTED", draft = false, otherActive = 0) {
+  const job = {
+    id: "recall", woNo: "QP-2612-0004-1", calledDate: thaiToday(new Date()), type: "QC",
+    calledQty: 4, qtyNeed: 3, qtyDone, status, reworkCount: 0, recalledFromQa,
+    assignees: [
+      { userId: "1", name: "QC", doneQty: qtyDone - 1, drafts: draft ? [{ inspectionId: "4", serialPump: "SN4" }] : [] },
+      { userId: "2", name: "QC 2", doneQty: 1, inProgressQty: otherActive },
+    ],
+  };
+  readJobs.mockReturnValue({ data: { me: "1", view: "mine", jobs: [job] } });
+  return renderToStaticMarkup(createElement(JobsView, { view: "mine", isHead: false, notification: null }));
+}
+
+it("moves recalled 3/3 QC work into todo with an extra inspection button", () => {
+  const html = renderRecall(true);
+  expect(html).toContain("งานที่ต้องทำ (1)");
+  expect(html).toContain("ดึงกลับมาตรวจเพิ่ม");
+  expect(html).toContain("ตรวจเพิ่ม (เหลือ 1 เครื่อง)");
+  expect(html).not.toContain("งานที่เสร็จแล้ว (1)");
+  expect(renderRecall(false)).toContain("งานที่เสร็จแล้ว (1)");
+});
+
+it("shows the other inspector instead of the last slot until they release or finish it", () => {
+  const busy = renderRecall(true, 3, "IN_PROGRESS", false, 1);
+  expect(busy).toContain("QC 2 กำลังตรวจเครื่องที่ 4");
+  expect(busy).not.toContain("ตรวจเพิ่ม");
+  expect(busy).not.toContain("ตรวจต่อเครื่องที่ค้างอยู่");
+  expect(renderRecall(true, 3, "IN_PROGRESS")).toContain("ตรวจเพิ่ม (เหลือ 1 เครื่อง)");
+  expect(renderRecall(true, 4)).toContain("งานที่เสร็จแล้ว (1)");
+});
+
+it("keeps drafts in progress and removes the recall prompt after completion or handoff", () => {
+  const draft = renderRecall(true, 3, "IN_PROGRESS", true);
+  expect(draft).toContain("ตรวจต่อเครื่องที่ค้างอยู่ (SN4)");
+  expect(draft).not.toContain("งานที่ต้องทำ (1)");
+  for (const html of [renderRecall(true, 4), renderRecall(false, 3, "CLOSED")]) {
+    expect(html).toContain("งานที่เสร็จแล้ว (1)");
+    expect(html).not.toContain("ตรวจเพิ่ม");
+  }
+});
+
+it("shows the team roster only on the QC head's all jobs view", () => {
+  const inspectors = [{ id: "2", name: "Idle inspector", code: "F002", openWorkOrders: 0 }];
+  readJobs.mockReturnValue({ data: { me: "head", view: "all", jobs: [], inspectors } });
+  const render = (isHead: boolean, side: "QC" | "QA") =>
+    renderToStaticMarkup(createElement(JobsView, { view: "all", isHead, side, notification: null }));
+  expect(render(true, "QC")).toContain("Idle inspector");
+  expect(render(true, "QA")).not.toContain("Idle inspector");
+  expect(render(false, "QC")).not.toContain("Idle inspector");
+});

@@ -45,7 +45,7 @@ export function AssigneePicker({
   onTargetsChange?: (next: string[]) => void;
   totalQty?: number | null;
   /** Editing: the work order's people now — already counted in their open totals, and kept even if since deactivated. */
-  current?: WorkOrderAssignee[];
+  current?: (Pick<WorkOrderAssignee, "userId" | "name"> & { code?: string })[];
   error?: string;
   unavailable?: string[];
 }) {
@@ -77,7 +77,7 @@ export function AssigneePicker({
         map.set(item.userId, {
           id: item.userId,
           name: item.name,
-          code: item.code,
+          code: item.code ?? "",
           open: 0,
           openUnits: 0,
           active: false,

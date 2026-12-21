@@ -22,9 +22,9 @@ export const PAGE_ACCESS = {
   reports: ["ADMIN", "QC_HEAD", "QC_INSPECTOR", "QA_HEAD", "QA_INSPECTOR", "PURCHASING", "PM", "MANAGEMENT"],
   settings: ["ADMIN"],
   /** Field users & Central user permissions: Admin/Dev manage all; Head QC / Head QA may unlock their own inspectors' PINs. */
-  users: ["ADMIN", "QC_HEAD", "QA_HEAD"],
+  users: ["ADMIN"],
   dashboard: ["ADMIN", "QA_HEAD", "PURCHASING", "PM", "MANAGEMENT"],
-  audit: ["ADMIN", "QC_HEAD", "QA_HEAD", "MANAGEMENT"],
+  audit: ["ADMIN", "MANAGEMENT"],
   checklists: ROLES,
 } as const satisfies Record<string, readonly Role[]>;
 

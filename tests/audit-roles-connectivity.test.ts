@@ -16,18 +16,20 @@ describe("QA Roles Connectivity & RBAC Audits", () => {
       }
     });
 
-    it("Head QC (Admin QC) accesses QC pages and users, but not QA Queue", () => {
+    it("QC Head has QC access only outside Users, Audit and the QA queue", () => {
       expect(canAccessPage(["QC_HEAD"], "plans")).toBe(true);
       expect(canAccessPage(["QC_HEAD"], "plan-open")).toBe(true);
       expect(canAccessPage(["QC_HEAD"], "jobs")).toBe(true);
-      expect(canAccessPage(["QC_HEAD"], "users")).toBe(true);
+      expect(canAccessPage(["QC_HEAD"], "users")).toBe(false);
+      expect(canAccessPage(["QC_HEAD"], "audit")).toBe(false);
       expect(canAccessPage(["QC_HEAD"], "qa-queue")).toBe(false);
     });
 
-    it("Head QA (Admin QA) accesses QA pages and users, but cannot open QC plans", () => {
+    it("QA Head has QA access without Users, Audit or QC plan creation", () => {
       expect(canAccessPage(["QA_HEAD"], "plans")).toBe(true);
       expect(canAccessPage(["QA_HEAD"], "qa-queue")).toBe(true);
-      expect(canAccessPage(["QA_HEAD"], "users")).toBe(true);
+      expect(canAccessPage(["QA_HEAD"], "users")).toBe(false);
+      expect(canAccessPage(["QA_HEAD"], "audit")).toBe(false);
       expect(canAccessPage(["QA_HEAD"], "plan-open")).toBe(false);
     });
 

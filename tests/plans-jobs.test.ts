@@ -262,6 +262,7 @@ describe("loadJobs", () => {
     expect(payload.me).toBe("77");
     expect(wo1?.assignees[0].drafts).toEqual([draft]);
     expect(wo1?.assignees[1].drafts).toBeUndefined();
+    expect(wo1?.assignees[1].inProgressQty).toBe(1);
     setInspectionStoreForTesting(null);
   });
 });

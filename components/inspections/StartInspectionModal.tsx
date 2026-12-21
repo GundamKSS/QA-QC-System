@@ -60,6 +60,7 @@ export function StartInspectionModal({
   const [serialEntryMode, setSerialEntryMode] = useState<SerialEntryMode>(initialEntryMode ?? "MANUAL");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ serial: string; name?: string; message: string; quota: InspectionQuota } | null>(null);
   const [quota, setQuota] = useState<InspectionQuota | null>(null);
 
   const [prevProps, setPrevProps] = useState({ isOpen, initialSerial, initialEntryMode });
@@ -96,7 +97,14 @@ export function StartInspectionModal({
 
   const validation = validateSerial(serialPump, { existingSerials });
   const isQuotaFull = quota !== null && quota.remaining <= 0;
-  const canSubmit = validation.ok && !isQuotaFull && !submitting;
+  const sameSerial = conflict?.name && validation.ok && validation.serial === conflict.serial &&
+    (quota === conflict.quota || quota?.activeClaims.some((claim) => claim.serialPump === conflict.serial));
+  const canSubmit = validation.ok && !isQuotaFull && !sameSerial && !submitting;
+  const conflictMessage = conflict && (isQuotaFull || sameSerial)
+    ? isQuotaFull && quota?.activeClaims.length
+      ? `ไม่มีเครื่องว่างขณะนี้ · ${[...new Set(quota.activeClaims.map((claim) => claim.inspectorName))].join(", ")} กำลังตรวจอยู่`
+      : conflict.message
+    : null;
 
   function startOffline(cleanSerial: string, inspectionId: string) {
     const currentDone = quota?.qtyDone ?? workOrder.qtyDone;
@@ -137,6 +145,7 @@ export function StartInspectionModal({
       setErrorMessage(validation.message);
       return;
     }
+    if (sameSerial) return;
     if (isQuotaFull) {
       setErrorMessage("ยอดตรวจครบตามใบงานแล้ว ไม่สามารถจองเพิ่มได้");
       return;
@@ -168,6 +177,10 @@ export function StartInspectionModal({
         onStarted?.(res.inspection);
         router.push(`/inspections/${res.inspection.id}`);
         onClose();
+      } else if (res.httpStatus === 409 && res.quota) {
+        setQuota(res.quota);
+        setConflict({ serial: validation.serial, name: res.inspectorName, message: res.message, quota: res.quota });
+        setErrorMessage(res.quota.remaining > 0 && !res.inspectorName ? res.message : null);
       } else if (res.inspectorName) {
         setErrorMessage(`เครื่องนี้กำลังถูกตรวจโดย ${res.inspectorName} — กรุณาเลือกเครื่องอื่น`);
       } else if (res.httpStatus === 503) {
@@ -233,6 +246,8 @@ export function StartInspectionModal({
       <div className="max-h-[75vh] overflow-y-auto p-4 sm:p-5 space-y-4">
         {/* Live Pool Quota Indicator */}
         <LiveQuotaBadge
+          liveQuota={quota}
+          conflictQuota={conflict?.quota}
           workOrderId={workOrder.id}
           initialNeed={workOrder.qtyNeed}
           initialLimit={workOrder.role === "QC" ? workOrder.calledQty : undefined}
@@ -241,12 +256,12 @@ export function StartInspectionModal({
         />
 
         {/* Conflict / Error Banner */}
-        {errorMessage && (
+        {(errorMessage || conflictMessage) && (
           <div
             role="alert"
             className="rounded-control border border-fail/60 bg-fail/10 p-3 text-xs text-fail"
           >
-            <p className="font-medium">{errorMessage}</p>
+            <p className="font-medium">{errorMessage || conflictMessage}</p>
           </div>
         )}
 

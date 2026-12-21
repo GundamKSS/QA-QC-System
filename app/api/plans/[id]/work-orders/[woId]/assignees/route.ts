@@ -1,3 +1,4 @@
+import { DispatchError } from "@/lib/delegations/rules";
 import { readFields } from "@/lib/api/body";
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
@@ -35,6 +36,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     );
     if (result.kind === "invalid") return apiError(422, workOrderErrorMessage("assignees", result.error), { at });
     if (result.kind === "not_found") return apiError(404, WORK_ORDER_NOT_FOUND, { at });
+    if (result.kind === "progress_conflict") return apiError(409, "ให้คงผู้ตรวจที่เริ่มงานแล้ว และกำหนดยอดไม่น้อยกว่าจำนวนที่ตรวจแล้วรวมกับที่กำลังตรวจ", { at });
     if (result.kind === "locked") return apiError(409, WORK_ORDER_LOCKED, { at });
     if (result.kind === "assignees_unavailable") return apiError(422, workOrderErrorMessage("assignees", "unavailable"), { at });
     audit(
@@ -51,6 +53,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     );
     revalidateWorkOrders(result.planId);
   } catch (error) {
+    if (error instanceof DispatchError) return apiError(error.status, error.message);
     return dbFailure(error, "work order assignees", { at });
   }
   return apiJson({ status: "done", at });

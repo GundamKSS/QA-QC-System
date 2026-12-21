@@ -496,7 +496,8 @@ function QaPlanManagementCard({
             <span className="font-medium text-ti-300">
               ผู้ตรวจ QA ที่ได้รับมอบหมาย ({item.assignees.length} คน)
             </span>
-            {isInProgress && (
+            {item.correctionLocked && <span className="text-ember-300">แก้ไขโดย Admin เท่านั้น</span>}
+            {isInProgress && !item.correctionLocked && (
               <button
                 type="button"
                 onClick={onAssign}

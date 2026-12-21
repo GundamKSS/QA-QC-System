@@ -37,6 +37,9 @@
 | 3 | `POST /api/master/[table]` (201) · `PATCH /api/master/[table]/[id]` · `POST …/[id]/active` | `saveMasterAction` (สร้าง/แก้), `setMasterActiveAction` | ✅ |
 | 4 | `POST /api/plans` (201) · `GET /api/plans/lookup-doc` · `POST /api/plans/[id]/cancel` · `…/waiting-goods` · `PATCH …/vendor` | `openPlanAction`, `lookupReceiptDocAction`, `cancelPlanAction`, `setWaitingGoodsAction`, `setPlanVendorAction` | ✅ |
 | 4 | `POST /api/plans/[id]/recall-from-qa` | หัวหน้า QC ระบุ `reason` เพื่อดึงแผนจาก `QA_PENDING` กลับ `QC_REVIEW` ก่อน QA รับงาน | ✅ |
+| มอบหมาย | `GET /api/delegations` · `?brief=1` · `?side=QC&id=…` หรือ QA | รายการพร้อมประวัติ / การ์ดหน้าแรกไม่รวมรายการที่หมดอายุหรือถูกถอน / ตัวเลือกจ่ายงานเฉพาะผู้รับที่ยังมีสิทธิ์ · QC ส่ง minimum ตาม minCallIn และลำดับใบงานจริง | ✅ |
+| มอบหมาย | `POST /api/delegations` | create, edit, revoke โดย Head ฝ่ายนั้นหรือ Admin · dispatch สำหรับผู้ตรวจที่ได้รับมอบหมายเท่านั้น (จ่ายให้ตัวเองได้) | ✅ |
+| งาน QC | `GET /api/jobs?view=all&team=1` | เพิ่ม inspectors สำหรับ QC Head / Admin เฉพาะมุมมองรวมฝั่ง QC ใช้ PUT ผู้ตรวจเดิมเพื่อแบ่งงาน คงวันจ่ายงานเดิมของผู้ตรวจที่อยู่ต่อ และตอบ 409 หากเอาผู้ที่เริ่มตรวจ QC ออกหรือลดยอดต่ำกว่าที่เริ่มแล้ว | ✅ |
 | 5 | `POST /api/plans/[id]/work-orders` (201) · `PUT …/work-orders/[woId]/assignees` · `POST …/[woId]/cancel` | `openWorkOrderAction`, `setWorkOrderAssigneesAction`, `cancelWorkOrderAction` | ✅ (ลบ `plans/actions.ts` ทั้งไฟล์แล้ว) |
 | 6 | `POST /api/auth/login` · `POST /api/auth/logout` (ย้ายจาก `/auth/logout`) | `login`, route ออกจากระบบเดิม | ✅ เลือกทาง A (รอ hydrate) — ดู §6 · ลบ `login/actions.ts` แล้ว: **ไม่เหลือ Server Action ในโปรเจกต์** |
 | ตรวจเครื่อง | `POST /api/inspections/claim` · `GET /api/inspections/template` | จองตามโควตาในธุรกรรมเดียว ตรวจบัญชีเดิมเมื่อส่งคิวออฟไลน์ และใช้เวอร์ชันที่ตรึงไว้เมื่อระบุ inspectionId | ✅ |
@@ -48,6 +51,8 @@
 | 7 | เก็บกวาด: README/docs/คอมเมนต์ให้ตรงกับของจริง, ตรวจลิงก์เอกสาร, ตรวจรวมสุดท้าย (§8) | | ✅ |
 
 `/api/notifications` (GET) และ `POST /api/notifications/read` (บันทึกสถานะอ่านแล้ว + ประวัติแจ้งเตือนข้ามอุปกรณ์ลง `dbo.notification_reads`) ✅ · `GET/POST /api/admin/devices` · `PATCH /api/admin/devices/[id]` · `POST /api/admin/devices/unbind` (ทะเบียนอุปกรณ์ส่วนกลาง + Idle Timeout FR-AUTH-05) ✅ · `GET /api/admin/audit` (Audit Log Viewer แบ่งหน้า + กรอง) ✅ · `GET/POST /api/master/model-checklists` (สร้างชื่อเทมเพลตและข้อตรวจพร้อมกันในเวอร์ชันแรกด้วย `isNewTemplate` (รหัสซ้ำตอบ 409), รองรับ Template ฝั่งตรวจ `QC` / `QA` / `BOTH`, ผูก Defect เจาะจงรายหัวข้อ, สลับเวอร์ชัน, และ `action: "update_master_defect"` อัปเดตกลับ Master Defect แบบ Two-Way Sync) ✅ · ขั้น 0 = โครงกลาง `lib/api/` (✅)
+
+การมอบหมายชั่วคราวใช้ Migration 042 หากยังไม่พร้อม API มอบหมายตอบ 503 ยกเว้นการ์ดหน้าหลักที่ส่งรายการว่าง ใบงานและคิว QA เดิมยังอ่านได้ตามโครงสร้างที่มี หากมีคอลัมน์ delegation_id แล้วให้ตรวจสิทธิ์แก้ไขเสมอ ผู้ดูแลคือผู้มีบทบาท ADMIN ของ QCheck หรือบัญชี CENTRAL ที่มี program_role เป็น DEV ผู้รับมอบหมายต้องมีบทบาทผู้ตรวจจริงของฝ่ายนั้น
 
 **ฝั่งอ่าน (§9):** `GET /api/jobs` ✅ · `GET /api/history` ✅ · `GET /api/master` ✅ · `GET /api/plans` ✅ · `GET /api/home` ✅ · `GET /api/admin/users` ✅ · `GET /api/master/[table]` ✅ · `GET /api/plans/options` ✅ · `GET /api/plans/[id]/work-orders` ✅ · `GET /api/plans/[id]` ✅ · `GET /api/plans/[id]/work-order-list` ✅ (**10/10 — ครบทุกหน้า**) — endpoint อ่านที่เหลือและลำดับอยู่ในตารางของ §9
 

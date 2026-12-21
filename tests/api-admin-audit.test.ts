@@ -38,7 +38,7 @@ describe("GET /api/admin/audit", () => {
   });
 
   it("blocks roles without audit access with 403", async () => {
-    for (const role of ["QC_INSPECTOR", "QA_INSPECTOR", "MASTERDATA_ADMIN", "PM", "PURCHASING"]) {
+    for (const role of ["QC_HEAD", "QA_HEAD", "QC_INSPECTOR", "QA_INSPECTOR", "MASTERDATA_ADMIN", "PM", "PURCHASING"]) {
       getCurrentUser.mockResolvedValue({
         id: "5",
         employeeCode: "TRW0005",
@@ -51,8 +51,8 @@ describe("GET /api/admin/audit", () => {
     expect(loadAuditLogs).not.toHaveBeenCalled();
   });
 
-  it("allows ADMIN, QC_HEAD, QA_HEAD, and MANAGEMENT and forwards parsed filters", async () => {
-    for (const role of ["ADMIN", "QC_HEAD", "QA_HEAD", "MANAGEMENT"]) {
+  it("allows ADMIN and MANAGEMENT and forwards parsed filters", async () => {
+    for (const role of ["ADMIN", "MANAGEMENT"]) {
       getCurrentUser.mockResolvedValue({
         id: "2",
         employeeCode: "TRW0002",

@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     const view = url.searchParams.get("view");
     const sideParam = url.searchParams.get("side");
     const side = sideParam === "QA" || sideParam === "QC" ? sideParam : undefined;
-    return apiData(await loadJobs(guard.user, view, side));
+    return apiData(await loadJobs(guard.user, view, side, url.searchParams.get("team") === "1"));
   } catch (error) {
     return dbFailure(error, "jobs");
   }

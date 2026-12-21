@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { ROLES } from "@/lib/auth/types";
-import { bottomTabs, canOpenPlan, canSeeMaster, isActive, isAvailable, primaryRole } from "@/components/shell/nav";
+import { bottomTabs, canOpenPlan, canSeeMaster, isActive, isAvailable, primaryRole, sidebarSections } from "@/components/shell/nav";
 
 describe("app navigation", () => {
+  it("offers a working delegation link in the desktop management section for heads, admin and inspectors", () => {
+    expect(isAvailable("/delegations")).toBe(true);
+    for (const role of ROLES) {
+      const section = sidebarSections([role]).find(group => group.title === "จัดการ");
+      const item = section?.items.find(entry => entry.href === "/delegations");
+      if (["QC_HEAD", "QA_HEAD", "ADMIN"].includes(role)) {
+        expect(item?.label).toBe("มอบหมายสิทธิ์ชั่วคราว");
+      } else if (role === "QC_INSPECTOR" || role === "QA_INSPECTOR") {
+        expect(item?.label).toBe("สิทธิ์ที่ได้รับมอบหมาย");
+      } else expect(item).toBeUndefined();
+    }
+  });
+
   it("keeps unique mobile destinations with a dedicated Home for every role (up to 6 tabs on mobile)", () => {
     for (const role of ROLES) {
       const tabs = bottomTabs([role]);

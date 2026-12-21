@@ -1,3 +1,4 @@
+import { DispatchError } from "@/lib/delegations/rules";
 import { revalidatePath } from "next/cache";
 import { readFields } from "@/lib/api/body";
 import { dbFailure } from "@/lib/api/db";
@@ -31,6 +32,9 @@ export async function GET(request: Request) {
     const me = dbConfigured() ? await resolveActorId(user.id) : user.id;
     const isHead = user.roles.includes("QA_HEAD") || user.roles.includes("ADMIN");
     const data = await loadQaQueueData({ me, isHead });
+    if (!user.roles.includes("ADMIN")) {
+      for (const item of data.queue) if (item.delegated) item.correctionLocked = true;
+    }
     return apiData(data);
   } catch (error) {
     return dbFailure(error, "load QA queue");
@@ -250,6 +254,7 @@ export async function POST(request: Request) {
 
     // 4. Return Failed Unit to QC for Targeted Rework
     if (action === "return_to_qc") {
+      if (!isHead) return apiError(403, "เฉพาะหัวหน้า QA หรือ Admin เท่านั้นที่ส่งงานกลับ QC ได้");
       const inspectionId = fields.text("inspectionId").trim();
       const qcInspectorId = fields.get("qcInspectorId")?.trim() || null;
       if (!inspectionId) {
@@ -290,6 +295,7 @@ export async function POST(request: Request) {
     }
 
     // 5. Default: Set / Update AQL Level
+    if (!isHead) return apiError(403, "เฉพาะหัวหน้า QA หรือ Admin เท่านั้นที่ตั้งค่า AQL ได้");
     const planId = Number(fields.get("planId"));
     const aqlLevel = fields.text("aqlLevel").trim().toUpperCase();
     const saveAsModelDefault =
@@ -358,6 +364,7 @@ export async function POST(request: Request) {
       qaWorkOrderNo: outcome.qaWorkOrderNo,
     });
   } catch (error) {
+    if (error instanceof DispatchError) return apiError(error.status, error.message);
     return dbFailure(error, "QA queue action");
   }
 }

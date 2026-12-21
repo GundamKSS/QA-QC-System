@@ -17,9 +17,9 @@ const expected: Record<AppPage, readonly Role[]> = {
   "master-edit": ["MASTERDATA_ADMIN", "ADMIN"],
   reports: ["ADMIN", "QC_HEAD", "QC_INSPECTOR", "QA_HEAD", "QA_INSPECTOR", "PURCHASING", "PM", "MANAGEMENT"],
   settings: ["ADMIN"],
-  users: ["ADMIN", "QC_HEAD", "QA_HEAD"],
+  users: ["ADMIN"],
   dashboard: ["ADMIN", "QA_HEAD", "PURCHASING", "PM", "MANAGEMENT"],
-  audit: ["ADMIN", "QC_HEAD", "QA_HEAD", "MANAGEMENT"],
+  audit: ["ADMIN", "MANAGEMENT"],
 };
 
 describe("page admission", () => {
@@ -36,7 +36,10 @@ describe("page admission", () => {
     expect(canAccessPage(["QA_HEAD"], "master-edit")).toBe(false);
     expect(canAccessPage(["QA_HEAD", "MASTERDATA_ADMIN"], "master-edit")).toBe(true);
     expect(canAccessPage(["QC_HEAD"], "qa-queue")).toBe(false);
-    expect(canAccessPage(["QA_HEAD"], "users")).toBe(true);
+    for (const page of ["users", "audit"] as const) {
+      expect(canAccessPage(["QC_HEAD", "QA_HEAD"], page)).toBe(false);
+      expect(canAccessPage(["QA_HEAD", "ADMIN"], page)).toBe(true);
+    }
   });
 
   it("offers only permitted destinations on desktop and mobile for all nine roles", () => {
@@ -44,7 +47,7 @@ describe("page admission", () => {
       "/home": "home", "/alerts": "alerts", "/more": "account", "/plans": "plans",
       "/jobs": "jobs", "/history": "history", "/qa-queue": "qa-queue", "/scan": "scan", "/master": "master",
       "/reports": "reports", "/settings": "settings", "/admin/users": "users", "/admin/audit": "audit",
-      "/checklists": "checklists",
+      "/checklists": "checklists", "/delegations": "jobs",
     };
     for (const role of ROLES) {
       const desktop = sidebarSections([role]).flatMap(section => section.items);

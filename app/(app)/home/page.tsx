@@ -1,3 +1,4 @@
+import { DelegationNotice } from "@/components/delegations/Delegations";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import type { Metadata } from "next";
 import { WorkspaceDrawing } from "@/components/dom/WorkspaceDrawing";
@@ -7,7 +8,8 @@ import { MasterAdminHomeDashboard } from "@/components/home/MasterAdminHomeDashb
 import { ShellLink } from "@/components/shell/ShellLink";
 import { canOpenPlan, canSeeMaster, primaryRole } from "@/components/shell/nav";
 import { Suspense } from "react";
-import { JobsIcon, PlusIcon } from "@/components/dom/Icons";
+import { managedSides } from "@/lib/delegations/rules";
+import { ClockIcon, JobsIcon, PlusIcon } from "@/components/dom/Icons";
 import { authPolicy } from "@/lib/config/auth";
 import { roleLabels, programRoleLabels } from "@/lib/config/experience";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -54,6 +56,7 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
 
   return (
     <div className="home-enter p-4 sm:p-6 lg:p-8 min-w-0 w-full space-y-6">
+      {isInspector && <DelegationNotice />}
       {/* 1. Header & Quick Actions */}
       <div className="home-welcome flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-carbon-700/50">
         <WorkspaceDrawing />
@@ -87,6 +90,15 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
             <PlusIcon className="size-4" />
             <span>เปิดแผนตรวจใหม่</span>
           </ShellLink>
+          )}
+          {managedSides(user.roles).length > 0 && (
+            <ShellLink
+              href="/delegations"
+              className="app-metal-action flex items-center gap-2 rounded-control border border-carbon-600 bg-carbon-800 px-3.5 py-2.5 text-sm text-ti-200 hover:border-ti-400 hover:text-ti-50"
+            >
+              <ClockIcon className="size-4" aria-hidden="true" />
+              <span>มอบหมายสิทธิ์ชั่วคราว</span>
+            </ShellLink>
           )}
           {canSeeMaster(user.roles) && (
           <ShellLink

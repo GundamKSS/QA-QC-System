@@ -164,6 +164,9 @@ describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection l
       recalledQaId = initial[0].id;
       expect((await recall()).kind).toBe("recalled");
       expect(await plans.getPlan(id)).toMatchObject({ status: "QC_REVIEW", qcDoneTotal: 3 });
+      expect(await plans.jobs(inspectorId, { activeOnly: true, side: "QC" })).toContainEqual(
+        expect.objectContaining({ planId: id, recalledFromQa: true }),
+      );
       expect(await qaOrders()).toMatchObject([{ id: recalledQaId, status: "CLOSED" }]);
     }
     expect(await store.getQuota(wo)).toMatchObject({ qtyDone: 3, remaining: 1 });

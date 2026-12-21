@@ -74,7 +74,7 @@ export type ClaimUnitResult =
   | { kind: "resumed"; inspection: StoredInspection; quota: InspectionQuota }
   | { kind: "invalid_serial"; message: string }
   | { kind: "already_completed"; message: string }
-  | { kind: "claimed_by_other"; message: string; inspectorName: string }
+  | { kind: "claimed_by_other"; message: string; inspectorName: string; quota: InspectionQuota }
   | { kind: "quota_full"; message: string; quota: InspectionQuota }
   | { kind: "not_found"; message: string };
 

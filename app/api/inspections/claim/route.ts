@@ -85,7 +85,7 @@ export async function POST(request: Request) {
       return apiError(409, outcome.message);
     }
     if (outcome.kind === "claimed_by_other") {
-      return apiError(409, outcome.message, { inspectorName: outcome.inspectorName });
+      return apiError(409, outcome.message, { inspectorName: outcome.inspectorName, quota: outcome.quota });
     }
     if (outcome.kind === "quota_full") {
       return apiError(409, outcome.message, { quota: outcome.quota });

@@ -17,6 +17,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (planId === null) return apiError(404, PLAN_NOT_FOUND);
   try {
     const result = await loadWorkOrderList(planId, canAccessPage(guard.user.roles, "work-order"));
+    if (result.kind === "loaded" && !guard.user.roles.includes("ADMIN")) {
+      for (const order of result.payload.workOrders) if (order.delegatedBy) order.correctionLocked = true;
+    }
     return result.kind === "loaded" ? apiData(result.payload) : apiError(404, PLAN_NOT_FOUND);
   } catch (error) {
     return dbFailure(error, "work order list");

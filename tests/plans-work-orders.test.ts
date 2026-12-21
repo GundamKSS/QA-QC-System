@@ -242,3 +242,15 @@ describe("form helpers", () => {
     expect(workOrderErrorMessage("assignees", "unavailable", { names: ["ปรีชา"] })).toContain("ปรีชา");
   });
 });
+
+it("keeps the original assignment date when an inspector changes slots", async () => {
+  const store = await lot500();
+  const opened = await openWorkOrder(store, callIn(100), actor);
+  if (opened.kind !== "opened") throw new Error("not opened");
+  const before = await store.getWorkOrder(opened.id);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await setWorkOrderAssignees(store, { workOrderId: opened.id, assignees: ["13", "11"] }, actor);
+  const after = await store.getWorkOrder(opened.id);
+  expect(after?.assignees[1].assignedAt).toBe(before?.assignees[0].assignedAt);
+  expect(after?.assignees[0].assignedAt).not.toBe(before?.assignees[0].assignedAt);
+});
