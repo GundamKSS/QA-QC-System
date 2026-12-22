@@ -1,9 +1,11 @@
+import { isDemoMode } from "@/lib/db/config";
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
 import { CORRECTION_ACTION } from "@/lib/inspections/correction";
 import type { ReportQcCorrection } from "@/lib/reports/types";
 
 export async function loadReportQcCorrections(planIds: readonly number[]): Promise<ReportQcCorrection[]> {
+  if (isDemoMode()) return [];
   if (!planIds.length) return [];
   const result = await (await getPool()).request()
     .input("plans", sql.NVarChar(sql.MAX), JSON.stringify(planIds))

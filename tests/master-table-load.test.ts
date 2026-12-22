@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({ dbConfigured: vi.fn(), poolDb: vi.fn(), listMaster: vi.fn(), getMaster: vi.fn(), refOptions: vi.fn() }));
-vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured }));
+vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured, isDemoMode: () => false }));
 vi.mock("@/lib/master/repo", () => ({ poolDb: mocks.poolDb, listMaster: mocks.listMaster, getMaster: mocks.getMaster, refOptions: mocks.refOptions }));
 
 import { masterBySlug } from "@/lib/master/registry";

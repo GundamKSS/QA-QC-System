@@ -18,6 +18,7 @@ const expected: Record<AppPage, readonly Role[]> = {
   reports: ["ADMIN", "QC_HEAD", "QC_INSPECTOR", "QA_HEAD", "QA_INSPECTOR", "PURCHASING", "PM", "MANAGEMENT"],
   settings: ["ADMIN"],
   users: ["ADMIN"],
+  "pin-unlock": ["ADMIN", "QC_HEAD", "QA_HEAD"],
   dashboard: ["ADMIN", "QA_HEAD", "PURCHASING", "PM", "MANAGEMENT"],
   audit: ["ADMIN", "MANAGEMENT"],
 };
@@ -46,7 +47,7 @@ describe("page admission", () => {
     const routes: Record<string, AppPage> = {
       "/home": "home", "/alerts": "alerts", "/more": "account", "/plans": "plans",
       "/jobs": "jobs", "/history": "history", "/qa-queue": "qa-queue", "/scan": "scan", "/master": "master",
-      "/reports": "reports", "/settings": "settings", "/admin/users": "users", "/admin/audit": "audit",
+      "/reports": "reports", "/settings": "settings", "/admin/users": "pin-unlock", "/admin/audit": "audit",
       "/checklists": "checklists", "/delegations": "jobs",
     };
     for (const role of ROLES) {

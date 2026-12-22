@@ -1,4 +1,5 @@
 import "server-only";
+import { isDemoMode } from "./config";
 import { sql, getPool } from "./pool";
 
 /**
@@ -8,6 +9,7 @@ import { sql, getPool } from "./pool";
  * database was down at their login) → null, which those columns allow.
  */
 export async function resolveActorId(by: string): Promise<string | null> {
+  if (isDemoMode()) return by;
   if (/^\d{1,18}$/.test(by)) return by;
   const pool = await getPool();
   const result = await pool.request().input("code", sql.NVarChar(32), by.trim()).query<{ id: string }>(

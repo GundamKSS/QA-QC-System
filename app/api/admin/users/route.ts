@@ -10,11 +10,11 @@ import { createLocalUser } from "@/lib/auth/local-admin";
 import { getLocalStore } from "@/lib/auth/local-runtime";
 
 /**
- * The field users list (Admin: everything; QC Head: the same rows, unlock only for QC inspectors). Reads only,
+ * The field users list (Admin: everything; heads: only locked inspectors on their side). Reads only,
  * so no origin check and no PIN pepper needed. Answers `AdminUsersPayload` (`lib/auth/admin-users.ts`).
  */
 export async function GET(request: Request) {
-  const guard = await guardApi(request, { page: "users", returnTo: "/admin/users" });
+  const guard = await guardApi(request, { page: "pin-unlock", returnTo: "/admin/users" });
   if ("response" in guard) return guard.response;
   try {
     return apiData(await loadLocalUsers(getLocalStore(), guard.user.roles, guard.user.programRole));

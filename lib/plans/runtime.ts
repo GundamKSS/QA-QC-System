@@ -4,7 +4,7 @@ import { createSqlPlanStore } from "@/lib/db/plans";
 import { mockUsers } from "@/lib/auth/mock-users";
 import { createMemoryPlanStore, DEMO_MASTER, type PlanStore } from "./store";
 
-const globalStore = globalThis as typeof globalThis & { __qcheckPlanStore?: PlanStore };
+const globalStore = globalThis as typeof globalThis & { __qcheckPlanStore?: ReturnType<typeof createMemoryPlanStore> };
 
 /**
  * SQL Server when a database is configured; otherwise an in-memory store with a few demo
@@ -13,6 +13,11 @@ const globalStore = globalThis as typeof globalThis & { __qcheckPlanStore?: Plan
  */
 export function getPlanStore(): PlanStore {
   if (dbConfigured()) return createSqlPlanStore();
+  return memoryPlans();
+}
+
+export function memoryPlans() {
+  if (dbConfigured()) throw new Error("Memory plans unavailable with SQL");
   globalStore.__qcheckPlanStore ??= createMemoryPlanStore({
     ...DEMO_MASTER,
     inspectors: mockUsers

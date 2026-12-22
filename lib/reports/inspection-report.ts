@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/db/config";
 import { loadReportQcCorrections } from "@/lib/reports/qc-corrections";
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
@@ -23,6 +24,9 @@ import type {
   ReportUnitPhoto,
 } from "@/lib/reports/types";
 
+// Match QA confirmation and report approval. Repair rounds belong to the history of the original sample.
+const qaSampleSql = "ui.role = 'QA' AND ui.status = 'COMPLETED' AND ui.parent_inspection_id IS NULL";
+
 function reportQaDecision(status: string, required: number, sampled: number, rejected: number): InspectionReportOverview["qaSummary"]["decision"] {
   if (sampled < required && status !== "COMPLETED") return "PENDING";
   return rejected > 0 ? "REJECT" : "ACCEPT";
@@ -30,6 +34,7 @@ function reportQaDecision(status: string, required: number, sampled: number, rej
 
 /** The plan, QC/QA totals and defect counts can render before the inspection log and evidence. */
 export async function loadInspectionReportOverview(planId: number): Promise<InspectionReportOverview | null> {
+  if (isDemoMode()) return (await import("./memory")).overview(planId);
   const pool = await getPool();
 
   const schemaCheck = await pool.request().query<{
@@ -47,6 +52,22 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
     .request()
     .input("planId", sql.BigInt, planId)
     .query(`
+      ;WITH qa_rounds AS (
+        SELECT ui.id AS sample_id, ui.id, ui.round_no, ui.result, ui.action, ui.submitted_at
+        FROM dbo.unit_inspections ui
+        WHERE ui.plan_id = @planId AND ${qaSampleSql}
+        UNION ALL
+        SELECT prior.sample_id, child.id, child.round_no, child.result, child.action, child.submitted_at
+        FROM qa_rounds prior
+        JOIN dbo.unit_inspections child ON child.parent_inspection_id = prior.id
+        WHERE child.plan_id = @planId AND child.role = 'QA' AND child.status = 'COMPLETED'
+          AND child.round_no > prior.round_no AND prior.action = 'REWORK'
+      ), ranked AS (
+        SELECT *, ROW_NUMBER() OVER (
+          PARTITION BY sample_id ORDER BY round_no DESC, submitted_at DESC, id DESC
+        ) AS position
+        FROM qa_rounds
+      )
       SELECT
         p.id,
         p.plan_no,
@@ -69,6 +90,8 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
         p.qc_done_total,
         COALESCE(p.qa_required, 5) AS qa_required,
         tally.*,
+        qa.*,
+        p.qa_confirmed_at,
         COALESCE(p.aql_level, 'II') AS aql_level
       FROM dbo.plans p
       JOIN dbo.models m ON m.id = p.model_id
@@ -83,15 +106,21 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
           COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.result = 'PASS' THEN 1 END) AS qc_pass_count,
           COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND (ui.result = 'CONCESSION' OR ui.action = 'CONCESSION') THEN 1 END) AS qc_concession_count,
           COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.action = 'REWORK' THEN 1 END) AS qc_rework_count,
-          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.action = 'REJECT' THEN 1 END) AS qc_reject_count,
-          COUNT(CASE WHEN ui.role = 'QA' THEN 1 END) AS qa_count,
-          COUNT(CASE WHEN ui.role = 'QA' AND ui.result = 'PASS' THEN 1 END) AS qa_pass_count,
-          COUNT(CASE WHEN ui.role = 'QA' AND (ui.result = 'NOT_PASSED' OR ui.action = 'REJECT') THEN 1 END) AS qa_reject_count,
-          COUNT(CASE WHEN ui.role = 'QA' AND ui.status = 'COMPLETED' THEN 1 END) AS qa_done_total
+          COUNT(CASE WHEN ui.role = 'QC' AND ui.round_no = 1 AND ui.action = 'REJECT' THEN 1 END) AS qc_reject_count
         FROM dbo.unit_inspections ui
         WHERE ui.plan_id = p.id
       ) tally
+      CROSS JOIN (
+        SELECT COUNT(*) AS qa_count,
+          COUNT(CASE WHEN result = 'PASS' THEN 1 END) AS qa_pass_count,
+          COUNT(CASE WHEN action = 'REWORK' THEN 1 END) AS qa_rework_count,
+          COUNT(CASE WHEN id <> sample_id AND result = 'PASS' THEN 1 END) AS qa_repaired_count,
+          COUNT(CASE WHEN action = 'REJECT' OR (result = 'NOT_PASSED' AND COALESCE(action, '') <> 'REWORK')
+                     THEN 1 END) AS qa_reject_count
+        FROM ranked WHERE position = 1
+      ) qa
       WHERE p.id = @planId
+      OPTION (MAXRECURSION 0)
     `);
 
   // One row per defect for the Excel QIR format and per-plan rework summary.
@@ -173,6 +202,10 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
   const passCount = Number(pRow.qc_pass_count);
   const qaSampledCount = Number(pRow.qa_count);
   const qaRejectCount = Number(pRow.qa_reject_count);
+  // A QC repair does not constitute QA approval. Reopening the report clears confirmation.
+  const repairedCount = Number(pRow.qa_repaired_count ?? 0);
+  const awaitingConfirmation = pRow.status === "COMPLETED" && pRow.qa_confirmed_at ? 0 : repairedCount;
+  const pendingCount = Number(pRow.qa_rework_count ?? 0) + awaitingConfirmation;
   const sampleBase = totalInspected || Math.max(Number(pRow.first_round_count), Number(pRow.qc_done_total ?? 0), 1);
 
   const defectBreakdown: ReportDefectItem[] = defectsRes.recordset.map((row) => {
@@ -229,7 +262,7 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
       qcRequired: Number(pRow.qc_required),
       qcDoneTotal: Number(pRow.qc_done_total ?? 0),
       qaRequired,
-      qaDoneTotal: Number(pRow.qa_done_total ?? 0),
+      qaDoneTotal: qaSampledCount,
       aqlLevel: String(pRow.aql_level),
       aqlSampleSize: qaRequired,
       aqlAcceptNum: 0,
@@ -245,15 +278,18 @@ export async function loadInspectionReportOverview(planId: number): Promise<Insp
     },
     qaSummary: {
       totalSampled: qaSampledCount,
-      passCount: Number(pRow.qa_pass_count),
+      passCount: Number(pRow.qa_pass_count ?? 0) - awaitingConfirmation,
+      repairedCount,
+      pendingCount,
       rejectCount: qaRejectCount,
-      decision: reportQaDecision(pRow.status, qaRequired, qaSampledCount, qaRejectCount),
+      decision: pendingCount > 0 ? "PENDING" : reportQaDecision(pRow.status, qaRequired, qaSampledCount, qaRejectCount),
     },
     defectBreakdown,
   };
 }
 
 export async function loadInspectionReportDetails(planId: number): Promise<InspectionReportDetails | null> {
+  if (isDemoMode()) return (await import("./memory")).details(planId);
   const pool = await getPool();
   const planRes = await pool
     .request()
@@ -282,6 +318,7 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
         ui.serial_motor,
         ui.serial_supplier,
         ui.role,
+        CASE WHEN ${qaSampleSql} THEN 1 ELSE 0 END AS is_qa_sample,
         ui.cycle_no,
         ui.round_no,
         ui.result,
@@ -501,6 +538,7 @@ export async function loadInspectionReportDetails(planId: number): Promise<Inspe
       serialMotor: String(row.serial_motor ?? "-"),
       serialSupplier: row.serial_supplier ? String(row.serial_supplier) : null,
       role: row.role === "QA" ? "QA" : "QC",
+      isQaSample: Boolean(row.is_qa_sample),
       cycleNo: Number(row.cycle_no ?? 1),
       roundNo: Number(row.round_no ?? 1),
       result: String(row.result ?? "IN_PROGRESS"),
@@ -638,7 +676,10 @@ export async function loadInspectionReport(planId: number, showCorrections = fal
     ...(qcCorrections && { qcCorrections }),
     qaSummary: {
       ...overview.qaSummary,
-      sampledSerials: details.inspectedUnits.filter((unit) => unit.role === "QA").map((unit) => unit.serialPump).filter(Boolean),
+      sampledSerials: details.inspectedUnits
+        .filter((unit) => unit.isQaSample ?? (unit.role === "QA"))
+        .map((unit) => unit.serialPump)
+        .filter(Boolean),
     },
   };
 }
@@ -660,6 +701,7 @@ export type ReportFilterParams = {
  * Loads the list of reports across all plans with filtering & search (Screen S15 index / docs/02 FR-RPT-08).
  */
 export async function loadReportsList(filters: ReportFilterParams = {}): Promise<ReportsListResponse> {
+  if (isDemoMode()) return (await import("./memory")).list(filters);
   const pool = await getPool();
 
   const whereConditions: string[] = ["1=1"];
@@ -773,7 +815,7 @@ export async function loadReportsList(filters: ReportFilterParams = {}): Promise
       (
         SELECT COUNT(*)
           FROM dbo.unit_inspections ui
-         WHERE ui.plan_id = p.id AND ui.role = 'QA' AND ui.status = 'COMPLETED'
+         WHERE ui.plan_id = p.id AND ${qaSampleSql}
       ) AS qa_done_total,
       COALESCE(p.qa_required, 5) AS qa_required,
       p.status,
@@ -922,6 +964,7 @@ export async function savePlanDefectSummaries(
   items: ValidatedDefectSummaryInput[],
   actorId: string,
 ): Promise<{ kind: "saved"; planNo: string } | { kind: "not_found" } | { kind: "locked"; planNo: string }> {
+  if (isDemoMode()) return (await import("./memory")).save(planId, items);
   const pool = await getPool();
   const planCheck = await pool
     .request()

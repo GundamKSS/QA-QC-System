@@ -1,3 +1,4 @@
+import { workQueueItems } from "@/components/shell/nav";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { AppBack } from "@/components/ui/AppBack";
@@ -14,11 +15,9 @@ const MORE_MENU = [
   { label: "มอบหมายสิทธิ์ชั่วคราว", href: "/delegations", page: "jobs" },
   { label: "แผนตรวจ", href: "/plans", page: "plans" },
   { label: "เปิดแผนตรวจ", href: "/plans/new", page: "plan-open" },
-  { label: "งานของฉัน (QC)", href: "/jobs", page: "jobs" },
-  { label: "คิวสุ่มตรวจ QA", href: "/qa-queue", page: "qa-queue" },
   { label: "รายงานผลการตรวจ", href: "/reports", page: "reports" },
   { label: "ข้อมูลหลัก", href: "/master", page: "master" },
-  { label: "ผู้ใช้และสิทธิ์", href: "/admin/users", page: "users" },
+  { label: "ผู้ใช้และสิทธิ์", href: "/admin/users", page: "pin-unlock" },
   { label: "ประวัติการใช้งาน (Audit)", href: "/admin/audit", page: "audit" },
   { label: "การตั้งค่า และอุปกรณ์", href: "/settings", page: "settings" },
 ] as const satisfies readonly { label: string; href: string; page: AppPage }[];
@@ -31,7 +30,17 @@ async function Account() {
   const user = await requirePageAccess("account", "/more");
   const isImpersonating = user.impersonatedByDev === true;
   const isDev = user.programRole === "DEV" || isImpersonating;
-  const menu = MORE_MENU.filter((item) => canAccessPage(user.roles, item.page, user.programRole) || (item.page === "settings" && isDev));
+  const menu = MORE_MENU.filter((item) => canAccessPage(user.roles, item.page, user.programRole) || (item.page === "settings" && isDev))
+    .map(item => {
+      if (item.page === "pin-unlock" && !canAccessPage(user.roles, "users", user.programRole)) {
+        return { ...item, label: "ปลดล็อก PIN ลูกทีม" };
+      }
+      if (item.page === "plans" && !canAccessPage(user.roles, "plan-open", user.programRole)) {
+        return { ...item, label: "แผนตรวจ QA" };
+      }
+      return item;
+    });
+  const items = [...workQueueItems(user.roles, user.programRole), ...menu];
   return <div className="min-w-0 w-full space-y-6 p-4 sm:p-6">
     <AppBack href="/home">กลับหน้าหลัก</AppBack>
     <h1 className="text-2xl text-ti-50">บัญชีของฉัน</h1>
@@ -67,11 +76,11 @@ async function Account() {
     </section>
     <DisplayModeSection />
     {/* Places that may have no tab on mobile (docs/09 §2, docs/16 §0): shown only to roles that may open them. */}
-    {menu.length > 0 && (
+    {items.length > 0 && (
       <nav aria-label="เมนูอื่น" className="space-y-2">
         <h2 className="text-sm font-medium text-ti-400">เมนูอื่น</h2>
         <ul className="divide-y divide-carbon-700 app-panel rounded-panel border border-carbon-700 bg-carbon-800">
-          {menu.map((item) => <li key={item.href}><Link href={item.href} className="flex h-12 items-center px-5 text-ti-200 hover:text-ti-50">{item.label}</Link></li>)}
+          {items.map((item) => <li key={item.href}><Link href={item.href} className="flex h-12 items-center px-5 text-ti-200 hover:text-ti-50">{item.label}</Link></li>)}
         </ul>
       </nav>
     )}

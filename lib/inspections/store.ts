@@ -278,6 +278,8 @@ export const DEMO_DEFECTS_BY_ITEM: Record<number, SelectedDefect[]> = {
 type QcAssignee = { userId: string; targetQty?: number | null };
 
 export type MemoryInspectionStore = InspectionStore & {
+  inspections: Map<string, StoredInspection>;
+  reworkAssignments: Map<string, { id: string; name: string }>;
   seedTemplate(
     planId: number,
     role: InspectionRole,
@@ -295,21 +297,31 @@ export type MemoryInspectionStore = InspectionStore & {
 };
 
 /** In-memory inspection store for development, demonstration, and tests. */
-export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrder" | "recordQcDone">): MemoryInspectionStore {
+export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrder" | "recordQcDone"> & {
+  getPlan?: PlanStore["getPlan"];
+  recordQaDone?: (id: string) => void;
+  templateFor?: (modelId: number, data: InspectionTemplateData) => Promise<InspectionTemplateData>;
+}): MemoryInspectionStore {
   const inspections = new Map<string, StoredInspection>();
+  const reworkAssignments: MemoryInspectionStore["reworkAssignments"] = new Map();
   const drafts = new Map<string, StoredInspectionDraft>();
   // Work order status: id -> { qtyNeed, qtyDone }
   const workOrders = new Map<string, { qtyNeed: number; qtyDone: number; calledQty?: number; qcAssignees?: QcAssignee[] }>();
 
+  function hasReworkChild(id: string) {
+    return [...inspections.values()].some(u => u.parentInspectionId === id && u.status !== "CANCELLED");
+  }
+
   async function refreshOrder(id: string) {
     const order = await plans?.getWorkOrder(id);
-    if (!order || order.type !== "QC") return;
+    if (!order || order.type === "CALLIN_FIX") return;
     workOrders.set(id, {
       qtyNeed: order.qtyNeed,
       qtyDone: Math.max(order.qtyDone, workOrders.get(id)?.qtyDone ?? 0),
-      calledQty: acceptsInspections(order) ? order.calledQty : 0,
+      calledQty: acceptsInspections(order) ? (order.type === "QA" ? order.qtyNeed : order.calledQty) : 0,
       qcAssignees: order.assignees,
     });
+    return order;
   }
 
   const versions = new Map<string, InspectionTemplateData>();
@@ -348,6 +360,8 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
   workOrders.set("wo-demo-1", { qtyNeed: 10, qtyDone: 0 });
 
   return {
+    inspections,
+    reworkAssignments,
     seedTemplate(
       planId: number,
       role: InspectionRole,
@@ -389,27 +403,31 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       }
       const custom = customTemplates.get(`${planId}:${role}`);
       if (custom) return custom;
+      const plan = await plans?.getPlan?.(planId);
 
-      return {
+      const data: InspectionTemplateData = {
         template: {
           id: 1,
-          code: "TPL-PISTON-QC",
-          name: "แบบตรวจรับปั๊มลมลูกสูบ (Piston)",
+          code: (role === "QA" ? plan?.model.qaChecklist : plan?.model.qcChecklist) ?? `TPL-PISTON-${role}`,
+          name: plan ? `แบบตรวจ ${role} · ${plan.model.code}` : "แบบตรวจรับปั๊มลมลูกสูบ (Piston)",
           role,
           versionId: 1,
           versionNo: 1,
         },
         items: DEMO_INSPECTION_ITEMS,
         itemDefects: DEMO_DEFECTS_BY_ITEM,
-        brandGroup: "PUMA",
-        modelCode: "PP-23P",
-        modelDescription: "ปั๊มลมลูกสูบ 3HP ถัง 260L",
-        planNo: `QP-2610-${String(planId).padStart(4, "0")}`,
-        docNo: "INV-2610-001",
+        brandGroup: plan && plan.model.brandName !== "PUMA" ? "OTHER" : "PUMA",
+        modelCode: plan?.model.code ?? "PP-23P",
+        modelDescription: plan?.model.description ?? "ปั๊มลมลูกสูบ 3HP ถัง 260L",
+        planNo: plan?.planNo ?? `QP-2610-${String(planId).padStart(4, "0")}`,
+        docNo: plan?.doc.docNo ?? "INV-2610-001",
         pressureStartBar: 8.0,
         pressureStopBar: 10.0,
         isPressureConcession: false,
       };
+      const result = plan && plans?.templateFor ? await plans.templateFor(plan.model.id, data) : data;
+      if (plan) versions.set(`${planId}:${role}:${result.template.versionId}`, result);
+      return result;
     },
 
     async getActiveClaims(workOrderId) { return activeClaimsFor(workOrderId); },
@@ -423,7 +441,12 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
     },
 
     async claimUnit(input: NewClaimInput): Promise<ClaimOutcome> {
-      if (plans) await refreshOrder(input.workOrderId);
+      const template = plans?.templateFor ? await this.getTemplate(input.planId, input.role) : null;
+      const linked = await refreshOrder(input.workOrderId);
+      if ((linked && (linked.planId !== input.planId || linked.type !== input.role)) ||
+          (plans && input.role === "QA" && (!linked || !linked.assignees.some(a => a.userId === input.inspectorId)))) {
+        return { kind: "not_found", message: "ไม่พบใบงานที่ได้รับมอบหมายสำหรับแผนและฝั่งนี้" };
+      }
       const quota = quotaFor(input.workOrderId);
       if (!quota) return { kind: "not_found", message: "ไม่พบใบงานที่ระบุ" };
 
@@ -461,7 +484,12 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
         }
       }
 
-      // 3. Check quota availability (QC only)
+      const target = linked?.assignees.find(a => a.userId === input.inspectorId)?.targetQty;
+      if (input.role === "QA" && target != null && [...inspections.values()].filter(i =>
+        i.workOrderId === input.workOrderId && i.inspectorId === input.inspectorId &&
+        i.status !== "CANCELLED" && !i.parentInspectionId).length >= target) {
+        return { kind: "quota_full", message: "ครบยอดสุ่มตรวจที่ได้รับมอบหมายแล้ว", quota };
+      }
       if (quota.remaining <= 0) {
         return {
           kind: "quota_full",
@@ -493,9 +521,9 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       }
 
       // 4. Create new in-progress claim
-      const id = input.id ?? `insp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const id = input.id ?? crypto.randomUUID();
       const stored: StoredInspection = {
-        templateVersionId: customTemplates.get(`${input.planId}:${input.role}`)?.template.versionId ?? 1,
+        templateVersionId: template?.template.versionId ?? customTemplates.get(`${input.planId}:${input.role}`)?.template.versionId ?? 1,
         id,
         planId: input.planId,
         workOrderId: input.workOrderId,
@@ -531,7 +559,7 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
 
     async cancelClaim(inspectionId: string, inspectorId: string): Promise<boolean> {
       const item = inspections.get(inspectionId);
-      if (!item || item.status !== "IN_PROGRESS") return false;
+      if (!item || item.submittedAt || item.status !== "IN_PROGRESS") return false;
       if (item.inspectorId !== inspectorId) return false;
 
       item.status = "CANCELLED";
@@ -601,6 +629,7 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
         return { kind: "not_in_progress", message: "รายการตรวจนี้ไม่ได้อยู่ในสถานะกำลังตรวจ" };
       }
 
+      const revision = !!item.submittedAt;
       item.status = "COMPLETED";
       item.submittedAt = new Date();
       item.result = input.result;
@@ -612,8 +641,11 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       drafts.delete(input.inspectionId);
 
       const wo = workOrders.get(input.workOrderId) ?? { qtyNeed: 10, qtyDone: 0 };
-      const recorded = input.role === "QC" ? plans?.recordQcDone?.(input.workOrderId, [item.serialPump]) : undefined;
-      wo.qtyDone += recorded ?? 1;
+      if (!revision) {
+        const recorded = input.role === "QC" ? plans?.recordQcDone?.(input.workOrderId, [item.serialPump]) : undefined;
+        if (input.role === "QA") plans?.recordQaDone?.(input.workOrderId);
+        wo.qtyDone += recorded ?? 1;
+      }
       workOrders.set(input.workOrderId, wo);
 
       return {
@@ -632,7 +664,8 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
         if (item.status !== "COMPLETED" || item.result !== "NOT_PASSED" || item.action !== "REWORK") {
           continue;
         }
-        if (inspectorId && item.inspectorId !== inspectorId) {
+        const assigned = reworkAssignments.get(item.id);
+        if (inspectorId && (assigned?.id ?? item.inspectorId) !== inspectorId) {
           continue;
         }
         const hasChild = allInspections.some(
@@ -657,22 +690,24 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
           }
         }
 
+        const plan = await plans?.getPlan?.(item.planId);
+        const order = item.workOrderId ? await plans?.getWorkOrder(item.workOrderId) : null;
         results.push({
           id: item.id,
           workOrderId: item.workOrderId ?? "wo-demo-1",
-          woNo: `WO-${item.planId}-1`,
+          woNo: order?.woNo ?? `WO-${item.planId}-1`,
           planId: item.planId,
-          planNo: `QP-2610-${String(item.planId).padStart(4, "0")}`,
-          modelCode: "PP-23P",
-          description: "ปั๊มลมลูกสูบ",
+          planNo: plan?.planNo ?? `QP-2610-${String(item.planId).padStart(4, "0")}`,
+          modelCode: plan?.model.code ?? "PP-23P",
+          description: plan?.model.description ?? "ปั๊มลมลูกสูบ",
           serialPump: item.serialPump,
           roundNo: item.roundNo,
           failedItemCount: failedItemCount || 1,
           defectNames: defectNamesList.length > 0 ? defectNamesList.join(", ") : null,
-          role: item.role,
+          role: assigned ? "QC" : item.role,
           submittedAt: item.submittedAt ? item.submittedAt.toISOString() : null,
-          inspectorId: item.inspectorId,
-          inspectorName: item.inspectorName ?? "ผู้ตรวจ",
+          inspectorId: assigned?.id ?? item.inspectorId,
+          inspectorName: assigned?.name ?? item.inspectorName ?? "ผู้ตรวจ",
         });
       }
 
@@ -685,6 +720,7 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
         return null;
       }
 
+      if (hasReworkChild(item.id)) return null;
       const failedItems: FailedItemFinding[] = [];
       if (item.answers) {
         for (const [itemIdStr, ans] of Object.entries(item.answers)) {
@@ -740,9 +776,9 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
 
       return {
         inspection: item,
-        planNo: `QP-2610-${String(item.planId).padStart(4, "0")}`,
-        modelCode: "PP-23P",
-        description: "ปั๊มลมลูกสูบ",
+        planNo: template?.planNo ?? "",
+        modelCode: template?.modelCode ?? "",
+        description: template?.modelDescription ?? "",
         failedItems,
         template,
         previousAnswers: item.answers ?? {},
@@ -751,13 +787,17 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
 
     async submitRework(input: SubmitReworkInput, inspectorId: string): Promise<SubmitInspectionOutcome> {
       const parent = inspections.get(input.parentInspectionId);
-      if (!parent) return { kind: "not_found", message: "ไม่พบข้อมูลการตรวจเดิม" };
+      if (!parent || parent.status !== "COMPLETED" || parent.action !== "REWORK" || hasReworkChild(parent.id)) {
+        return { kind: "not_found", message: "ไม่พบงานที่รอแก้ไข" };
+      }
+      const assigned = reworkAssignments.get(parent.id);
+      if (assigned && assigned.id !== inspectorId) return { kind: "not_found", message: "ไม่ได้รับมอบหมายงานนี้" };
 
       const allPassed = Object.values(input.answers).every((a) => a.status === "NORMAL" || a.status === "NA");
       const result = allPassed ? "PASS" : "NOT_PASSED";
       const action = allPassed ? null : (input.decision ?? "REWORK");
 
-      const childId = `rw-${Math.random().toString(36).slice(2, 10)}`;
+      const childId = crypto.randomUUID();
       const childInspection: StoredInspection = {
         id: childId,
         planId: parent.planId,
@@ -772,7 +812,7 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
         serialEntryMode: parent.serialEntryMode,
         entryMode: parent.entryMode,
         inspectorId,
-        inspectorName: parent.inspectorName,
+        inspectorName: assigned?.name ?? parent.inspectorName,
         startedAt: new Date(),
         submittedAt: new Date(),
         result,
@@ -805,6 +845,7 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
       };
 
       inspections.set(childId, childInspection);
+      if (assigned && action === "REWORK") reworkAssignments.set(childId, assigned);
 
       const wo = workOrders.get(parent.workOrderId ?? "") ?? { qtyNeed: 10, qtyDone: 1 };
 

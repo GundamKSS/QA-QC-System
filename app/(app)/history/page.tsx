@@ -1,3 +1,4 @@
+import { workQueueHref } from "@/lib/plans/qa-links";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { HistoryView } from "@/components/history/HistoryView";
@@ -24,5 +25,5 @@ export default function HistoryPage({ searchParams }: { searchParams: Promise<Se
 async function History({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requirePageAccess("history", "/history");
   const { values } = parseHistoryQuery(await searchParams, historyToday());
-  return <HistoryView isHead={isHistoryHead(user.roles)} values={values} />;
+  return <HistoryView queueHref={workQueueHref(user.roles, user.programRole)} isHead={isHistoryHead(user.roles)} values={values} />;
 }

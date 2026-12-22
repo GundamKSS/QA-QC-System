@@ -6,7 +6,7 @@ import { dbConfigured } from "@/lib/db/config";
 import { CORRECTION_ACTION, parseAdminOrderFlag } from "@/lib/inspections/correction";
 import { getPool, sql } from "@/lib/db/pool";
 import { getPlanStore } from "@/lib/plans/runtime";
-import { QA_HEAD_WORKSPACE_HREF } from "@/lib/plans/qa-links";
+import { QA_HEAD_WORKSPACE_HREF, workQueueHref } from "@/lib/plans/qa-links";
 import { computeCorrectionOverdue, parseReturnedForCorrection } from "@/lib/reports/workflow-rules";
 import type { PlanStore } from "@/lib/plans/store";
 import { loadNotificationReads, type NotificationReadStore } from "./read-store";
@@ -422,15 +422,13 @@ export async function getWorkNotifications(user: SessionUser, dependencies?: Not
   const store = dependencies?.store ?? getPlanStore();
   const items: WorkNotification[] = [];
 
-  if (hasJobs) {
-    const jobs = await store.jobs(actorId, { activeOnly: true });
-    items.push(...workNotifications(jobs.filter((job) => job.assignees.some((person) => person.userId === actorId))));
-  }
-
-  if (hasQaQueue && !dependencies) {
-    const qaJobs = await store.jobs(actorId, { activeOnly: true, side: "QA" });
-    items.push(...workNotifications(qaJobs.filter((job) => job.assignees.some((person) => person.userId === actorId))));
-  }
+  // The unfiltered store query already returns both sides. Only link to queues this user works in.
+  const hasQcQueue = workQueueHref(user.roles, user.programRole) === "/jobs";
+  const jobs = await store.jobs(actorId, { activeOnly: true });
+  items.push(...workNotifications(jobs.filter(job =>
+    (job.type === "QA" ? hasQaQueue : hasQcQueue) &&
+    job.assignees.some(person => person.userId === actorId),
+  )));
 
   if (!dependencies) {
     const [handovers, returnedCorrections, adminReworks, qcCorrections] = await Promise.all([

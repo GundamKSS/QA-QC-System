@@ -19,6 +19,11 @@ export type MockUserSeed = {
   isActive: boolean;
 };
 
+function singleRole(employeeCode: string, fullName: string, role: Role): MockUserSeed {
+  return { id: "u-" + employeeCode.toLowerCase(), employeeCode, fullName, department: role.split("_")[0],
+    affiliation: "TRW", roles: [role], password: MOCK_PASSWORD, mustChangePassword: false, isActive: true };
+}
+
 export const mockUsers: MockUserSeed[] = [
   {
     id: "u-qc-1001",
@@ -38,6 +43,17 @@ export const mockUsers: MockUserSeed[] = [
     department: "QA",
     affiliation: "TRW",
     roles: ["QA_HEAD", "QA_INSPECTOR", "MASTERDATA_ADMIN"],
+    password: MOCK_PASSWORD,
+    mustChangePassword: false,
+    isActive: true,
+  },
+  {
+    id: "u-qa-2002",
+    employeeCode: "TRW2002",
+    fullName: "นภา ทดสอบ",
+    department: "QA",
+    affiliation: "TRW",
+    roles: ["QA_INSPECTOR"],
     password: MOCK_PASSWORD,
     mustChangePassword: false,
     isActive: true,
@@ -77,4 +93,10 @@ export const mockUsers: MockUserSeed[] = [
     mustChangePassword: false,
     isActive: true,
   },
+  singleRole("TRW1002", "หัวหน้า QC ทดสอบ", "QC_HEAD"),
+  singleRole("TRW2003", "หัวหน้า QA ทดสอบ", "QA_HEAD"),
+  singleRole("MD0001", "ผู้ดูแลข้อมูลหลักทดสอบ", "MASTERDATA_ADMIN"),
+  singleRole("PUR0001", "จัดซื้อทดสอบ", "PURCHASING"),
+  singleRole("PM0001", "ผู้จัดการผลิตภัณฑ์ทดสอบ", "PM"),
+  singleRole("MGT0001", "ผู้บริหารทดสอบ", "MANAGEMENT"),
 ];

@@ -28,6 +28,20 @@ describe("getWorkNotifications", () => {
     expect(snapshot.items[0].woNo).toBe("QP-2610-0001-1");
   });
 
+  it("links QA assignments once to the matching personal queue and filters the other side", async () => {
+    const { store, dependencies } = await setup();
+    const [qc] = await store.jobs("11");
+    const qa = { ...qc, type: "QA" as const, id: "qa-1" };
+    vi.spyOn(store, "jobs").mockResolvedValue([qc, qa]);
+    for (const role of ["QA_HEAD", "QA_INSPECTOR"] as const) {
+      const snapshot = await getWorkNotifications({ ...user, roles: [role] }, dependencies);
+      expect(snapshot.items.map(item => item.href)).toEqual(["/qa-queue?view=mine&notification=qa-1%3AIN_PROGRESS#work-order-qa-1"]);
+    }
+    expect((await getWorkNotifications(user, dependencies)).items.map(item => item.workOrderId)).toEqual([qc.id]);
+    const mixed = await getWorkNotifications({ ...user, roles: ["QC_INSPECTOR", "QA_INSPECTOR"] }, dependencies);
+    expect(mixed.total).toBe(2);
+  });
+
   it("makes no business-data queries for roles without jobs access or a forced password change", async () => {
     const store = { jobs: vi.fn(async (): Promise<JobCard[]> => []) };
     const resolveUserId = vi.fn(async () => "11");

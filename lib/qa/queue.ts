@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/db/config";
 import { delegationSchema } from "@/lib/delegations/schema";
 import "server-only";
 import { bindDelegation, checkCorrection } from "@/lib/delegations/lock";
@@ -249,37 +250,42 @@ export async function loadQaQueueData(options?: {
   me?: string | null;
   isHead?: boolean;
 }): Promise<QaQueuePayload> {
+  if (isDemoMode()) return (await import("./memory")).queue(options);
   const pool = await getPool();
   const aqlRules = await loadActiveAqlRules(pool);
   const { linked } = await delegationSchema(pool);
   const me = options?.me ?? null;
-  const isHead = options?.isHead ?? true;
+  const isHead = options?.isHead === true;
+  // Only the server-resolved actor can match a personal assignment. NULL matches no rows.
+  const scopedRequest = () => pool.request().input("qaViewer", sql.BigInt, isHead ? null : me);
 
   let inspectors: Inspector[] = [];
-  try {
-    const inspRes = await pool
-      .request()
-      .query<{
-        id: string;
-        code: string;
-        name: string;
-        open_count: number;
-        open_units: number;
-        open_models: number;
-      }>(`${QA_INSPECTORS_SQL} ORDER BY u.full_name`);
-    inspectors = inspRes.recordset.map((r) => ({
-      id: r.id,
-      code: r.code,
-      name: r.name,
-      openWorkOrders: Number(r.open_count ?? 0),
-      openUnits: Number(r.open_units ?? 0),
-      openModels: Number(r.open_models ?? 0),
-    }));
-  } catch {
-    inspectors = [];
+  if (isHead) {
+    try {
+      const inspRes = await pool
+        .request()
+        .query<{
+          id: string;
+          code: string;
+          name: string;
+          open_count: number;
+          open_units: number;
+          open_models: number;
+        }>(`${QA_INSPECTORS_SQL} ORDER BY u.full_name`);
+      inspectors = inspRes.recordset.map((r) => ({
+        id: r.id,
+        code: r.code,
+        name: r.name,
+        openWorkOrders: Number(r.open_count ?? 0),
+        openUnits: Number(r.open_units ?? 0),
+        openModels: Number(r.open_models ?? 0),
+      }));
+    } catch {
+      inspectors = [];
+    }
   }
 
-  const res = await pool.request().query(`
+  const res = await scopedRequest().query(`
     SELECT
       p.id,
       p.plan_no,
@@ -377,7 +383,7 @@ export async function loadQaQueueData(options?: {
     LEFT JOIN dbo.users conf_u ON conf_u.id = p.qa_confirmed_by
     OUTER APPLY (
       SELECT TOP (1)
-             CAST(w.id AS VARCHAR(36)) AS id,
+             w.id AS work_order_id, CAST(w.id AS VARCHAR(36)) AS id,
              w.wo_no, ${linked ? "w.delegation_id" : "NULL"} AS delegation_id,
              w.status,
              w.qty_need
@@ -385,9 +391,13 @@ export async function loadQaQueueData(options?: {
        WHERE w.plan_id = p.id AND w.type = 'QA' AND w.status <> 'CANCELLED'
        ORDER BY w.seq DESC
     ) qa_wo
-    WHERE p.status IN ('QA_PENDING', 'QA_IN_PROGRESS')
+    WHERE (p.status IN ('QA_PENDING', 'QA_IN_PROGRESS')
        OR (p.status = 'QC_IN_PROGRESS' AND (p.qa_accepted_at IS NOT NULL OR qa_wo.id IS NOT NULL))
-       OR (p.status = 'COMPLETED' AND DATEDIFF(day, p.updated_at, SYSUTCDATETIME()) <= 1)
+       OR (p.status = 'COMPLETED' AND DATEDIFF(day, p.updated_at, SYSUTCDATETIME()) <= 1))
+      ${isHead ? "" : `AND EXISTS (
+        SELECT 1 FROM dbo.work_order_assignees mine
+        WHERE mine.work_order_id = qa_wo.work_order_id AND mine.user_id = @qaViewer
+      )`}
     ORDER BY
       CASE p.status
         WHEN 'QA_IN_PROGRESS' THEN 1
@@ -398,9 +408,8 @@ export async function loadQaQueueData(options?: {
       p.updated_at DESC
   `);
 
-  const queue: QaQueueItem[] = [];
+  const candidates: QaQueueItem[] = [];
   const qaWoIds: string[] = [];
-  const planIds: number[] = [];
 
   for (const row of res.recordset) {
     const planId = Number(row.id);
@@ -414,7 +423,7 @@ export async function loadQaQueueData(options?: {
     let qaWorkOrderNo: string | null = row.qa_wo_no ? String(row.qa_wo_no) : null;
     let qaWorkOrderStatus: string | null = row.qa_wo_status ? String(row.qa_wo_status) : null;
 
-    if (calc && aqlLevel && row.status !== "CANCELLED") {
+    if (isHead && calc && aqlLevel && row.status !== "CANCELLED") {
       try {
         const synced = await syncQaWorkOrderAndPlanAql(pool, {
           planId,
@@ -436,12 +445,11 @@ export async function loadQaQueueData(options?: {
     }
 
     if (qaWorkOrderId) qaWoIds.push(qaWorkOrderId);
-    planIds.push(planId);
 
     const qcWoNosRaw = row.qc_wo_nos ? String(row.qc_wo_nos) : "";
     const qcWorkOrderNos = qcWoNosRaw ? qcWoNosRaw.split(",").filter(Boolean) : [];
 
-    queue.push({
+    candidates.push({
       id: planId,
       planNo,
       status: String(row.status),
@@ -493,7 +501,7 @@ export async function loadQaQueueData(options?: {
   // Load QA assignees and their progress
   if (qaWoIds.length > 0) {
     try {
-      const req = pool.request();
+      const req = scopedRequest();
       qaWoIds.forEach((id, idx) => req.input(`wo${idx}`, sql.UniqueIdentifier, id));
       const inClause = qaWoIds.map((_, idx) => `@wo${idx}`).join(", ");
 
@@ -540,10 +548,11 @@ export async function loadQaQueueData(options?: {
             AND ui.status = 'COMPLETED'
         ) stats
         WHERE a.work_order_id IN (${inClause})
+          ${isHead ? "" : "AND a.user_id = @qaViewer"}
         ORDER BY a.work_order_id, a.slot
       `);
 
-      const draftReq = pool.request();
+      const draftReq = scopedRequest();
       qaWoIds.forEach((id, idx) => draftReq.input(`wo${idx}`, sql.UniqueIdentifier, id));
       const draftsRes = await draftReq.query<{
         id: string;
@@ -558,6 +567,7 @@ export async function loadQaQueueData(options?: {
           ui.serial_pump
         FROM dbo.unit_inspections ui
         WHERE ui.work_order_id IN (${inClause})
+          ${isHead ? "" : "AND ui.inspector_id = @qaViewer"}
           AND ui.status = 'IN_PROGRESS'
           AND ui.parent_inspection_id IS NULL
         ORDER BY ui.started_at ASC
@@ -590,7 +600,7 @@ export async function loadQaQueueData(options?: {
         }
       }
 
-      for (const item of queue) {
+      for (const item of candidates) {
         if (item.qaWorkOrderId && byWo.has(item.qaWorkOrderId)) {
           item.assignees = byWo.get(item.qaWorkOrderId) ?? [];
         }
@@ -600,10 +610,14 @@ export async function loadQaQueueData(options?: {
     }
   }
 
+  // Recheck the assignment after loading progress in case the head reassigned the order between reads.
+  const queue = isHead ? candidates : candidates.filter(item => item.assignees.some(a => a.userId === me));
+
   // Load QA failed / pending rework units for each plan in the queue
+  const planIds = queue.map(item => item.id);
   if (planIds.length > 0) {
     try {
-      const req = pool.request();
+      const req = scopedRequest();
       planIds.forEach((id, idx) => req.input(`p${idx}`, sql.BigInt, id));
       const inClause = planIds.map((_, idx) => `@p${idx}`).join(", ");
       const failedRes = await req.query<{
@@ -648,6 +662,7 @@ export async function loadQaQueueData(options?: {
         FROM dbo.unit_inspections ui
         LEFT JOIN dbo.users u ON u.id = ui.inspector_id
         WHERE ui.plan_id IN (${inClause})
+          ${isHead ? "" : "AND ui.role = 'QA' AND ui.inspector_id = @qaViewer"}
           AND ui.status = 'COMPLETED'
           AND ui.result = 'NOT_PASSED'
           AND NOT EXISTS (
@@ -658,12 +673,13 @@ export async function loadQaQueueData(options?: {
         ORDER BY ui.submitted_at DESC
       `);
 
-      const editReq = pool.request();
+      const editReq = scopedRequest();
       planIds.forEach((id, idx) => editReq.input(`ep${idx}`, sql.BigInt, id));
       const editRes = await editReq.query<{ plan_id: number; serial_pump: string; flags: string | null }>(`
         SELECT plan_id, serial_pump, flags
           FROM dbo.unit_inspections
          WHERE plan_id IN (${planIds.map((_, idx) => `@ep${idx}`).join(", ")})
+           ${isHead ? "" : "AND role = 'QA' AND inspector_id = @qaViewer"}
            AND status = 'COMPLETED'
            AND flags LIKE N'%"adminEditing"%'
       `);
@@ -782,6 +798,7 @@ export type UpdatePlanAndModelAqlOutcome =
 export async function updatePlanAndModelAql(
   input: UpdatePlanAndModelAqlInput,
 ): Promise<UpdatePlanAndModelAqlOutcome> {
+  if (isDemoMode()) return (await import("./memory")).setAql(input);
   if (!isValidAqlLevel(input.aqlLevel)) {
     return { kind: "invalid_level" };
   }
@@ -888,6 +905,7 @@ export async function acceptQaPlan(input: {
   actorId: string | null;
   actorName: string;
 }): Promise<AcceptQaPlanOutcome> {
+  if (isDemoMode()) return (await import("./memory")).accept(input);
   const pool = await getPool();
   const actorNum = input.actorId && /^\d+$/.test(input.actorId) ? Number(input.actorId) : null;
 
@@ -989,6 +1007,7 @@ export type AssignQaInspectorsOutcome =
 export async function assignQaInspectors(
   input: AssignQaInspectorsInput,
 ): Promise<AssignQaInspectorsOutcome> {
+  if (isDemoMode()) return (await import("./memory")).assign(input);
   const clean = input.assignees.filter((a) => a.userId && /^\d+$/.test(String(a.userId).trim()));
   if (clean.length === 0) {
     return { kind: "invalid_assignees", message: "กรุณาเลือกผู้ตรวจ QA อย่างน้อย 1 คน" };
@@ -1204,6 +1223,7 @@ export async function confirmQaPlan(input: {
   actorId: string | null;
   actorName: string;
 }): Promise<ConfirmQaPlanOutcome> {
+  if (isDemoMode()) return (await import("./memory")).confirm(input);
   const pool = await getPool();
   const actorNum = input.actorId && /^\d+$/.test(input.actorId) ? Number(input.actorId) : null;
 
@@ -1343,6 +1363,7 @@ export async function returnQaUnitToQc(input: {
   actorId: string | null;
   actorName: string;
 }): Promise<ReturnUnitToQcOutcome> {
+  if (isDemoMode()) return (await import("./memory")).returnToQc(input);
   const pool = await getPool();
   const actorNum = input.actorId && /^\d+$/.test(input.actorId) ? Number(input.actorId) : null;
   const targetInspector =

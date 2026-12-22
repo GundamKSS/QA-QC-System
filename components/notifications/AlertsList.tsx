@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AppBack } from "@/components/ui/AppBack";
 import { CheckCircleIcon, ChevronRightIcon, JobsIcon, WarningIcon } from "@/components/dom/Icons";
+import type { IslandLink } from "@/components/shell/island-links";
 import { NavIcon } from "@/components/shell/NavIcon";
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
 import { useNotifications } from "./NotificationProvider";
@@ -23,7 +24,7 @@ function notificationDate(value: string) {
 
 type AlertsTab = "active" | "history";
 
-export function AlertsList() {
+export function AlertsList({ destination }: { destination: IslandLink }) {
   const { items, history, synced, unreadCount, loading, error, refresh, markRead, markAllRead, isRead } = useNotifications();
   const { collapse } = useDynamicIslandActions();
   const [tab, setTab] = useState<AlertsTab>("active");
@@ -53,12 +54,7 @@ export function AlertsList() {
                 icon: "none",
                 onClick: markAllRead,
               }
-            : {
-                label: "งานของฉัน",
-                shortLabel: "ใบงาน",
-                href: "/jobs",
-                icon: "arrow",
-              }
+            : destination
         }
         expandedContent={
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -93,11 +89,11 @@ export function AlertsList() {
               </button>
             </div>
             <Link
-              href="/jobs"
+              href={destination.href}
               onClick={collapse}
               className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
             >
-              ไปหน้าใบงาน →
+              {destination.label} →
             </Link>
           </div>
         }

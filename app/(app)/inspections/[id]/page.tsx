@@ -1,3 +1,4 @@
+import { workQueueHref } from "@/lib/plans/qa-links";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { InspectionRunnerView } from "@/components/inspections/InspectionRunnerView";
@@ -33,6 +34,7 @@ async function InspectionRunnerContent({
 }) {
   const user = await requirePageAccess("scan", "/scan");
   const { id } = await params;
+  const queueHref = workQueueHref(user.roles, user.programRole);
 
   let inspection = null;
   let template = null;
@@ -60,6 +62,7 @@ async function InspectionRunnerContent({
       initialInspection={inspection}
       initialTemplate={template}
       initialServerDraft={initialServerDraft}
+      queueHref={queueHref}
       inspectorName={user.fullName || user.employeeCode}
     />
   );

@@ -1,0 +1,299 @@
+﻿บัญชี,การทดสอบ,เส้นทาง,คาดหวัง,ผลจริง,สรุป
+DEMO_ADMIN,Central,/api/auth/login,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/home,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/notifications,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/plans,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/jobs,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/history,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/qa-queue,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/delegations,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/reports,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/plans/7/report/excel,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/master,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/admin/users,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/admin/audit,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/checklists,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/master/model-checklists,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/master/checklist-templates,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/master/models,200,200,ผ่าน
+DEMO_ADMIN,GET,/api/reports/export,200,200,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/plans,/plans,/plans,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/plans/new,/plans/new,/plans/new,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/jobs,/jobs,/jobs,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/history,/history,/history,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/qa-queue,/qa-queue,/qa-queue,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/scan,/scan,/scan,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/delegations,/delegations,/delegations,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/reports,/reports,/reports,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/master,/master,/master,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/admin/users,/admin/users,/admin/users,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/admin/audit,/admin/audit,/admin/audit,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/settings,/settings,/settings,ผ่าน
+DEMO_ADMIN,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_ADMIN,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_ADMIN,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_MADMIN,Central,/api/auth/login,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/home,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/notifications,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/plans,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/jobs,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/history,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/qa-queue,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/delegations,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/reports,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/master,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/admin/users,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/admin/audit,403,403,ผ่าน
+DEMO_MADMIN,GET,/api/checklists,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/master/model-checklists,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/master/checklist-templates,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/master/models,200,200,ผ่าน
+DEMO_MADMIN,GET,/api/reports/export,403,403,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/plans/new,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/jobs,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/history,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/scan,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/delegations,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/reports,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/master,/master,/master,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/admin/users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/admin/audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_MADMIN,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_MADMIN,คลิกลิงก์,/alerts,/home,/home,ผ่าน
+DEMO_MADMIN,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_MADMIN,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_QA01,Central,/api/auth/login,200,200,ผ่าน
+DEMO_QA01,GET,/api/home,403,403,ผ่าน
+DEMO_QA01,GET,/api/notifications,200,200,ผ่าน
+DEMO_QA01,GET,/api/plans,403,403,ผ่าน
+DEMO_QA01,GET,/api/jobs,200,200,ผ่าน
+DEMO_QA01,GET,/api/history,200,200,ผ่าน
+DEMO_QA01,GET,/api/qa-queue,200,200,ผ่าน
+DEMO_QA01,GET,/api/delegations,200,200,ผ่าน
+DEMO_QA01,GET,/api/reports,200,200,ผ่าน
+DEMO_QA01,GET,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+DEMO_QA01,GET,/api/plans/7/report/excel,200,200,ผ่าน
+DEMO_QA01,GET,/api/master,403,403,ผ่าน
+DEMO_QA01,GET,/api/admin/users,403,403,ผ่าน
+DEMO_QA01,GET,/api/admin/audit,403,403,ผ่าน
+DEMO_QA01,GET,/api/checklists,200,200,ผ่าน
+DEMO_QA01,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_QA01,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_QA01,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_QA01,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_QA01,GET,/api/master/model-checklists,403,403,ผ่าน
+DEMO_QA01,GET,/api/master/checklist-templates,403,403,ผ่าน
+DEMO_QA01,GET,/api/master/models,403,403,ผ่าน
+DEMO_QA01,GET,/api/reports/export,200,200,ผ่าน
+DEMO_QA01,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_QA01,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_QA01,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_QA01,Chrome 390x844,/plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QA01,Chrome 390x844,/plans/new,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QA01,Chrome 390x844,/jobs,/qa-queue,/qa-queue,ผ่าน
+DEMO_QA01,Chrome 390x844,/history,/history,/history,ผ่าน
+DEMO_QA01,Chrome 390x844,/qa-queue,/qa-queue,/qa-queue,ผ่าน
+DEMO_QA01,Chrome 390x844,/scan,/scan,/scan,ผ่าน
+DEMO_QA01,Chrome 390x844,/delegations,/delegations,/delegations,ผ่าน
+DEMO_QA01,Chrome 390x844,/reports,/reports,/reports,ผ่าน
+DEMO_QA01,Chrome 390x844,/master,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QA01,Chrome 390x844,/admin/users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QA01,Chrome 390x844,/admin/audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QA01,Chrome 390x844,/settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QA01,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_QA01,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_QA01,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_QAHEAD,Central,/api/auth/login,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/home,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/notifications,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/plans,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/jobs,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/history,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/qa-queue,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/delegations,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/reports,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/plans/7/report/excel,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/master,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/admin/users,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/admin/audit,403,403,ผ่าน
+DEMO_QAHEAD,GET,/api/checklists,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/master/model-checklists,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/master/checklist-templates,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/master/models,200,200,ผ่าน
+DEMO_QAHEAD,GET,/api/reports/export,200,200,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/plans,/plans,/plans,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/plans/new,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/jobs,/qa-queue,/qa-queue,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/history,/history,/history,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/qa-queue,/qa-queue,/qa-queue,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/scan,/scan,/scan,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/delegations,/delegations,/delegations,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/reports,/reports,/reports,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/master,/master,/master,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/admin/users,/admin/users,/admin/users,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/admin/audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QAHEAD,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_QAHEAD,คลิกลิงก์,/home,/plans,/plans,ผ่าน
+DEMO_QAHEAD,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_QAHEAD,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_QC01,Central,/api/auth/login,200,200,ผ่าน
+DEMO_QC01,GET,/api/home,403,403,ผ่าน
+DEMO_QC01,GET,/api/notifications,200,200,ผ่าน
+DEMO_QC01,GET,/api/plans,403,403,ผ่าน
+DEMO_QC01,GET,/api/jobs,200,200,ผ่าน
+DEMO_QC01,GET,/api/history,200,200,ผ่าน
+DEMO_QC01,GET,/api/qa-queue,403,403,ผ่าน
+DEMO_QC01,GET,/api/delegations,200,200,ผ่าน
+DEMO_QC01,GET,/api/reports,200,200,ผ่าน
+DEMO_QC01,GET,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+DEMO_QC01,GET,/api/plans/7/report/excel,200,200,ผ่าน
+DEMO_QC01,GET,/api/master,403,403,ผ่าน
+DEMO_QC01,GET,/api/admin/users,403,403,ผ่าน
+DEMO_QC01,GET,/api/admin/audit,403,403,ผ่าน
+DEMO_QC01,GET,/api/checklists,200,200,ผ่าน
+DEMO_QC01,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_QC01,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_QC01,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_QC01,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_QC01,GET,/api/master/model-checklists,403,403,ผ่าน
+DEMO_QC01,GET,/api/master/checklist-templates,403,403,ผ่าน
+DEMO_QC01,GET,/api/master/models,403,403,ผ่าน
+DEMO_QC01,GET,/api/reports/export,200,200,ผ่าน
+DEMO_QC01,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_QC01,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_QC01,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_QC01,Chrome 390x844,/plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/plans/new,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/jobs,/jobs,/jobs,ผ่าน
+DEMO_QC01,Chrome 390x844,/history,/history,/history,ผ่าน
+DEMO_QC01,Chrome 390x844,/qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/scan,/scan,/scan,ผ่าน
+DEMO_QC01,Chrome 390x844,/delegations,/delegations,/delegations,ผ่าน
+DEMO_QC01,Chrome 390x844,/reports,/reports,/reports,ผ่าน
+DEMO_QC01,Chrome 390x844,/master,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/admin/users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/admin/audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QC01,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_QC01,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_QC01,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_QCHEAD,Central,/api/auth/login,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/home,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/notifications,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/plans,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/jobs,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/history,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/qa-queue,403,403,ผ่าน
+DEMO_QCHEAD,GET,/api/delegations,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/reports,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/plans/7/report/excel,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/master,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/admin/users,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/admin/audit,403,403,ผ่าน
+DEMO_QCHEAD,GET,/api/checklists,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/master/model-checklists,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/master/checklist-templates,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/master/models,200,200,ผ่าน
+DEMO_QCHEAD,GET,/api/reports/export,200,200,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/plans,/plans,/plans,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/plans/new,/plans/new,/plans/new,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/jobs,/jobs,/jobs,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/history,/history,/history,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/scan,/scan,/scan,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/delegations,/delegations,/delegations,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/reports,/reports,/reports,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/master,/master,/master,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/admin/users,/admin/users,/admin/users,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/admin/audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+DEMO_QCHEAD,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_QCHEAD,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_QCHEAD,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_SUPER,Central,/api/auth/login,200,200,ผ่าน
+DEMO_SUPER,GET,/api/home,200,200,ผ่าน
+DEMO_SUPER,GET,/api/notifications,200,200,ผ่าน
+DEMO_SUPER,GET,/api/plans,200,200,ผ่าน
+DEMO_SUPER,GET,/api/jobs,200,200,ผ่าน
+DEMO_SUPER,GET,/api/history,200,200,ผ่าน
+DEMO_SUPER,GET,/api/qa-queue,200,200,ผ่าน
+DEMO_SUPER,GET,/api/delegations,200,200,ผ่าน
+DEMO_SUPER,GET,/api/reports,200,200,ผ่าน
+DEMO_SUPER,GET,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+DEMO_SUPER,GET,/api/plans/7/report/excel,200,200,ผ่าน
+DEMO_SUPER,GET,/api/master,200,200,ผ่าน
+DEMO_SUPER,GET,/api/admin/users,200,200,ผ่าน
+DEMO_SUPER,GET,/api/admin/audit,200,200,ผ่าน
+DEMO_SUPER,GET,/api/checklists,200,200,ผ่าน
+DEMO_SUPER,GET,/api/checklists?templateId=3,200,200,ผ่าน
+DEMO_SUPER,GET,/api/checklists?templateId=2,200,200,ผ่าน
+DEMO_SUPER,GET,/api/checklists?templateId=4,200,200,ผ่าน
+DEMO_SUPER,GET,/api/checklists?templateId=1,200,200,ผ่าน
+DEMO_SUPER,GET,/api/master/model-checklists,200,200,ผ่าน
+DEMO_SUPER,GET,/api/master/checklist-templates,200,200,ผ่าน
+DEMO_SUPER,GET,/api/master/models,200,200,ผ่าน
+DEMO_SUPER,GET,/api/reports/export,200,200,ผ่าน
+DEMO_SUPER,Chrome 390x844,/home,/home,/home,ผ่าน
+DEMO_SUPER,Chrome 390x844,/more,/more,/more,ผ่าน
+DEMO_SUPER,Chrome 390x844,/alerts,/alerts,/alerts,ผ่าน
+DEMO_SUPER,Chrome 390x844,/plans,/plans,/plans,ผ่าน
+DEMO_SUPER,Chrome 390x844,/plans/new,/plans/new,/plans/new,ผ่าน
+DEMO_SUPER,Chrome 390x844,/jobs,/jobs,/jobs,ผ่าน
+DEMO_SUPER,Chrome 390x844,/history,/history,/history,ผ่าน
+DEMO_SUPER,Chrome 390x844,/qa-queue,/qa-queue,/qa-queue,ผ่าน
+DEMO_SUPER,Chrome 390x844,/scan,/scan,/scan,ผ่าน
+DEMO_SUPER,Chrome 390x844,/delegations,/delegations,/delegations,ผ่าน
+DEMO_SUPER,Chrome 390x844,/reports,/reports,/reports,ผ่าน
+DEMO_SUPER,Chrome 390x844,/master,/master,/master,ผ่าน
+DEMO_SUPER,Chrome 390x844,/admin/users,/admin/users,/admin/users,ผ่าน
+DEMO_SUPER,Chrome 390x844,/admin/audit,/admin/audit,/admin/audit,ผ่าน
+DEMO_SUPER,Chrome 390x844,/settings,/settings,/settings,ผ่าน
+DEMO_SUPER,Chrome 390x844,/checklists,/checklists,/checklists,ผ่าน
+DEMO_SUPER,ออกจากระบบ,/api/auth/logout,303,303,ผ่าน
+DEMO_SUPER,ออกจากระบบ,/api/checklists,401,401,ผ่าน
+DEMO_QA01,ตรวจขอบเขต,/api/qa-queue,ตรวจว่าเป็นคิวกลางหรือคิวส่วนตัว,พบแผนไม่มีผู้รับ 1 แผน,ตรวจเพิ่มเติม
+DEMO_QA01,งานของฉัน,/api/jobs?side=QA,ไม่มีแผนที่ยังไม่มอบหมาย,0 งาน,ผ่าน
+DEMO_MADMIN,คลิกแท็บจาก /more,/checklists,เปิดได้,เปิดได้,ผ่านเมื่อทดสอบซ้ำ
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 390,เช็กลิสต์ 3,ขยาย 11 ขั้นตอน,ขยาย 11 ขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 390,เช็กลิสต์ 2,ขยาย 15 ขั้นตอน,ขยาย 15 ขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 390,เช็กลิสต์ 4,ขยาย 3 ขั้นตอน,ขยาย 3 ขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 390,เช็กลิสต์ 1,ข้อความไม่มีขั้นตอน,ข้อความไม่มีขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 1440,เช็กลิสต์ 3,ขยาย 11 ขั้นตอน,ขยาย 11 ขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 1440,เช็กลิสต์ 2,ขยาย 15 ขั้นตอน,ขยาย 15 ขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 1440,เช็กลิสต์ 4,ขยาย 3 ขั้นตอน,ขยาย 3 ขั้นตอน,ผ่าน
+DEMO_MADMIN,ทดสอบซ้ำที่ความกว้าง 1440,เช็กลิสต์ 1,ข้อความไม่มีขั้นตอน,ข้อความไม่มีขั้นตอน,ผ่าน

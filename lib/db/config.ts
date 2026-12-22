@@ -10,6 +10,11 @@ export function dbConfigured(env: Env = process.env): boolean {
   return Boolean(env.DB_SERVER?.trim());
 }
 
+/** Mock services never replace a configured SQL connection, even during an outage. */
+export function isDemoMode() {
+  return process.env.QCHECK_AUTH === "mock" && !dbConfigured();
+}
+
 /** Builds the mssql config from DB_* variables (see .env.example). Throws on an unusable setup. */
 export function dbConfigFromEnv(env: Env = process.env): SqlConfig {
   const server = env.DB_SERVER?.trim();

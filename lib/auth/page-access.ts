@@ -23,6 +23,7 @@ export const PAGE_ACCESS = {
   settings: ["ADMIN"],
   /** Field users & Central user permissions: Admin/Dev manage all; Head QC / Head QA may unlock their own inspectors' PINs. */
   users: ["ADMIN"],
+  "pin-unlock": ["ADMIN", "QC_HEAD", "QA_HEAD"],
   dashboard: ["ADMIN", "QA_HEAD", "PURCHASING", "PM", "MANAGEMENT"],
   audit: ["ADMIN", "MANAGEMENT"],
   checklists: ROLES,
@@ -36,7 +37,7 @@ export type AppPage = keyof typeof PAGE_ACCESS;
  * All other operational pages (plans, jobs, qa-queue, master, reports, etc.)
  * are checked against QCheck's own `dbo.user_roles` table just like `USER`.
  */
-const PROGRAM_ADMIN_DEFAULT_PAGES = new Set<AppPage>(["home", "alerts", "account", "users", "settings"]);
+const PROGRAM_ADMIN_DEFAULT_PAGES = new Set<AppPage>(["home", "alerts", "account", "users", "pin-unlock", "settings"]);
 
 /**
  * Page admission check:

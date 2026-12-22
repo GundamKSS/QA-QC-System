@@ -80,6 +80,7 @@ import { useHydrated } from "@/lib/hooks/useBrowserState";
 
 type Props = {
   id: string;
+  queueHref?: string;
   initialInspection: StoredInspection | null;
   initialTemplate?: InspectionTemplateData | null;
   initialServerDraft?: StoredInspectionDraft | null;
@@ -95,6 +96,7 @@ type Props = {
 export function InspectionRunnerView({
   id,
   initialInspection,
+  queueHref = "/jobs",
   initialTemplate,
   initialServerDraft,
   inspectorName,
@@ -669,7 +671,7 @@ export function InspectionRunnerView({
 
   function exitToJobsList() {
     if (onPauseOffline) { onPauseOffline(); return; }
-    router.push(inspection?.role === "QA" ? "/qa-queue" : "/jobs");
+    router.push(inspection?.role === "QA" ? "/qa-queue" : queueHref);
   }
 
   async function handlePauseInspection() {
@@ -754,7 +756,7 @@ export function InspectionRunnerView({
       }
       finishOfflineInspection(inspection.id, "CANCELLED");
       handleClearDraft();
-      router.push(inspection.role === "QA" ? "/qa-queue" : "/jobs");
+      router.push(inspection.role === "QA" ? "/qa-queue" : queueHref);
     } catch {
       setCancelError("ยังยืนยันการคืนเครื่องไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง");
     } finally {
@@ -837,7 +839,7 @@ export function InspectionRunnerView({
             อาจถูกยกเลิกแล้ว หรือยังไม่ได้บันทึกลงในระบบ
           </p>
           <Link
-            href="/jobs"
+            href={queueHref}
             className="inline-flex rounded-control border border-ti-600 bg-carbon-800 px-3 py-1.5 text-xs text-ti-200 hover:border-ti-400"
           >
             กลับหน้ารวมงาน
@@ -1055,7 +1057,7 @@ export function InspectionRunnerView({
         finishOfflineInspection(inspection.id, "COMPLETED");
         handleClearDraft();
         setIsSummaryOpen(false);
-        router.push(inspection.role === "QA" ? "/qa-queue" : "/jobs");
+        router.push(inspection.role === "QA" ? "/qa-queue" : queueHref);
       } else {
         setSubmitError(res.message || "ไม่สามารถบันทึกผลการตรวจได้");
         setSubmitMissingItemIds(Array.isArray(res.missingItemIds) ? res.missingItemIds : []);

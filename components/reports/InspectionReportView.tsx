@@ -280,6 +280,7 @@ function InspectionReportContent({
 
   const isCompleted = plan.status === "COMPLETED";
   const isQaAccepted = qaSummary.decision === "ACCEPT";
+  const qaDecisionLabel = qaSummary.pendingCount !== undefined ? ` (${qaSummary.decision})` : "";
 
   const getMediaForDefect = (item: ReportDefectItem): ReportPhoto[] => {
     return defectPhotos.filter(
@@ -715,12 +716,15 @@ function InspectionReportContent({
               </div>
 
               <div className="col-span-2 sm:col-span-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 p-3 print:border-cyan-300 print:bg-cyan-50">
-                <p className="text-[11px] text-cyan-300 print:text-cyan-800">สุ่มตรวจ QA AQL</p>
+                <p className="text-[11px] text-cyan-300 print:text-cyan-800">สุ่มตรวจ QA AQL{qaDecisionLabel}</p>
                 <p className="font-mono text-xl font-bold text-cyan-300 print:text-cyan-800">
                   {qaSummary.totalSampled}/{plan.qaRequired}
                 </p>
                 <p className="text-[10px] text-cyan-400/80 print:text-cyan-700">
-                  {qaSummary.rejectCount === 0 ? "✓ 0 Defect" : `พบ ${qaSummary.rejectCount} ข้อบกพร่อง`}
+                  {qaSummary.pendingCount !== undefined
+                    ? `ผ่าน ${qaSummary.passCount} · ไม่ผ่าน ${qaSummary.rejectCount} · รอผล ${qaSummary.pendingCount ?? 0} เครื่อง`
+                    : qaSummary.rejectCount === 0 ? "✓ 0 Defect" : `พบ ${qaSummary.rejectCount} ข้อบกพร่อง`}
+                  {!!qaSummary.repairedCount && <span className="block">ซ่อมผ่านแล้ว {qaSummary.repairedCount} เครื่อง</span>}
                 </p>
               </div>
             </div>
@@ -1734,7 +1738,7 @@ function InspectionReportContent({
                           {qcSummary.rejectCount} เครื่อง
                         </td>
                         <td className="border border-slate-400 px-2 py-2 font-mono font-semibold text-slate-900">
-                          {qaSummary.totalSampled} / {plan.qaRequired} เครื่อง
+                          {qaSummary.totalSampled} / {plan.qaRequired} เครื่อง{qaDecisionLabel}
                         </td>
                       </tr>
                     </tbody>

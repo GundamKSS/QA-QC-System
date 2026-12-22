@@ -20,7 +20,7 @@ export default function UsersPage() {
 
 /** Checks the session and draws a calm, centered header; Central permissions + Field PIN users live in `UsersManagementTabs`. */
 async function Users() {
-  const actor = await requirePageAccess("users", "/admin/users");
+  const actor = await requirePageAccess("pin-unlock", "/admin/users");
   const canManage = canManageLocalUsers(actor.roles, actor.programRole);
   const canGrantDev = actor.programRole === "DEV";
   const fieldRoles = authPolicy.local.allowedRoles.map((value) => ({ value, label: roleLabels[value] ?? value }));
@@ -30,7 +30,7 @@ async function Users() {
       <div className="space-y-2">
         <AppBack href="/home">กลับหน้าหลัก</AppBack>
         <h1 className="text-2xl font-medium text-ti-50 tracking-tight">
-          {canManage ? "ผู้ใช้และสิทธิ์" : "ผู้ใช้หน้างาน"}
+          {canManage ? "ผู้ใช้และสิทธิ์" : "ปลดล็อก PIN ลูกทีม"}
         </h1>
         {!dbConfigured() && (
           <p role="note" className="rounded-xl border border-ember-500/40 bg-carbon-800 px-3.5 py-2 text-xs text-ember-400">

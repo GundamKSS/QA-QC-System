@@ -1,3 +1,4 @@
+import { alertsIslandLink } from "@/components/shell/island-links";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { Suspense } from "react";
 import { AlertsList } from "@/components/notifications/AlertsList";
@@ -10,6 +11,6 @@ export default function AlertsPage() {
 }
 
 async function AlertsContent() {
-  await requirePageAccess("alerts", "/alerts");
-  return <AlertsList />;
+  const user = await requirePageAccess("alerts", "/alerts");
+  return <AlertsList destination={alertsIslandLink(user)} />;
 }

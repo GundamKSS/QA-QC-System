@@ -12,5 +12,5 @@ export const adminErrors: Record<AdminError, string> = {
   pin_same: "PIN ใหม่ต้องไม่เหมือน PIN เดิม",
   pin_mismatch: "PIN ใหม่ทั้งสองช่องไม่ตรงกัน",
   pin_wrong: "PIN ปัจจุบันไม่ถูกต้อง",
-  pin_locked: "PIN ถูกล็อก ติดต่อ Admin หรือหัวหน้า QC เพื่อปลดล็อก",
+  pin_locked: "PIN ถูกล็อก ติดต่อหัวหน้า QC หรือ QA ของทีมคุณ หรือ Admin เพื่อปลดล็อก",
 };

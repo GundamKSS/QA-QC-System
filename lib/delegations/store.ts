@@ -1,4 +1,5 @@
 import "server-only";
+import { isDemoMode } from "@/lib/db/config";
 import type { Role } from "@/lib/auth/types";
 import { sql, getPool } from "@/lib/db/pool";
 import { active, eligible, managerSql } from "@/lib/delegations/lock";
@@ -11,6 +12,7 @@ export type Grant = {
 };
 
 export async function overview(actor: Actor, brief: boolean) {
+  if (isDemoMode()) return (await import("./memory")).overview(actor, brief);
   const pool = await getPool();
   const manages = brief ? [] : managedSides(actor.roles);
   const receives = inspectorSides(actor.roles);
@@ -45,6 +47,7 @@ export async function overview(actor: Actor, brief: boolean) {
 
 export async function requireDispatch(actor: Actor, id: number, side: Side) {
   if (!inspectorSides(actor.roles).includes(side)) throw new DispatchError(expired);
+  if (isDemoMode()) return (await import("./memory")).authorize(actor.id, side, id);
   const pool = await getPool();
   const row = (await pool.request().input("actor", sql.BigInt, actor.id).input("id", sql.Int, id)
     .input("side", sql.Char(2), side).query<{ issuerId: string }>(`
@@ -58,6 +61,7 @@ export async function saveGrant(actor: Actor, side: Side, input: {
   id?: number; delegate: string; start: Date; end: Date; reason: string;
 }) {
   if (!managedSides(actor.roles).includes(side)) throw new DispatchError("ไม่มีสิทธิ์มอบหมายในฝ่ายนี้");
+  if (isDemoMode()) return (await import("./memory")).save(actor, side, input);
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
@@ -93,6 +97,7 @@ export async function saveGrant(actor: Actor, side: Side, input: {
 
 export async function revoke(actor: Actor, id: number, side: Side) {
   if (!managedSides(actor.roles).includes(side)) throw new DispatchError("ไม่มีสิทธิ์ถอนการมอบหมาย");
+  if (isDemoMode()) return (await import("./memory")).revoke(actor, side, id);
   const pool = await getPool();
   const result = await pool.request().input("actor", sql.BigInt, actor.id).input("id", sql.Int, id)
     .input("side", sql.Char(2), side)

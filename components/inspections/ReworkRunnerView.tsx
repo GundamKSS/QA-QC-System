@@ -36,6 +36,7 @@ const FIX_METHODS = ["ซ่อม / ปรับแต่ง", "เปลี่
 type FilterTab = "ALL" | "REWORK" | "PASSED" | "NEW_FAIL";
 
 type Props = {
+  queueHref: string;
   details: ReworkDetails;
   inspectorName?: string;
 };
@@ -50,7 +51,7 @@ type Props = {
  * 3. Step Pills Track & Quick Jump: Interactive horizontal strip to view all items and scroll directly.
  * 4. Filter Chips: Switch between All, Needs Repair, Passed, and New Issues.
  */
-export function ReworkRunnerView({ details, inspectorName }: Props) {
+export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
   const router = useRouter();
   const { inspection, planNo, modelCode, description, failedItems, template, previousAnswers = {}, adminOrder } = details;
   const nextRoundNo = inspection.roundNo + 1;
@@ -443,7 +444,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
       }
 
       void clearUnitPhotoDraft(photoDraftKey);
-      router.push("/jobs");
+      router.push(queueHref);
     } catch {
       setErrorMessage("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง");
       submittingRef.current = false;
@@ -456,7 +457,7 @@ export function ReworkRunnerView({ details, inspectorName }: Props) {
       {/* Top App Bar & Context Header */}
       <header className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <AppBack href="/jobs">กลับไปงานของฉัน</AppBack>
+          <AppBack href={queueHref}>กลับหน้ารวมงาน</AppBack>
           <span
             className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
               adminOrder

@@ -81,7 +81,7 @@ describe("GET /api/admin/users (list)", () => {
     expect(mocks.loadLocalUsers).not.toHaveBeenCalled();
   });
 
-  it.each(["QC_HEAD", "QA_HEAD", "QC_INSPECTOR", "QA_INSPECTOR", "PM"])("refuses %s, who may not open the users page", async (role) => {
+  it.each(["QC_INSPECTOR", "QA_INSPECTOR", "PM"])("refuses %s, who may not open the users page", async (role) => {
     mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
     expect((await get()).status).toBe(403);
     expect(mocks.loadLocalUsers).not.toHaveBeenCalled();
@@ -91,6 +91,13 @@ describe("GET /api/admin/users (list)", () => {
     mocks.getCurrentUser.mockResolvedValue({ ...admin, mustChangePassword: true });
     expect((await get()).status).toBe(403);
     expect(mocks.loadLocalUsers).not.toHaveBeenCalled();
+  });
+
+  it.each(["QC_HEAD", "QA_HEAD"])("passes %s to the scoped list service", async role => {
+    mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
+    mocks.loadLocalUsers.mockResolvedValue({ canManage: false, users: [] });
+    expect((await get()).status).toBe(200);
+    expect(mocks.loadLocalUsers).toHaveBeenCalledWith("store", [role], undefined);
   });
 
   it("returns the user list for ADMIN and forwards the actor's roles", async () => {
@@ -265,7 +272,17 @@ describe("POST /api/admin/users/[id]/reset-pin", () => {
 });
 
 describe("POST /api/admin/users/[id]/unlock-pin", () => {
-  it.each(["QC_HEAD", "QA_HEAD"])("blocks %s before PIN unlock or audit", async role => {
+  it.each(["QC_HEAD", "QA_HEAD"])("checks the target with the service and audits %s", async role => {
+    mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
+    expect((await call(unlockPin)).status).toBe(200);
+    expect(mocks.unlockLocalPin).toHaveBeenCalledWith(expect.objectContaining({ actor: expect.objectContaining({ roles: [role] }) }), "7");
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "user.pin_unlock" }), trail);
+    for (const [name, handler, method] of everyRoute) {
+      if (name !== "unlock-pin") expect((await call(handler, {}, { method })).status).toBe(403);
+    }
+  });
+
+  it.each(["QC_INSPECTOR", "QA_INSPECTOR"])("blocks %s before PIN unlock or audit", async role => {
     mocks.getCurrentUser.mockResolvedValue({ ...admin, roles: [role] });
     expect((await call(unlockPin)).status).toBe(403);
     expect(mocks.unlockLocalPin).not.toHaveBeenCalled();

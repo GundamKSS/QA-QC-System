@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { LoadError } from "@/components/feedback/LoadError";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { invalidateApiReads } from "@/lib/api/invalidate";
+import type { ChecklistPreview } from "@/lib/master/checklists";
 import { useApiRead } from "@/lib/api/client";
 import { BRAND_SEVERITIES, type BrandSeverity } from "@/lib/inspections/types";
 import {
@@ -13,7 +14,6 @@ import {
   type ChecklistItemDefectDetail,
   type ChecklistItemDefectInput,
   type MasterDefectCatalogItem,
-  type ModelChecklistPayload,
 } from "@/lib/master/model-checklist-types";
 
 /**
@@ -611,16 +611,18 @@ export function TopicInspectGuideModal({
  * Shows every topic in the template and the exact defects to inspect under each topic.
  */
 export function TemplateInspectOverviewModal({
+  source = "master/model-checklists",
   templateId,
   onOpenEditor,
   onClose,
 }: {
   templateId: number;
+  source?: "checklists" | "master/model-checklists";
   onOpenEditor?: (id: number) => void;
   onClose: () => void;
 }) {
-  const { data, loading, error, reload } = useApiRead<ModelChecklistPayload>(
-    `/api/master/model-checklists?templateId=${templateId}`,
+  const { data, loading, error, reload } = useApiRead<ChecklistPreview>(
+    `/api/${source}?templateId=${templateId}`,
   );
   const [expandedItemId, setExpandedItemId] = useState<number | null>(null);
 
@@ -670,6 +672,7 @@ export function TemplateInspectOverviewModal({
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-2.5">
           {error && <LoadError message={error} onRetry={reload} />}
 
+          {data?.items.length === 0 && <p className="text-sm text-ti-300">ยังไม่มีหัวข้อตรวจในเช็กลิสต์นี้</p>}
           {data &&
             data.items.map((item) => {
               const boundDefects: ChecklistItemDefectDetail[] = data.itemDefects[item.id] ?? [];

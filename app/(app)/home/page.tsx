@@ -1,3 +1,4 @@
+import { homeIslandLinks } from "@/components/shell/island-links";
 import { DelegationNotice } from "@/components/delegations/Delegations";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import type { Metadata } from "next";
@@ -121,7 +122,7 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
       </div>
 
       {seesSummary ? (
-        <HomeDashboard query={query} seesPlans={seesPlans} />
+        <HomeDashboard query={query} seesPlans={seesPlans} links={homeIslandLinks(user)} />
       ) : isInspector ? (
         <InspectorHomeDashboard />
       ) : canSeeMaster(user.roles) ? (

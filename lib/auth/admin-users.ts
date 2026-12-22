@@ -29,7 +29,10 @@ export type AdminUserItem = {
   lastLoginAt: string | null;
 };
 
-export type AdminUsersPayload = { canManage: boolean; users: AdminUserItem[] };
+type LockedInspector = Pick<AdminUserItem, "id" | "employeeCode" | "fullName" | "roles" | "pinLocked" | "canUnlock">;
+export type AdminUsersPayload =
+  | { canManage: true; users: AdminUserItem[] }
+  | { canManage: false; users: LockedInspector[] };
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
@@ -55,5 +58,13 @@ function toItem(actorRoles: readonly Role[], user: LocalUserDetail, programRole?
 
 export async function loadLocalUsers(store: LocalUserStore, actorRoles: readonly Role[], programRole?: ProgramRole): Promise<AdminUsersPayload> {
   const users = await store.list();
-  return { canManage: canManageLocalUsers(actorRoles, programRole), users: users.map((user) => toItem(actorRoles, user, programRole)) };
+  if (canManageLocalUsers(actorRoles, programRole)) {
+    return { canManage: true, users: users.map((user) => toItem(actorRoles, user, programRole)) };
+  }
+  return {
+    canManage: false,
+    users: users
+      .filter(user => user.pinLocked && canUnlockLocalUser(actorRoles, user, programRole))
+      .map(({ id, employeeCode, fullName, roles }) => ({ id, employeeCode, fullName, roles, pinLocked: true, canUnlock: true })),
+  };
 }

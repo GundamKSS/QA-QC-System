@@ -358,7 +358,7 @@ export function DynamicIsland({ roles, programRole }: Props) {
     return () => window.clearTimeout(timer);
   }, [expanded, notice]);
 
-  const defaultBack = useMemo(() => getBackTarget(pathname), [pathname]);
+  const defaultBack = useMemo(() => getBackTarget(pathname, roles, programRole), [pathname, roles, programRole]);
   const defaultTitle = useMemo(
     () => masterPageTitle(pathname) ?? pageTitle(pathname, roles, programRole),
     [pathname, roles, programRole],

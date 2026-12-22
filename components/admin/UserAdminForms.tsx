@@ -73,7 +73,7 @@ export function CreateUserForm({ roles }: { roles: FieldRole[] }) {
 }
 
 /** One small POST form per row action; the result shows right under the row's buttons. */
-function RowAction({ url, label, extra, confirmOptions }: { url: string; label: string; extra?: Record<string, string>; confirmOptions?: ConfirmOptions }) {
+export function RowAction({ url, label, extra, confirmOptions }: { url: string; label: string; extra?: Record<string, string>; confirmOptions?: ConfirmOptions }) {
   const confirm = useConfirm();
   const [state, run, pending] = useApiAction(url, idle, failed);
   const formRef = useRef<HTMLFormElement>(null);

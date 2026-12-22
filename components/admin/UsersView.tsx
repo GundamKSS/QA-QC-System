@@ -3,7 +3,7 @@
 import { CardsSkeleton } from "@/components/feedback/CardsSkeleton";
 import { LoadError } from "@/components/feedback/LoadError";
 import type { AdminUserItem } from "@/lib/auth/admin-users";
-import { CreateUserForm, UserRowActions, type FieldRole } from "./UserAdminForms";
+import { CreateUserForm, RowAction, UserRowActions, type FieldRole } from "./UserAdminForms";
 import { useAdminUsers } from "./useAdminUsers";
 
 const when = new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Bangkok" });
@@ -23,6 +23,32 @@ type Props = {
 export function UsersView({ canManage, fieldRoles }: Props) {
   const { data, loading, error, reload } = useAdminUsers();
   const labels = new Map(fieldRoles.map((role) => [role.value, role.label]));
+  if (!canManage || data?.canManage === false) {
+    const locked = data?.canManage === false ? data.users : [];
+    return (
+      <section className="space-y-3">
+        <p className="text-sm text-ti-300">แสดงเฉพาะผู้ตรวจในทีมที่ PIN ถูกล็อก เมื่อปลดล็อกแล้วให้เข้าสู่ระบบด้วย PIN เดิม</p>
+        <button type="button" className="text-ember-400" disabled={loading} onClick={reload}>รีเฟรชรายชื่อ</button>
+        {error ? <LoadError message={error} onRetry={reload} /> : loading ? (
+          <CardsSkeleton label="กำลังโหลดรายชื่อผู้ตรวจ" />
+        ) : locked.length === 0 ? (
+          <p role="status">ไม่มีผู้ตรวจในทีมที่ PIN ถูกล็อก</p>
+        ) : (
+          <ul className="space-y-3">
+            {locked.map(user => (
+              <li key={user.id} className="app-panel space-y-2 rounded-panel p-4">
+                <p>{user.employeeCode} · {user.fullName}</p>
+                <p className="text-sm text-ti-300">{user.roles.map(role => labels.get(role) ?? role).join(" · ")}</p>
+                <RowAction url={`/api/admin/users/${encodeURIComponent(user.id)}/unlock-pin`} label="ปลดล็อก PIN"
+                  confirmOptions={{ title: "ปลดล็อก PIN ให้ผู้ตรวจคนนี้?", subject: `${user.employeeCode} · ${user.fullName}`,
+                    description: "ผู้ตรวจจะเข้าสู่ระบบได้ด้วย PIN เดิม", confirmLabel: "ยืนยันปลดล็อก", tone: "warning" }} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  }
   const users = data?.users ?? null;
 
   return (

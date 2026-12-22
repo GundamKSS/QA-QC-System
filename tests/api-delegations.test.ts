@@ -7,7 +7,7 @@ vi.mock("@/lib/delegations/schema", () => ({ delegationSchema: mocks.schema }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUser: mocks.user }));
 vi.mock("@/lib/auth/audit", () => ({ audit: mocks.audit, auditContext: () => ({}) }));
-vi.mock("@/lib/db/config", () => ({ dbConfigured: () => true }));
+vi.mock("@/lib/db/config", () => ({ dbConfigured: () => true, isDemoMode: () => false }));
 vi.mock("@/lib/db/actor", () => ({ resolveActorId: () => "22" }));
 vi.mock("@/lib/db/pool", () => ({
   getPool: async () => ({ request: () => ({ input() { return this; }, query: mocks.query }) }),

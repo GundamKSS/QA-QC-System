@@ -89,6 +89,7 @@ export type ReportUnitCorrectionStatus = {
 };
 
 export type ReportUnitItem = {
+  isQaSample?: boolean;
   id: string;
   serialPump: string;
   serialMotor: string;
@@ -165,6 +166,8 @@ export type InspectionReportOverview = {
   };
   qaSummary: {
     totalSampled: number;
+    repairedCount?: number;
+    pendingCount?: number;
     passCount: number;
     rejectCount: number;
     decision: "ACCEPT" | "REJECT" | "PENDING";

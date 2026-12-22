@@ -1,0 +1,262 @@
+﻿ระดับทดสอบ,สิทธิ์,รายการ,คาดหวัง,พบจริง,ผล
+Chrome API,Central รวม,/api/home,200,200,ผ่าน
+Chrome API,Central รวม,/api/notifications,200,200,ผ่าน
+Chrome API,Central รวม,/api/plans,200,200,ผ่าน
+Chrome API,Central รวม,/api/jobs,200,200,ผ่าน
+Chrome API,Central รวม,/api/history,200,200,ผ่าน
+Chrome API,Central รวม,/api/qa-queue,200,200,ผ่าน
+Chrome API,Central รวม,/api/delegations,200,200,ผ่าน
+Chrome API,Central รวม,/api/reports,200,200,ผ่าน
+Chrome API,Central รวม,/api/plans/7/report?showCorrections=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/plans/7/report/excel,200,200,ผ่าน
+Chrome API,Central รวม,/api/master,200,200,ผ่าน
+Chrome API,Central รวม,/api/admin/users,200,200,ผ่าน
+Chrome API,Central รวม,/api/admin/audit,200,200,ผ่าน
+Chrome API,Central รวม,/api/checklists,200,200,ผ่าน
+Chrome API,Central รวม,/api/checklists?templateId=3,200,200,ผ่าน
+Chrome API,Central รวม,/api/checklists?templateId=2,200,200,ผ่าน
+Chrome API,Central รวม,/api/checklists?templateId=4,200,200,ผ่าน
+Chrome API,Central รวม,/api/checklists?templateId=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/model-checklists,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/checklist-templates,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/models,200,200,ผ่าน
+Chrome API,Central รวม,/api/reports/export,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/brands?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/vendors?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/pump-types?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/models?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/defects?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/fix-methods?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/checklist-templates?new=1,200,200,ผ่าน
+Chrome API,Central รวม,/api/master/aql-table?new=1,200,200,ผ่าน
+Chrome 390,Central รวม,/home,/home,/home,ผ่าน
+Chrome 390,Central รวม,/more,/more,/more,ผ่าน
+Chrome 390,Central รวม,/alerts,/alerts,/alerts,ผ่าน
+Chrome 390,Central รวม,/plans,/plans,/plans,ผ่าน
+Chrome 390,Central รวม,/plans/new,/plans/new,/plans/new,ผ่าน
+Chrome 390,Central รวม,/jobs,/jobs,/jobs,ผ่าน
+Chrome 390,Central รวม,/history,/history,/history,ผ่าน
+Chrome 390,Central รวม,/qa-queue,/qa-queue,/qa-queue,ผ่าน
+Chrome 390,Central รวม,/scan,/scan,/scan,ผ่าน
+Chrome 390,Central รวม,/delegations,/delegations,/delegations,ผ่าน
+Chrome 390,Central รวม,/reports,/reports,/reports,ผ่าน
+Chrome 390,Central รวม,/master,/master,/master,ผ่าน
+Chrome 390,Central รวม,/admin/users,/admin/users,/admin/users,ผ่าน
+Chrome 390,Central รวม,/admin/audit,/admin/audit,/admin/audit,ผ่าน
+Chrome 390,Central รวม,/settings,/settings,/settings,ผ่าน
+Chrome 390,Central รวม,/checklists,/checklists,/checklists,ผ่าน
+Chrome 1440,Central รวม,/more,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/plans?tab=qa,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/qa-queue,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/master/checklist-templates,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/master/models,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/reports,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/delegations,loaded,loaded,ผ่าน
+Chrome 1440,Central รวม,/admin/users,loaded,loaded,ผ่าน
+Chrome ซ้ำ 390,Central รวม,checklist 3,11 ขั้นตอน,11 ขั้นตอน,ผ่าน
+Chrome ซ้ำ 390,Central รวม,checklist 2,15 ขั้นตอน,15 ขั้นตอน,ผ่าน
+Chrome ซ้ำ 390,Central รวม,checklist 4,3 ขั้นตอน,3 ขั้นตอน,ผ่าน
+Chrome ซ้ำ 390,Central รวม,checklist 1,แสดงข้อความไม่มีขั้นตอน,แสดงข้อความไม่มีขั้นตอน,ผ่าน
+Chrome ซ้ำ 1440,Central รวม,checklist 3,11 ขั้นตอน,11 ขั้นตอน,ผ่าน
+Chrome ซ้ำ 1440,Central รวม,checklist 2,15 ขั้นตอน,15 ขั้นตอน,ผ่าน
+Chrome ซ้ำ 1440,Central รวม,checklist 4,3 ขั้นตอน,3 ขั้นตอน,ผ่าน
+Chrome ซ้ำ 1440,Central รวม,checklist 1,แสดงข้อความไม่มีขั้นตอน,แสดงข้อความไม่มีขั้นตอน,ผ่าน
+SQL + canAccessPage,ADMIN,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,plans,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,plan-open,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,work-order,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,jobs,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,history,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,qa-queue,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,scan,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,master,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,master-edit,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,settings,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,users,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,pin-unlock,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,dashboard,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,ADMIN,audit,อนุญาต,อนุญาต,ผ่าน
+SQL แยก,ADMIN,ปลด PIN QC,อนุญาต,อนุญาต,ผ่าน
+SQL แยก,ADMIN,ปลด PIN QA,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,jobs,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,history,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,scan,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,master,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,master-edit,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,reports,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,pin-unlock,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,dashboard,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MASTERDATA_ADMIN,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,MASTERDATA_ADMIN,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,MASTERDATA_ADMIN,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + ฟังก์ชันลิงก์,MASTERDATA_ADMIN,alerts,/home,/home,ผ่าน
+SQL + canAccessPage,QC_HEAD,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,plans,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,plan-open,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,work-order,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,jobs,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,history,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_HEAD,scan,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,master,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_HEAD,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_HEAD,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_HEAD,pin-unlock,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_HEAD,dashboard,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_HEAD,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QC_HEAD,ปลด PIN QC,อนุญาต,อนุญาต,ผ่าน
+SQL แยก,QC_HEAD,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,jobs,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,history,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,scan,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,master,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,pin-unlock,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,dashboard,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QC_INSPECTOR,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QC_INSPECTOR,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QC_INSPECTOR,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_HEAD,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,plans,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_HEAD,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_HEAD,jobs,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,history,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,qa-queue,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,scan,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,master,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_HEAD,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_HEAD,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_HEAD,pin-unlock,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,dashboard,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_HEAD,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QA_HEAD,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QA_HEAD,ปลด PIN QA,อนุญาต,อนุญาต,ผ่าน
+SQL + ฟังก์ชันลิงก์,QA_HEAD,home,/plans,/plans,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,jobs,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,history,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,qa-queue,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,scan,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,master,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,pin-unlock,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,dashboard,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,QA_INSPECTOR,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QA_INSPECTOR,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,QA_INSPECTOR,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PURCHASING,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PURCHASING,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PURCHASING,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PURCHASING,plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,jobs,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,history,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,scan,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,master,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PURCHASING,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,pin-unlock,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PURCHASING,dashboard,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PURCHASING,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,PURCHASING,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,PURCHASING,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + ฟังก์ชันลิงก์,PURCHASING,alerts,/home,/home,ผ่าน
+SQL + ฟังก์ชันลิงก์,PURCHASING,home,/reports,/reports,ผ่าน
+SQL + canAccessPage,PM,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,jobs,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,history,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,scan,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,master,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,pin-unlock,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,PM,dashboard,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,PM,audit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,PM,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,PM,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + ฟังก์ชันลิงก์,PM,alerts,/home,/home,ผ่าน
+SQL + ฟังก์ชันลิงก์,PM,home,/reports,/reports,ผ่าน
+SQL + canAccessPage,MANAGEMENT,home,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,alerts,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,account,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,checklists,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,plans,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,plan-open,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,work-order,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,jobs,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,history,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,qa-queue,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,scan,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,master,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,master-edit,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,reports,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,settings,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,users,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,pin-unlock,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + canAccessPage,MANAGEMENT,dashboard,อนุญาต,อนุญาต,ผ่าน
+SQL + canAccessPage,MANAGEMENT,audit,อนุญาต,อนุญาต,ผ่าน
+SQL แยก,MANAGEMENT,ปลด PIN QC,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL แยก,MANAGEMENT,ปลด PIN QA,ปฏิเสธ,ปฏิเสธ,ผ่าน
+SQL + ฟังก์ชันลิงก์,MANAGEMENT,alerts,/home,/home,ผ่าน
+SQL + ฟังก์ชันลิงก์,MANAGEMENT,home,/reports,/reports,ผ่าน
+SQL + บริการ,QA_INSPECTOR,คิวส่วนตัว,เฉพาะงานที่ได้รับ,พบ 1 แผนไม่มีผู้รับ,ตรวจขอบเขต
+SQL แยก,QA + QC,จำนวนเครื่อง QA หลังซ่อม,1,2,ไม่ผ่าน

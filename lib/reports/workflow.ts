@@ -1,3 +1,4 @@
+import { isDemoMode } from "@/lib/db/config";
 import "server-only";
 import { getPool, sql } from "@/lib/db/pool";
 import { parseAdminEditingFlag } from "@/lib/inspections/correction";
@@ -301,6 +302,7 @@ export async function executeReportWorkflow(input: {
   actorId: string;
   actorName: string;
 }): Promise<ReportWorkflowOutcome> {
+  if (isDemoMode()) return (await import("./memory")).workflow(input);
   const pool = await getPool();
   const actorNum = Number(input.actorId);
   const tx = new sql.Transaction(pool);

@@ -13,6 +13,7 @@ import { WORK_ORDER_STATUS_LABELS, WORK_ORDER_TYPE_LABELS } from "@/lib/plans/ru
 import { useHistoryData } from "./useHistoryData";
 
 type Props = {
+  queueHref: string;
   /** QC Head / QA Head: gets the all / mine switch and a link from each card to its plan (docs/18 §2). */
   isHead: boolean;
   /** The filter the address asks for, already parsed by the page (`parseHistoryQuery`). */
@@ -24,10 +25,10 @@ type Props = {
  * Inspectors see their own; QC Head / QA Head see everyone's and can narrow to "ของฉัน".
  * The page checks the role; one page of the list is read from `GET /api/history`.
  */
-export function HistoryView({ isHead, values }: Props) {
+export function HistoryView({ isHead, values, queueHref }: Props) {
   const { data, loading, error, reload } = useHistoryData(values);
   return (
-    <Shell isHead={isHead} values={values} total={data?.total} dimmed={loading && data !== null}>
+    <Shell queueHref={queueHref} isHead={isHead} values={values} total={data?.total} dimmed={loading && data !== null}>
       {error && <LoadError message={error} onRetry={reload} />}
       {data ? <Rows data={data} values={values} isHead={isHead} loading={loading} /> : !error && <CardsSkeleton label="กำลังโหลดประวัติ" />}
     </Shell>
@@ -45,7 +46,7 @@ function Rows({ data, values, isHead, loading }: { data: HistoryPayload; values:
         <p className="rounded-panel border border-dashed border-carbon-600 p-5 text-sm text-ti-400">ยังไม่มีประวัติในช่วงนี้</p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="ประวัติใบงาน">
-          {rows.map((job) => <Row key={job.id} job={job} me={me} href={isHead ? `/plans/${job.planId}?tab=work` : null} />)}
+          {rows.map((job) => <Row key={job.id} job={job} me={me} href={isHead ? `/plans/${job.planId}${job.type === "QA" ? "" : "?tab=work"}` : null} />)}
         </ul>
       )}
       {pages > 1 && (
@@ -75,7 +76,7 @@ function Row({ job, me, href }: { job: HistoryItem; me: string | null; href: str
       <p className="text-xs text-ti-400">เรียกเข้า {job.calledQty.toLocaleString("th-TH")} เครื่อง · {dateText(job.calledDate)} · {WORK_ORDER_TYPE_LABELS[job.type]}</p>
       {!cancelled && job.type === "QC" && <p className="font-mono text-sm text-ti-200">ต้องตรวจ {job.qtyNeed} · ตรวจแล้ว {job.qtyDone}</p>}
       {cancelled && job.cancelReason && <p className="text-xs text-ti-400">เหตุผล: {job.cancelReason}</p>}
-      <p className="text-xs text-ti-400">{me ? (others.length ? `ร่วมกับ: ${others.map((person) => person.name).join(", ")}` : "") : `QC: ${job.assignees.map((person) => person.name).join(", ")}`}</p>
+      <p className="text-xs text-ti-400">{me ? (others.length ? `ร่วมกับ: ${others.map((person) => person.name).join(", ")}` : "") : `${job.type === "QA" ? "QA" : "QC"}: ${job.assignees.map((person) => person.name).join(", ")}`}</p>
     </>
   );
   return (
@@ -85,8 +86,9 @@ function Row({ job, me, href }: { job: HistoryItem; me: string | null; href: str
   );
 }
 
-function Shell({ isHead, values, total, dimmed, children }: { isHead: boolean; values: HistoryValues; total?: number; dimmed: boolean; children: ReactNode }) {
+function Shell({ isHead, values, queueHref, total, dimmed, children }: Props & { total?: number; dimmed: boolean; children: ReactNode }) {
   const { collapse } = useDynamicIslandActions();
+  const queueLabel = queueHref === "/qa-queue" ? "คิว QA" : "ใบงาน QC";
   const pill = (active: boolean) => `rounded-control px-3 py-2 ${active ? "bg-carbon-700 text-ti-50" : "text-ti-400 hover:text-ti-200"}`;
   const islandFilterCount =
     (values.kind !== "all" ? 1 : 0) +
@@ -106,9 +108,9 @@ function Shell({ isHead, values, total, dimmed, children }: { isHead: boolean; v
         hideExpandButton
         activeFilterCount={islandFilterCount}
         primaryAction={{
-          label: "งานของฉัน",
-          shortLabel: "ใบงาน",
-          href: "/jobs",
+          label: queueLabel,
+          shortLabel: queueLabel,
+          href: queueHref,
           icon: "arrow",
         }}
         expandedContent={
@@ -171,7 +173,7 @@ function Shell({ isHead, values, total, dimmed, children }: { isHead: boolean; v
       <AppBack href="/home">กลับหน้าหลัก</AppBack>
       <header className="space-y-1">
         <h1 className="text-2xl text-ti-50">ประวัติ{total !== undefined && <span className={`ml-2 font-mono text-base text-ti-400 transition-opacity ${dimmed ? "opacity-60" : ""}`}>({total})</span>}</h1>
-        <p className="text-sm text-ti-400">ใบงานที่ส่งแล้ว ปิดแล้ว หรือยกเลิก — ใบงานที่กำลังทำอยู่ที่ “งานของฉัน”</p>
+        <p className="text-sm text-ti-400">ใบงานที่ส่งแล้ว ปิดแล้ว หรือยกเลิก — ดูงานที่กำลังทำได้ที่ “{queueLabel}”</p>
       </header>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <nav aria-label="สถานะ" className="flex rounded-panel border border-carbon-600 bg-carbon-900 p-1">

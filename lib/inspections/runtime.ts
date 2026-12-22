@@ -1,6 +1,6 @@
 import "server-only";
 import { dbConfigured } from "@/lib/db/config";
-import { getPlanStore } from "@/lib/plans/runtime";
+import { getPlanStore, memoryPlans } from "@/lib/plans/runtime";
 import { createSqlInspectionStore } from "@/lib/db/inspections";
 import { createMemoryInspectionStore, type InspectionStore } from "./store";
 
@@ -15,11 +15,24 @@ const globalStore = globalThis as typeof globalThis & {
 export function getInspectionStore(): InspectionStore {
   if (globalStore.__qcheckInspectionStore) return globalStore.__qcheckInspectionStore;
   if (dbConfigured()) return createSqlInspectionStore();
-  globalStore.__qcheckInspectionStore ??= createMemoryInspectionStore({
+  return memoryInspections();
+}
+
+export function memoryInspections() {
+  if (dbConfigured()) throw new Error("Memory inspections unavailable with SQL");
+  const store = globalStore.__qcheckInspectionStore ??= createMemoryInspectionStore({
+    templateFor: async (id, data) => process.env.QCHECK_AUTH === "mock"
+      ? (await import("@/lib/master/memory")).inspectionTemplate(id, data) : data,
+    getPlan: (id) => getPlanStore().getPlan(id),
+    recordQaDone: (id) => {
+      const order = memoryPlans().demo.workOrders.find(wo => wo.id === id && wo.type === "QA");
+      if (order) order.qtyDone++;
+    },
     getWorkOrder: (id) => getPlanStore().getWorkOrder(id),
     recordQcDone: (id, serials) => getPlanStore().recordQcDone?.(id, serials) ?? 0,
   });
-  return globalStore.__qcheckInspectionStore;
+  if (!("inspections" in store)) throw new Error("Expected in-memory inspection store");
+  return store as ReturnType<typeof createMemoryInspectionStore>;
 }
 
 /** Override store during unit/integration tests. */

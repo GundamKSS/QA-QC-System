@@ -8,7 +8,7 @@ import { unlockLocalPin } from "@/lib/auth/local-admin";
 
 /** Clear a PIN lock without changing the PIN. Admin, or a QC Head for QC inspectors (decided in `local-admin`). */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
-  const ctx = await adminContext(request);
+  const ctx = await adminContext(request, "pin-unlock");
   if ("response" in ctx) return ctx.response;
   const id = await userIdOf(context);
   if (!id) return apiError(404, adminErrors.not_found);

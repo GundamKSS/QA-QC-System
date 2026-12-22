@@ -8,7 +8,11 @@ import { createSqlInspectionStore } from "@/lib/db/inspections";
 import { createSqlPlanStore } from "@/lib/db/plans";
 import { recallFromQa } from "@/lib/plans/recall-from-qa";
 import { submitPlanToQa } from "@/lib/plans/service";
-import { acceptQaPlan } from "@/lib/qa/queue";
+import { loadInspectionReport, loadReportsList } from "@/lib/reports/inspection-report";
+import { acceptQaPlan, loadQaQueueData } from "@/lib/qa/queue";
+import { readFields } from "@/lib/api/body";
+import { dispatch, dispatchOptions } from "@/lib/delegations/dispatch";
+import { revoke, saveGrant } from "@/lib/delegations/store";
 
 describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection lifecycle in a fresh disposable database", () => {
   const database = "QCheck_test_" + randomUUID().replaceAll("-", "");
@@ -103,6 +107,43 @@ describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection l
     expect(await store.getQuota(workOrderId)).toMatchObject({ qtyDone: 1, remaining: 0, inProgress: 0 });
   });
 
+  it("reuses one Head QC grant for distinct orders on the same and different plans until revoked", async () => {
+    const head = { id: otherInspectorId, roles: ["QC_HEAD"] as const };
+    const actor = { id: inspectorId, roles: ["QC_INSPECTOR"] as const };
+    const seed = await pool.request().input("head", sql.BigInt, head.id).input("who", sql.BigInt, actor.id)
+      .input("source", sql.BigInt, planId).query(`
+        INSERT dbo.user_roles(user_id,role) VALUES (@head,'QC_HEAD'),(@who,'QC_INSPECTOR');
+        INSERT dbo.receipt_docs(doc_type,doc_no,doc_no_normalized,origin)
+          VALUES ('PO','GRANT-A','GRANT-A','DOMESTIC'),('PO','GRANT-B','GRANT-B','DOMESTIC');
+        INSERT dbo.plans(plan_no,receipt_doc_id,model_id,lot_qty,opened_by,qc_template_version_id,qc_percent,qc_required,status)
+          OUTPUT inserted.id
+          SELECT CASE WHEN d.doc_no='GRANT-A' THEN 'QP-2611-0004' ELSE 'QP-2611-0005' END,
+            d.id,p.model_id,8,@head,p.qc_template_version_id,25,2,'OPEN'
+          FROM dbo.plans p CROSS JOIN dbo.receipt_docs d WHERE p.id=@source AND d.doc_no IN ('GRANT-A','GRANT-B');
+      `);
+    const [first, second] = seed.recordset.map(row => Number(row.id));
+    const grant = await saveGrant(head, "QC", { delegate: actor.id, reason: "leave",
+      start: new Date(Date.now() - 3600000), end: new Date(Date.now() + 3600000) });
+    const send = async (id: number, requestId: string) => dispatch(actor, "QC Test", "QC", grant,
+      await readFields(new Request("http://localhost/api/delegations", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ planId: id, confirmed: "yes", inspector: actor.id, ["qty_" + actor.id]: "2",
+          calledQty: "2", calledDate: "2026-12-01", requestId }),
+      })));
+    const token = randomUUID();
+    await send(first, token);
+    await expect(send(first, token)).rejects.toMatchObject({ status: 409 });
+    const options = await dispatchOptions(actor, "QC", grant);
+    expect(options.plans).toContainEqual(expect.objectContaining({ id: first, remaining: 6 }));
+    await send(first, randomUUID());
+    await send(second, randomUUID());
+    const orders = await pool.request().input("grantId", sql.Int, grant).query(
+      "SELECT COUNT(DISTINCT dispatch_request) AS n FROM dbo.work_orders WHERE delegation_id=@grantId");
+    expect(orders.recordset[0].n).toBe(3);
+    await revoke(head, grant, "QC");
+    await expect(send(second, randomUUID())).rejects.toMatchObject({ status: 403 });
+  }, 60_000);
+
   it.each([true, false])("inspects a fourth QC unit and hands off 4/3 with assigned targets (%s)", async (assigned) => {
     const plans = createSqlPlanStore();
     const wo = randomUUID();
@@ -178,5 +219,89 @@ describe.skipIf(process.env.QCHECK_ISOLATED_DB_TESTS !== "on")("SQL inspection l
     expect((await acceptQaPlan({ planId: id, actorId: otherInspectorId, actorName: "QA Test" })).kind).toBe("accepted");
     expect((await recall()).kind).toBe("conflict");
     expect(await plans.getPlan(id)).toMatchObject({ status: "QA_IN_PROGRESS", qcDoneTotal: 4 });
+  }, 60_000);
+
+  it("counts completed QA samples once while retaining repair rounds in the report history", async () => {
+    const seed = await pool.request()
+      .input("source", sql.BigInt, planId)
+      .input("userId", sql.BigInt, inspectorId)
+      .input("version", sql.Int, versionId)
+      .query(`
+        INSERT dbo.receipt_docs(doc_type,doc_no,doc_no_normalized,origin) VALUES ('PO','QA-SAMPLE','QA-SAMPLE','DOMESTIC');
+        DECLARE @doc bigint = SCOPE_IDENTITY(), @root uniqueidentifier = NEWID(), @repair uniqueidentifier = NEWID();
+        INSERT dbo.plans(plan_no,receipt_doc_id,model_id,lot_qty,opened_by,qc_template_version_id,qc_percent,qc_required,qa_required)
+          SELECT 'QP-2611-0099',@doc,model_id,4,@userId,@version,100,4,2 FROM dbo.plans WHERE id=@source;
+        DECLARE @plan bigint = SCOPE_IDENTITY();
+        INSERT dbo.unit_inspections(id,plan_id,role,serial_pump,template_version_id,inspector_id,
+                                   round_no,parent_inspection_id,status,result,action)
+        VALUES
+          (@root, @plan,'QA','QA-A',@version,@userId,1,NULL,   'COMPLETED','NOT_PASSED','REWORK'),
+          (@repair,@plan,'QA','QA-A',@version,@userId,2,@root, 'COMPLETED','NOT_PASSED','REWORK'),
+          (NEWID(),@plan,'QA','QA-A',@version,@userId,3,@repair,'COMPLETED','PASS',NULL),
+          (NEWID(),@plan,'QA','QA-B',@version,@userId,1,NULL,'COMPLETED','PASS',NULL),
+          (NEWID(),@plan,'QA','QA-C',@version,@userId,1,NULL,'IN_PROGRESS','PASS',NULL),
+          (NEWID(),@plan,'QA','QA-D',@version,@userId,1,NULL,'CANCELLED','PASS',NULL);
+        SELECT @plan AS id;
+      `);
+    const id = Number(seed.recordset[0].id);
+    const report = await loadInspectionReport(id);
+    expect(report?.qaSummary).toMatchObject({ totalSampled: 2, passCount: 1, rejectCount: 0, pendingCount: 1, decision: "PENDING" });
+    expect(report?.qaSummary.sampledSerials.slice().sort()).toEqual(["QA-A", "QA-B"]);
+    expect(report?.plan.qaDoneTotal).toBe(2);
+    expect(report?.inspectedUnits.filter(u => u.serialPump === "QA-A").map(u => u.roundNo)).toEqual([1, 2, 3]);
+    await pool.request().input("id", sql.BigInt, id).input("head", sql.BigInt, otherInspectorId)
+      .query("UPDATE dbo.plans SET status='COMPLETED',qa_confirmed_at=SYSUTCDATETIME(),qa_confirmed_by=@head WHERE id=@id");
+    expect((await loadInspectionReport(id))?.qaSummary).toMatchObject({
+      totalSampled: 2, passCount: 2, rejectCount: 0, repairedCount: 1, pendingCount: 0, decision: "ACCEPT",
+    });
+    // A terminal rejection must still fail the sample, even on a closed plan.
+    await pool.request().input("id", sql.BigInt, id).query(`
+      UPDATE dbo.unit_inspections SET result='NOT_PASSED',action='REJECT'
+      WHERE plan_id=@id AND serial_pump='QA-A' AND round_no=3
+    `);
+    expect((await loadInspectionReport(id))?.qaSummary).toMatchObject({
+      totalSampled: 2, passCount: 1, rejectCount: 1, repairedCount: 0, decision: "REJECT",
+    });
+    const list = await loadReportsList({ q: "QA-A" });
+    expect(list.reports).toContainEqual(expect.objectContaining({ id, qaDoneTotal: 2 }));
+  }, 60_000);
+
+  it("scopes QA queues and counts to the current assignment, including shared work and reassignment", async () => {
+    const wo = randomUUID();
+    const request = () => pool.request()
+      .input("wo", sql.UniqueIdentifier, wo)
+      .input("first", sql.BigInt, inspectorId)
+      .input("second", sql.BigInt, otherInspectorId);
+    const seed = await request().input("source", sql.BigInt, planId).query(`
+      INSERT dbo.receipt_docs(doc_type,doc_no,doc_no_normalized,origin) VALUES ('PO','QA-SCOPE','QA-SCOPE','DOMESTIC');
+      DECLARE @doc bigint = SCOPE_IDENTITY();
+      INSERT dbo.plans(plan_no,receipt_doc_id,model_id,lot_qty,opened_by,qc_template_version_id,qc_percent,qc_required,status)
+        SELECT 'QP-2611-0098',@doc,model_id,4,@first,qc_template_version_id,100,4,'QA_IN_PROGRESS'
+        FROM dbo.plans WHERE id=@source;
+      DECLARE @plan bigint = SCOPE_IDENTITY(), @old uniqueidentifier = NEWID();
+      INSERT dbo.work_orders(id,plan_id,seq,wo_no,type,called_qty,called_date,qty_need,status,cancelled_at,cancelled_by)
+        VALUES (@old,@plan,1,'QP-2611-0098-OLD','QA',4,GETDATE(),2,'CANCELLED',SYSUTCDATETIME(),@second),
+               (@wo,@plan,2,'QP-2611-0098-QA','QA',4,GETDATE(),2,'IN_PROGRESS',NULL,NULL);
+      INSERT dbo.work_order_assignees(work_order_id,slot,user_id,assigned_by) VALUES (@old,1,@first,@second);
+      SELECT @plan AS id;
+    `);
+    const id = Number(seed.recordset[0].id);
+    const mine = (me: string | null) => loadQaQueueData({ me, isHead: false });
+    const team = () => loadQaQueueData({ me: otherInspectorId, isHead: true });
+    expect((await team()).queue).toContainEqual(expect.objectContaining({ id, assignees: [] }));
+    expect(await mine(null)).toMatchObject({ queue: [], inspectors: [], inProgressCount: 0 });
+    expect((await mine(inspectorId)).queue.some(p => p.id === id)).toBe(false);
+    await request().query("INSERT dbo.work_order_assignees(work_order_id,slot,user_id,assigned_by) VALUES (@wo,1,@second,@second)");
+    expect((await mine(inspectorId)).queue.some(p => p.id === id)).toBe(false);
+    expect((await mine(otherInspectorId)).queue.some(p => p.id === id)).toBe(true);
+    await request().query("INSERT dbo.work_order_assignees(work_order_id,slot,user_id,assigned_by) VALUES (@wo,2,@first,@second)");
+    const shared = await mine(inspectorId);
+    expect(shared.inspectors).toEqual([]);
+    expect(shared.queue.find(p => p.id === id)?.assignees).toMatchObject([{ userId: inspectorId }]);
+    expect(shared.queue.every(p => p.assignees.some(a => a.userId === inspectorId))).toBe(true);
+    expect(shared.inProgressCount).toBe(shared.queue.filter(p => p.status === "QA_IN_PROGRESS").length);
+    expect((await team()).queue.find(p => p.id === id)?.assignees).toHaveLength(2);
+    await request().query("DELETE FROM dbo.work_order_assignees WHERE work_order_id=@wo AND user_id=@first");
+    expect((await mine(inspectorId)).queue.some(p => p.id === id)).toBe(false);
   }, 60_000);
 });

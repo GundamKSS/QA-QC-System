@@ -14,17 +14,21 @@ type Options = Awaited<ReturnType<typeof dispatchOptions>>;
 
 export function Dispatch({ grant, back }: { grant: Grant; back: () => void }) {
   const { data, error, reload, loading } = useApiRead<Options>(url + "?id=" + grant.id + "&side=" + grant.side, 15000);
+  const [round, setRound] = useState(0);
   return <>
     <button className={secondary} onClick={back}>← กลับรายการ</button>
     <p className="text-ember-300">จ่ายงาน {grant.side} แทน {grant.issuer} ถึง {stamp(grant.end)}</p>
     {error && <LoadError message={error} onRetry={reload} />}
     {data ? <div hidden={!!error || loading} inert={!!error || loading}>
-      <Assignment options={data} />
+      <Assignment key={round} options={data} onNext={() => {
+        reload();
+        setRound(n => n + 1);
+      }} />
     </div> : !error && <CardsSkeleton label="กำลังโหลดภาระงาน" />}
   </>;
 }
 
-function Assignment({ options }: { options: Options }) {
+function Assignment({ options, onNext }: { options: Options; onNext: () => void }) {
   const { id, side, plans, people } = options;
   const qc = side === "QC";
   const [planId, choose] = useState("");
@@ -53,7 +57,11 @@ function Assignment({ options }: { options: Options }) {
   const valid = !!plan && !!required && total === required && selected.length > 0 &&
     selected.length === Object.keys(targets).length && selected.every(p => Number.isInteger(+targets[p.id]) && +targets[p.id]>0) &&
     (!qc || (date && Number.isInteger(required) && required >= minimum && required <= plan.remaining));
-  if (result.status === "done") return <div className={panel}><Feedback result={result} /><p>{correctionNotice[side]}</p></div>;
+  if (result.status === "done") return <div className={panel}>
+    <Feedback result={result} />
+    <p>{correctionNotice[side]}</p>
+    <button type="button" className={primary} disabled={pending} onClick={onNext}>จ่ายใบงานถัดไป</button>
+  </div>;
   return <form className="space-y-4" action={save} onSubmit={e => {
     if (!review || !valid || pending) e.preventDefault();
   }}>

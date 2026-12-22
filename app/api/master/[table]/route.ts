@@ -17,9 +17,8 @@ import { parseMasterTableQuery } from "@/lib/master/table-query";
 
 /**
  * One master table's rows (a page, filtered by `q` / `status`) for `/master/<table>`; whoever may open the page may
- * read it, but only Master Admin also gets the row of `edit` and the options of the reference fields. Signed-out and
- * forbidden answers come first, so a stranger can't probe which tables exist. Without a database (demo mode) the answer
- * is a 503 with the sentence the page used to show. Reads only, so no origin check. Answers `MasterTablePayload` (`lib/master/table.ts`).
+ * read it, but only a user with master-edit also gets the row of `edit` and the options of the reference fields. Signed-out and
+ * forbidden answers come first, so a stranger can't probe which tables exist. Mock mode uses the shared in-memory catalog. Reads only, so no origin check. Answers `MasterTablePayload` (`lib/master/table.ts`).
  */
 export async function GET(request: Request, context: { params: Promise<{ table: string }> }) {
   const { table } = await context.params;

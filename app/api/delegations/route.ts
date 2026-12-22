@@ -7,7 +7,7 @@ import { readQuery } from "@/lib/api/query";
 import { apiData, apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { getPool } from "@/lib/db/pool";
-import { dbConfigured } from "@/lib/db/config";
+import { dbConfigured, isDemoMode } from "@/lib/db/config";
 import { dispatch, dispatchOptions } from "@/lib/delegations/dispatch";
 import { DispatchError, timeWindow } from "@/lib/delegations/rules";
 import { overview, revoke, saveGrant } from "@/lib/delegations/store";
@@ -26,12 +26,12 @@ export async function GET(request: Request) {
   const guard = await guardApi(request, { page: "jobs", returnTo: "/delegations" });
   if ("response" in guard) return guard.response;
   try {
-    if (!dbConfigured()) return apiError(503, "การมอบหมายต้องเชื่อมต่อฐานข้อมูล");
+    if (!dbConfigured() && !isDemoMode()) return apiError(503, "การมอบหมายต้องเชื่อมต่อฐานข้อมูล");
     const id = await actorIdOf(guard.user);
     if (!id) return apiError(403, NO_ACCOUNT);
     const actor = { id, roles: guard.user.roles };
     const query = readQuery(request);
-    if (!(await delegationSchema(await getPool())).ready) {
+    if (dbConfigured() && !(await delegationSchema(await getPool())).ready) {
       if (query.brief === "1" && query.id === undefined) return apiData({ grants: [] });
       return apiError(503, notReady);
     }
@@ -54,8 +54,8 @@ export async function POST(request: Request) {
   const action = fields.text("action");
   if (side !== "QC" && side !== "QA") return apiError(422, "กรุณาระบุฝ่าย");
   try {
-    if (!dbConfigured()) return apiError(503, "การมอบหมายต้องเชื่อมต่อฐานข้อมูล");
-    if (!(await delegationSchema(await getPool())).ready) return apiError(503, notReady);
+    if (!dbConfigured() && !isDemoMode()) return apiError(503, "การมอบหมายต้องเชื่อมต่อฐานข้อมูล");
+    if (dbConfigured() && !(await delegationSchema(await getPool())).ready) return apiError(503, notReady);
     const user = guard.user;
     const actorId = await actorIdOf(user);
     if (!actorId) return apiError(403, NO_ACCOUNT);
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     if (action !== "create" && action !== "edit") return apiError(422, "คำสั่งไม่ถูกต้อง");
     const reason = fields.text("reason").trim();
     const delegate = fields.text("delegate");
-    if (!reason || reason.length>400 || !/^[1-9]\d{0,17}$/.test(delegate) || delegate === actorId) return apiError(422, "กรุณาเลือกผู้รับและระบุเหตุผล");
+    if (!reason || reason.length>400 || !delegate || (dbConfigured() && !/^[1-9]\d{0,17}$/.test(delegate)) || delegate === actorId) return apiError(422, "กรุณาเลือกผู้รับและระบุเหตุผล");
     const window = timeWindow(fields.text("start"), fields.text("end"));
     const id = await saveGrant(actor, side, { ...window, reason, delegate, id: action === "edit" ? grantId(fields.text("id")) : undefined });
     audit({ ...by, action: "work_order.delegate", entity: { type: "work_order_delegations", id: String(id) },

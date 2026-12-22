@@ -396,20 +396,27 @@ export class ChecklistStepMediaMigrationRequired extends Error {
   }
 }
 
-let memoryTemplates: MemoryTemplateRecord[] = structuredClone(INITIAL_MEMORY_TEMPLATES);
-let memoryModels: MemoryModelLink[] = structuredClone(INITIAL_MEMORY_MODELS);
-let memoryDefectCatalog: MasterDefectCatalogItem[] = structuredClone(INITIAL_MEMORY_DEFECT_CATALOG);
-let nextTemplateId = 500;
-let nextItemId = 9000;
-let nextVersionId = 8000;
+function initialChecklists() {
+  return {
+    templates: structuredClone(INITIAL_MEMORY_TEMPLATES),
+    models: structuredClone(INITIAL_MEMORY_MODELS),
+    defects: structuredClone(INITIAL_MEMORY_DEFECT_CATALOG),
+    disabled: new Map<number, MemoryTemplateRecord>(),
+    nextTemplateId: 500, nextItemId: 9000, nextVersionId: 8000,
+  };
+}
+const runtime = globalThis as typeof globalThis & { __qcheckChecklists?: ReturnType<typeof initialChecklists> };
+export const checklistMemory = runtime.__qcheckChecklists ??= initialChecklists();
 
 export function resetMemoryModelChecklists(): void {
-  memoryTemplates = structuredClone(INITIAL_MEMORY_TEMPLATES);
-  memoryModels = structuredClone(INITIAL_MEMORY_MODELS);
-  memoryDefectCatalog = structuredClone(INITIAL_MEMORY_DEFECT_CATALOG);
-  nextTemplateId = 500;
-  nextItemId = 9000;
-  nextVersionId = 8000;
+  Object.assign(checklistMemory, initialChecklists());
+}
+
+async function demoCatalog() {
+  if (process.env.QCHECK_AUTH !== "mock") return null;
+  const catalog = await import("./memory");
+  catalog.tables();
+  return catalog;
 }
 
 function linkedModelsForTemplate(
@@ -452,7 +459,7 @@ function loadMemoryModelChecklistPayload(query: {
   role?: TemplateRole;
 }): ModelChecklistPayload {
   const matchedById = query.templateId
-    ? memoryTemplates.find((t) => t.templateId === query.templateId)
+    ? checklistMemory.templates.find((t) => t.templateId === query.templateId)
     : undefined;
   const role: TemplateRole = matchedById
     ? matchedById.role
@@ -460,13 +467,13 @@ function loadMemoryModelChecklistPayload(query: {
 
   const matchingTemplates =
     role === "BOTH"
-      ? memoryTemplates.filter((t) => t.role === "BOTH" || t.templateId === query.templateId)
-      : memoryTemplates.filter(
+      ? checklistMemory.templates.filter((t) => t.role === "BOTH" || t.templateId === query.templateId)
+      : checklistMemory.templates.filter(
           (t) => templateSupportsRole(t.role, role) || t.templateId === query.templateId,
         );
-  const roleTemplates = matchingTemplates.length > 0 ? matchingTemplates : memoryTemplates;
+  const roleTemplates = matchingTemplates.length > 0 ? matchingTemplates : checklistMemory.templates;
 
-  const flatModels = memoryModels.map((m) => ({
+  const flatModels = checklistMemory.models.map((m) => ({
     modelId: m.modelId,
     modelCode: m.modelCode,
     modelDescription: m.modelDescription,
@@ -489,9 +496,9 @@ function loadMemoryModelChecklistPayload(query: {
   }));
 
   const inspectionRole: InspectionRole = role === "QA" ? "QA" : "QC";
-  const modelSummaries: ModelChecklistSummary[] = memoryModels.map((m) => {
+  const modelSummaries: ModelChecklistSummary[] = checklistMemory.models.map((m) => {
     const tplId = m.templates[inspectionRole];
-    const tpl = memoryTemplates.find((t) => t.templateId === tplId);
+    const tpl = checklistMemory.templates.find((t) => t.templateId === tplId);
     return {
       modelId: m.modelId,
       modelCode: m.modelCode,
@@ -512,7 +519,7 @@ function loadMemoryModelChecklistPayload(query: {
   });
 
   const selectedModel =
-    memoryModels.find((m) => m.modelId === query.modelId) ?? memoryModels[0];
+    checklistMemory.models.find((m) => m.modelId === query.modelId) ?? checklistMemory.models[0];
 
   let selectedTemplate = roleTemplates.find((t) => t.templateId === query.templateId);
   if (!selectedTemplate && query.modelId) {
@@ -525,19 +532,19 @@ function loadMemoryModelChecklistPayload(query: {
 
   return {
     templates: templateSummaries,
-    selectedTemplateId: selectedTemplate.templateId,
+    selectedTemplateId: selectedTemplate?.templateId ?? 0,
     models: modelSummaries,
-    selectedModelId: selectedModel.modelId,
-    role: selectedTemplate.role,
-    activeVersionNo: selectedTemplate.versionNo,
-    items: selectedTemplate.items,
-    overviewRules: selectedTemplate.overviewRules,
+    selectedModelId: selectedModel?.modelId ?? 0,
+    role: selectedTemplate?.role ?? role,
+    activeVersionNo: selectedTemplate?.versionNo ?? 0,
+    items: selectedTemplate?.items ?? [],
+    overviewRules: selectedTemplate?.overviewRules,
     itemDefects: hydrateItemDefects(
-      selectedTemplate.items,
-      selectedTemplate.itemDefectRefs,
-      memoryDefectCatalog,
+      selectedTemplate?.items ?? [],
+      selectedTemplate?.itemDefectRefs ?? {},
+      checklistMemory.defects,
     ),
-    defectCatalog: structuredClone(memoryDefectCatalog),
+    defectCatalog: structuredClone(checklistMemory.defects),
     masterPool: MASTER_CHECKLIST_POOL,
   };
 }
@@ -560,7 +567,7 @@ function saveMemoryModelChecklist(
 
   for (let idx = 0; idx < input.items.length; idx++) {
     const item = input.items[idx];
-    const id = ++nextItemId;
+    const id = ++checklistMemory.nextItemId;
     newItems.push({
       id,
       seq: idx + 1,
@@ -583,14 +590,14 @@ function saveMemoryModelChecklist(
   const actorCode = userMeta?.employeeCode ?? "04712";
   const actorName = userMeta?.fullName ?? "สมศักดิ์ สดใส (QC Head)";
 
-  if (input.templateCode && memoryTemplates.some((t) =>
+  if (input.templateCode && checklistMemory.templates.some((t) =>
     (input.isNewTemplate || t.templateId !== input.templateId) &&
     t.templateCode.toLowerCase() === input.templateCode?.toLowerCase()
   )) throw new DuplicateTemplateCode();
 
   if (input.isNewTemplate) {
-    const newTplId = ++nextTemplateId;
-    const newVersionId = ++nextVersionId;
+    const newTplId = ++checklistMemory.nextTemplateId;
+    const newVersionId = ++checklistMemory.nextVersionId;
     const now = new Date().toISOString();
     const code = input.templateCode || `TPL-${input.role}-${newTplId}`;
     const name = input.templateName || code;
@@ -621,7 +628,7 @@ function saveMemoryModelChecklist(
           items: newItems.map((it) =>
             toChecklistVersionHistoryItem({
               ...it,
-              defects: toHistoryDefects(newItemDefectRefs[it.id], memoryDefectCatalog),
+              defects: toHistoryDefects(newItemDefectRefs[it.id], checklistMemory.defects),
             }),
           ),
         },
@@ -640,7 +647,7 @@ function saveMemoryModelChecklist(
         },
       ],
     };
-    memoryTemplates.push(newTpl);
+    checklistMemory.templates.push(newTpl);
 
     return {
       templateId: newTplId,
@@ -654,16 +661,16 @@ function saveMemoryModelChecklist(
     };
   }
 
-  let targetTpl = memoryTemplates.find((t) => t.templateId === input.templateId);
+  let targetTpl = checklistMemory.templates.find((t) => t.templateId === input.templateId);
   let targetModelCode = targetTpl?.templateCode ?? "";
 
   if (!targetTpl && input.modelId) {
-    const model = memoryModels.find((m) => m.modelId === input.modelId);
+    const model = checklistMemory.models.find((m) => m.modelId === input.modelId);
     if (!model) return null;
     targetModelCode = model.modelCode;
     const side: InspectionRole = input.role === "QA" ? "QA" : "QC";
     const tplId = model.templates[side];
-    targetTpl = memoryTemplates.find((t) => t.templateId === tplId);
+    targetTpl = checklistMemory.templates.find((t) => t.templateId === tplId);
   }
 
   if (!targetTpl) return null;
@@ -697,7 +704,7 @@ function saveMemoryModelChecklist(
         items: targetTpl.items.map((it) =>
           toChecklistVersionHistoryItem({
             ...it,
-            defects: toHistoryDefects(targetTpl!.itemDefectRefs[it.id], memoryDefectCatalog),
+            defects: toHistoryDefects(targetTpl!.itemDefectRefs[it.id], checklistMemory.defects),
           }),
         ),
       },
@@ -705,7 +712,7 @@ function saveMemoryModelChecklist(
   }
 
   const newVersionNo = targetTpl.versionNo + 1;
-  const newVersionId = ++nextVersionId;
+  const newVersionId = ++checklistMemory.nextVersionId;
   const now = new Date().toISOString();
 
   if (input.templateName) targetTpl.templateName = input.templateName;
@@ -732,7 +739,7 @@ function saveMemoryModelChecklist(
     items: newItems.map((it) =>
       toChecklistVersionHistoryItem({
         ...it,
-        defects: toHistoryDefects(newItemDefectRefs[it.id], memoryDefectCatalog),
+        defects: toHistoryDefects(newItemDefectRefs[it.id], checklistMemory.defects),
       }),
     ),
   });
@@ -774,7 +781,7 @@ function switchMemoryChecklistTemplateVersion(
   versionNo: number;
   itemCount: number;
 } | null {
-  const targetTpl = memoryTemplates.find((t) => t.templateId === input.templateId);
+  const targetTpl = checklistMemory.templates.find((t) => t.templateId === input.templateId);
   if (!targetTpl) return null;
 
   if (!targetTpl.history || targetTpl.history.length === 0) {
@@ -791,7 +798,7 @@ function switchMemoryChecklistTemplateVersion(
         items: targetTpl.items.map((it) =>
           toChecklistVersionHistoryItem({
             ...it,
-            defects: toHistoryDefects(targetTpl.itemDefectRefs[it.id], memoryDefectCatalog),
+            defects: toHistoryDefects(targetTpl.itemDefectRefs[it.id], checklistMemory.defects),
           }),
         ),
       },
@@ -806,7 +813,7 @@ function switchMemoryChecklistTemplateVersion(
   targetTpl.versionNo = ver.versionNo;
   const restoredRefs: Record<number, ChecklistItemDefectInput[]> = {};
   targetTpl.items = ver.items.map((it, idx) => {
-    const id = ++nextItemId;
+    const id = ++checklistMemory.nextItemId;
     if (it.defects) {
       restoredRefs[id] = it.defects.map((d) => ({ defectId: d.defectId, part: d.part, photoRule: d.photoRule, videoRule: d.videoRule }));
     }
@@ -867,9 +874,10 @@ export async function updateMasterDefectFromChecklist(
   after: MasterDefectCatalogItem;
 } | null> {
   if (!dbConfigured()) {
-    const idx = memoryDefectCatalog.findIndex((d) => d.defectId === input.defectId);
+    const catalog = await demoCatalog();
+    const idx = checklistMemory.defects.findIndex((d) => d.defectId === input.defectId);
     if (idx < 0) return null;
-    const before = structuredClone(memoryDefectCatalog[idx]);
+    const before = structuredClone(checklistMemory.defects[idx]);
     const after: MasterDefectCatalogItem = {
       ...before,
       nameTh: input.nameTh ?? before.nameTh,
@@ -879,7 +887,8 @@ export async function updateMasterDefectFromChecklist(
       requiresValue: input.requiresValue,
       valueHint: input.valueHint,
     };
-    memoryDefectCatalog[idx] = after;
+    checklistMemory.defects[idx] = after;
+    catalog?.fromBuilder(userId);
     return { before, after };
   }
 
@@ -1054,16 +1063,18 @@ export async function assignModelChecklistTemplate(
   },
 ): Promise<{ modelId: number; modelCode: string; templateId: number | null; templateName: string | null } | null> {
   if (!dbConfigured()) {
-    const model = memoryModels.find((m) => m.modelId === input.modelId);
+    const catalog = await demoCatalog();
+    const model = checklistMemory.models.find((m) => m.modelId === input.modelId);
     if (!model) return null;
     if (input.templateId !== null) {
-      const tpl = memoryTemplates.find((t) => t.templateId === input.templateId);
+      const tpl = checklistMemory.templates.find((t) => t.templateId === input.templateId);
       if (!tpl) return null;
       if (input.role === "BOTH" && tpl.role !== "BOTH") return null;
       if (input.role === "QC" && !templateSupportsRole(tpl.role, "QC")) return null;
       if (input.role === "QA" && !templateSupportsRole(tpl.role, "QA")) return null;
       if (input.role === "BOTH" || input.role === "QC") model.templates.QC = tpl.templateId;
       if (input.role === "BOTH" || input.role === "QA") model.templates.QA = tpl.templateId;
+      catalog?.fromBuilder(userId);
       return {
         modelId: model.modelId,
         modelCode: model.modelCode,
@@ -1073,6 +1084,7 @@ export async function assignModelChecklistTemplate(
     }
     if (input.role === "BOTH" || input.role === "QC") model.templates.QC = null;
     if (input.role === "BOTH" || input.role === "QA") model.templates.QA = null;
+    catalog?.fromBuilder(userId);
     return {
       modelId: model.modelId,
       modelCode: model.modelCode,
@@ -1194,6 +1206,7 @@ export async function switchChecklistTemplateVersion(
   itemCount: number;
 } | null> {
   if (!dbConfigured()) {
+    await demoCatalog();
     return switchMemoryChecklistTemplateVersion(input, userMeta);
   }
 
@@ -1348,6 +1361,7 @@ export async function loadModelChecklistPayload(query: {
   role?: TemplateRole;
 }): Promise<ModelChecklistPayload> {
   if (!dbConfigured()) {
+    await demoCatalog();
     return loadMemoryModelChecklistPayload(query);
   }
 
@@ -1425,6 +1439,7 @@ export async function loadModelChecklistPayload(query: {
   `);
 
   if (templatesRes.recordset.length === 0 && modelsRes.recordset.length === 0) {
+    await demoCatalog();
     return loadMemoryModelChecklistPayload(query);
   }
 
@@ -1574,7 +1589,7 @@ export async function loadModelChecklistPayload(query: {
     templates,
     selectedTemplateId: selectedTemplate?.templateId ?? 0,
     models: summaries,
-    selectedModelId: selectedModel.modelId,
+    selectedModelId: selectedModel?.modelId ?? 0,
     role: selectedTemplate?.role ?? role,
     activeVersionNo: selectedTemplate?.versionNo ?? 0,
     overviewRules: parseOverviewRules({
@@ -1606,7 +1621,10 @@ export async function saveModelChecklist(
   modelCode: string;
 } | null> {
   if (!dbConfigured()) {
-    return saveMemoryModelChecklist(input, userMeta);
+    const catalog = await demoCatalog();
+    const result = saveMemoryModelChecklist(input, userMeta);
+    if (result) catalog?.fromBuilder(userId);
+    return result;
   }
 
   const pool = await getPool();
@@ -2039,7 +2057,7 @@ function loadMemoryModelChecklistHistory(query: {
   role: TemplateRole;
 }): ModelChecklistHistoryPayload | null {
   let targetTpl = query.templateId
-    ? memoryTemplates.find((t) => t.templateId === query.templateId)
+    ? checklistMemory.templates.find((t) => t.templateId === query.templateId)
     : undefined;
   const role: TemplateRole = targetTpl ? targetTpl.role : normalizeTemplateRole(query.role, "QC");
   let modelId = query.modelId ?? 0;
@@ -2047,7 +2065,7 @@ function loadMemoryModelChecklistHistory(query: {
   let modelDescription: string | null = null;
 
   if (query.modelId) {
-    const model = memoryModels.find((m) => m.modelId === query.modelId);
+    const model = checklistMemory.models.find((m) => m.modelId === query.modelId);
     if (!model && !targetTpl) return null;
     if (model) {
       modelId = model.modelId;
@@ -2055,7 +2073,7 @@ function loadMemoryModelChecklistHistory(query: {
       modelDescription = model.modelDescription;
       if (!targetTpl) {
         const side: InspectionRole = role === "QA" ? "QA" : "QC";
-        targetTpl = memoryTemplates.find((t) => t.templateId === model.templates[side]);
+        targetTpl = checklistMemory.templates.find((t) => t.templateId === model.templates[side]);
       }
     }
   }
@@ -2080,7 +2098,7 @@ function loadMemoryModelChecklistHistory(query: {
         items: targetTpl.items.map((it) =>
           toChecklistVersionHistoryItem({
             ...it,
-            defects: toHistoryDefects(targetTpl!.itemDefectRefs[it.id], memoryDefectCatalog),
+            defects: toHistoryDefects(targetTpl!.itemDefectRefs[it.id], checklistMemory.defects),
           }),
         ),
       },
@@ -2129,6 +2147,7 @@ export async function loadModelChecklistHistory(query: {
   role: TemplateRole;
 }): Promise<ModelChecklistHistoryPayload | null> {
   if (!dbConfigured()) {
+    await demoCatalog();
     return loadMemoryModelChecklistHistory(query);
   }
 

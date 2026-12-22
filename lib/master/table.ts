@@ -1,5 +1,5 @@
 import "server-only";
-import { dbConfigured } from "@/lib/db/config";
+import { dbConfigured, isDemoMode } from "@/lib/db/config";
 import type { MasterDef } from "./registry";
 import { getMaster, listMaster, poolDb, refOptions, type MasterRow, type RefOption } from "./repo";
 import { MASTER_PAGE_SIZE, type MasterTableValues } from "./table-query";
@@ -31,9 +31,9 @@ export type MasterTableResult = { kind: "loaded"; payload: MasterTablePayload } 
 
 const toItem = (row: MasterRow): MasterRowItem => ({ ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() });
 
-/** Throws the database's own errors; the route turns them into a 503. Master data lives in SQL Server only, so the demo mode answers `no_database`. */
+/** Throws the database's own errors; the route turns them into a 503. */
 export async function loadMasterTable(def: MasterDef, canEdit: boolean, values: MasterTableValues): Promise<MasterTableResult> {
-  if (!dbConfigured()) return { kind: "no_database" };
+  if (!dbConfigured() && !isDemoMode()) return { kind: "no_database" };
   const db = poolDb();
   const level = def.slug === "aql-table" ? (values.level ?? "NORMAL") : values.level;
   const list = await listMaster(db, def, {

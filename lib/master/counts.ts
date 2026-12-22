@@ -1,5 +1,5 @@
 import "server-only";
-import { dbConfigured } from "@/lib/db/config";
+import { dbConfigured, isDemoMode } from "@/lib/db/config";
 import { MASTERS } from "./registry";
 import { masterCounts, poolDb } from "./repo";
 
@@ -16,12 +16,12 @@ export type MasterCountsPayload = { counts: Record<string, MasterCount> };
 
 export type MasterCountsResult = { kind: "counted"; payload: MasterCountsPayload } | { kind: "no_database" };
 
-/** Master data lives in SQL Server only; the demo mode has none. */
+/** Outside explicit mock mode a database is required. */
 export const MASTER_NO_DATABASE = "ยังไม่ได้ตั้งค่าฐานข้อมูล (DB_SERVER) — ข้อมูลหลักต้องใช้ SQL Server";
 
 /** Counts every table of the registry. Throws the database's own errors; the route turns them into a 503. */
 export async function loadMasterCounts(): Promise<MasterCountsResult> {
-  if (!dbConfigured()) return { kind: "no_database" };
+  if (!dbConfigured() && !isDemoMode()) return { kind: "no_database" };
   const db = poolDb();
   const counted = await Promise.all(MASTERS.map((def) => masterCounts(db, def)));
   return { kind: "counted", payload: { counts: Object.fromEntries(MASTERS.map((def, index) => [def.slug, counted[index]])) } };

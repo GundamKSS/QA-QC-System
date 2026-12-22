@@ -1,4 +1,5 @@
 import "server-only";
+import { isDemoMode } from "@/lib/db/config";
 import type { Fields } from "@/lib/api/body";
 import { getPool, sql } from "@/lib/db/pool";
 import { DispatchError, type Side } from "@/lib/delegations/rules";
@@ -14,6 +15,7 @@ type Person = { id: string; name: string; orders: number; done: number; pending:
 
 export async function dispatchOptions(actor: Actor, side: Side, id: number) {
   await requireDispatch(actor, id, side);
+  if (isDemoMode()) return (await import("./memory")).options(actor, side, id);
   const pool = await getPool();
   const [plans, people, rules] = await Promise.all([
     pool.request().query<Plan>(`
@@ -55,10 +57,11 @@ export async function dispatch(actor: Actor, actorName: string, side: Side, id: 
   const { issuerId } = await requireDispatch(actor, id, side);
   const planId = Number(fields.get("planId"));
   const ids = fields.all("inspector");
+  const demo = isDemoMode();
   const qty = ids.map(uid => parseCount(fields.get("qty_" + uid)));
   if (!Number.isSafeInteger(planId) || planId < 1 || fields.text("confirmed") !== "yes" ||
       !ids.length || ids.length > (side === "QA" ? 5 : MAX_ASSIGNEES) || new Set(ids).size !== ids.length ||
-      ids.some(uid => !/^[1-9]\d{0,14}$/.test(uid)) || qty.some(n => n === null || !Number.isInteger(n) || n < 1)) {
+      ids.some(uid => !uid || (!demo && !/^[1-9]\d{0,14}$/.test(uid))) || qty.some(n => n === null || !Number.isInteger(n) || n < 1)) {
     throw new DispatchError("กรุณาตรวจสอบแผน ผู้ตรวจ และจำนวนเครื่อง", 422);
   }
   const detail = { delegationId: id, issuerId, side, planId, assignees: ids, targets: qty };

@@ -65,7 +65,12 @@ describe("app navigation", () => {
 
   it("only enables destinations that have pages", () => {
     for (const path of ["/home", "/more", "/alerts", "/admin/users", "/admin/audit", "/master", "/plans", "/plans/new", "/plans/12", "/plans/12?tab=history", "/plans/12/work-orders/new", "/jobs", "/scan", "/settings", "/qa-queue", "/reports"]) expect(isAvailable(path)).toBe(true);
-    for (const path of ["/plans/plan-001", "/checklists"]) expect(isAvailable(path)).toBe(false);
+    expect(isAvailable("/plans/plan-001")).toBe(false);
+    for (const role of ["MASTERDATA_ADMIN", "PURCHASING", "PM", "MANAGEMENT"] as const) {
+      const tab = bottomTabs([role]).find(item => item.label === "เช็กลิสต์");
+      expect(tab?.href).toBe("/checklists");
+      expect(isAvailable(tab!.href)).toBe(true);
+    }
   });
 
   it("sends the plan and job tabs to the real pages on mobile (docs/16 §0)", () => {

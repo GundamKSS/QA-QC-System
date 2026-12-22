@@ -1,4 +1,5 @@
 import "server-only";
+import { isDemoMode } from "@/lib/db/config";
 import { sql, getPool } from "@/lib/db/pool";
 import type { MasterValue, MasterValues } from "./form";
 import type { MasterDef, RefFilter } from "./registry";
@@ -7,7 +8,7 @@ import { buildCount, buildCounts, buildGet, buildInsert, buildList, buildOptions
 type Record_ = Record<string, unknown>;
 
 /** Runs one built query. The pool in the app; a transaction in the DB test (always rolled back). */
-export type Db = { run(query: Query): Promise<Record_[]> };
+export type Db = { demo?: boolean; run(query: Query): Promise<Record_[]> };
 
 function bind(request: InstanceType<typeof sql.Request>, params: Param[]) {
   for (const param of params) {
@@ -28,6 +29,7 @@ function bind(request: InstanceType<typeof sql.Request>, params: Param[]) {
 
 export function poolDb(): Db {
   return {
+    demo: isDemoMode(),
     async run(query) {
       const pool = await getPool();
       return (await bind(pool.request(), query.params).query<Record_>(query.text)).recordset ?? [];
@@ -74,6 +76,7 @@ function toRow(def: MasterDef, record: Record_): MasterRow {
 }
 
 export async function listMaster(db: Db, def: MasterDef, options: ListOptions = {}) {
+  if (db.demo) return (await import("./memory")).list(def, options);
   // Sequential on purpose: a transaction (DB test) can't run two requests at once.
   const rows = await db.run(buildList(def, options));
   const count = await db.run(buildCount(def, options));
@@ -81,11 +84,13 @@ export async function listMaster(db: Db, def: MasterDef, options: ListOptions = 
 }
 
 export async function getMaster(db: Db, def: MasterDef, id: number): Promise<MasterRow | null> {
+  if (db.demo) return (await import("./memory")).get(def, id);
   const [record] = await db.run(buildGet(def, id));
   return record ? toRow(def, record) : null;
 }
 
 export async function createMaster(db: Db, def: MasterDef, values: MasterValues, by: string | null): Promise<number> {
+  if (db.demo) return (await import("./memory")).write(def, null, values, by);
   const [record] = await db.run(buildInsert(def, values, by));
   const id = Number(record.id);
   if (def.table === "defects") {
@@ -102,6 +107,7 @@ export async function createMaster(db: Db, def: MasterDef, values: MasterValues,
 }
 
 export async function updateMaster(db: Db, def: MasterDef, id: number, values: MasterValues, by: string | null) {
+  if (db.demo) return (await import("./memory")).write(def, id, values, by);
   await db.run(buildUpdate(def, id, values, by));
   if (def.table === "defects") {
     const overall = deriveDefectSeverity(values.severity_puma, values.severity_other);
@@ -119,16 +125,19 @@ export async function updateMaster(db: Db, def: MasterDef, id: number, values: M
 }
 
 export async function setMasterActive(db: Db, def: MasterDef, id: number, active: boolean, by: string | null) {
+  if (db.demo) return (await import("./memory")).toggle(def, id, active, by);
   await db.run(buildSetActive(def, id, active, by));
 }
 
 export type RefOption = { value: number; label: string; isActive: boolean };
 
 export async function refOptions(db: Db, table: string, labelColumn: string, filter?: RefFilter): Promise<RefOption[]> {
+  if (db.demo) return (await import("./memory")).options(table, labelColumn, filter);
   return (await db.run(buildOptions(table, labelColumn, filter))).map((record) => ({ value: Number(record.id), label: String(record.label), isActive: Boolean(record.is_active) }));
 }
 
 export async function masterCounts(db: Db, def: MasterDef) {
+  if (db.demo) return (await import("./memory")).counts(def);
   const [record] = await db.run(buildCounts(def));
   return { total: Number(record?.total ?? 0), active: Number(record?.active ?? 0) };
 }

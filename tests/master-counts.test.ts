@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ dbConfigured: vi.fn(), masterCounts: vi.fn(), poolDb: vi.fn() }));
-vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured }));
+vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured, isDemoMode: () => false }));
 vi.mock("@/lib/master/repo", () => ({ poolDb: mocks.poolDb, masterCounts: mocks.masterCounts }));
 
 import { loadMasterCounts } from "@/lib/master/counts";

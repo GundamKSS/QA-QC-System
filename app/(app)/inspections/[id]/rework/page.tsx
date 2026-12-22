@@ -1,3 +1,4 @@
+import { workQueueHref } from "@/lib/plans/qa-links";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
 import { AppBack } from "@/components/ui/AppBack";
 import { Suspense } from "react";
@@ -31,6 +32,7 @@ async function ReworkRunnerContent({
 }) {
   const user = await requirePageAccess("scan", "/scan");
   const { id } = await params;
+  const queueHref = workQueueHref(user.roles, user.programRole);
 
   let details = null;
   try {
@@ -50,7 +52,7 @@ async function ReworkRunnerContent({
             รายการตรวจนี้อาจได้รับการแก้ไขแล้ว หรือไม่ได้อยู่ในสถานะส่งซ่อม
           </p>
           <div className="pt-2 flex justify-center">
-            <AppBack href="/jobs">กลับไปที่งานของฉัน</AppBack>
+            <AppBack href={queueHref}>กลับหน้ารวมงาน</AppBack>
           </div>
         </div>
       </div>
@@ -60,6 +62,7 @@ async function ReworkRunnerContent({
   return (
     <ReworkRunnerView
       details={details}
+      queueHref={queueHref}
       inspectorName={user.fullName || user.employeeCode}
     />
   );

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ getCurrentUser: vi.fn(), dbConfigured: vi.fn(), masterCounts: vi.fn(), poolDb: vi.fn() }));
 vi.mock("@/lib/auth/dal", () => ({ getCurrentUser: mocks.getCurrentUser }));
-vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured }));
+vi.mock("@/lib/db/config", () => ({ dbConfigured: mocks.dbConfigured, isDemoMode: () => false }));
 vi.mock("@/lib/master/repo", () => ({ poolDb: mocks.poolDb, masterCounts: mocks.masterCounts }));
 
 import { GET } from "@/app/api/master/route";

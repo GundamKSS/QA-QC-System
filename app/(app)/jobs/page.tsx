@@ -1,4 +1,6 @@
+import { workQueueHref } from "@/lib/plans/qa-links";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { JobsView } from "@/components/jobs/JobsView";
 import { requirePageAccess } from "@/lib/auth/dal";
@@ -23,5 +25,12 @@ export default function JobsPage({ searchParams }: { searchParams: Promise<Searc
 async function Jobs({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requirePageAccess("jobs", "/jobs");
   const { view, notification } = await searchParams;
+  // Bookmarks and older notifications may still point QA staff at the QC list.
+  if (workQueueHref(user.roles, user.programRole) === "/qa-queue") {
+    const query = new URLSearchParams();
+    if (view === "mine" || view === "all") query.set("view", view);
+    if (typeof notification === "string") query.set("notification", notification);
+    redirect(query.size ? `/qa-queue?${query}` : "/qa-queue");
+  }
   return <JobsView isHead={user.roles.includes("QC_HEAD") || user.roles.includes("ADMIN")} view={jobsView(user.roles, view)} notification={typeof notification === "string" ? notification : null} />;
 }

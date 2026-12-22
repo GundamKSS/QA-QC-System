@@ -1,3 +1,4 @@
+import { workQueueHref } from "@/lib/plans/qa-links";
 import type { ProgramRole, Role } from "@/lib/auth/types";
 import { masterBySlug } from "@/lib/master/registry";
 import { bottomTabs, isActive, sidebarSections } from "@/components/shell/nav";
@@ -7,7 +8,7 @@ export type BackTarget = {
   label: string;
 };
 
-const WORKSPACE_PATH = /^\/(?:home|reports|plans|jobs|history|master|qa-queue|alerts|inspections|more|scan|admin|settings)(?:\/|$)/;
+const WORKSPACE_PATH = /^\/(?:home|checklists|reports|plans|jobs|history|master|qa-queue|alerts|inspections|more|scan|admin|settings)(?:\/|$)/;
 
 /** Skip query/hash changes on the current screen, but stop at an auth or non-workspace page. */
 export function previousWorkspaceEntry<T extends { key: string; index: number; url: string | null }>(
@@ -28,6 +29,7 @@ export function previousWorkspaceEntry<T extends { key: string; index: number; u
 /** Title of the current place, taken from the same nav data as the tabs and sidebar. */
 export function pageTitle(pathname: string, roles: Role[], programRole?: ProgramRole): string {
   if (/^\/inspections\/[^/]+\/correction$/i.test(pathname)) return "แก้ไขเช็กลิสต์ QC";
+  if (pathname === "/checklists") return "เช็กลิสต์";
   const items = [
     ...bottomTabs(roles, programRole),
     ...sidebarSections(roles, programRole).flatMap((section) => section.items),
@@ -51,7 +53,7 @@ export function masterPageTitle(pathname: string): string | undefined {
 }
 
 /** Fallback for the global Dynamic Island when there is no previous workspace screen. */
-export function getBackTarget(pathname: string): BackTarget | null {
+export function getBackTarget(pathname: string, roles: readonly Role[] = [], programRole?: ProgramRole): BackTarget | null {
   if (pathname === "/home" || pathname === "/" || pathname === "/login" || pathname === "/change-password") {
     return null;
   }
@@ -82,6 +84,7 @@ export function getBackTarget(pathname: string): BackTarget | null {
     return { href: "/plans", label: "รายการแผน" };
   }
   if (/^\/inspections\/[^/]+\/rework$/i.test(pathname)) {
+    if (workQueueHref(roles, programRole) === "/qa-queue") return { href: "/qa-queue", label: "คิว QA" };
     return { href: "/jobs", label: "งานของฉัน" };
   }
 

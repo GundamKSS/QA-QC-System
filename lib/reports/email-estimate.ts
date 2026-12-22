@@ -1,4 +1,5 @@
 import "server-only";
+import { isDemoMode } from "@/lib/db/config";
 import { getPool, sql } from "@/lib/db/pool";
 import { MAX_EMAIL_PLANS, type ReportEmailPlanSizeEstimate } from "@/lib/reports/email";
 
@@ -14,6 +15,21 @@ export async function loadReportEmailSizeEstimates(
   ).slice(0, MAX_EMAIL_PLANS);
 
   if (uniqueIds.length === 0) return [];
+
+  if (isDemoMode()) {
+    const { overview, details } = await import("./memory");
+    return uniqueIds.flatMap(planId => {
+      const report = overview(planId);
+      const data = details(planId);
+      if (!report || !data) return [];
+      const photos = [...data.unitPhotos ?? [], ...data.defectPhotos];
+      return [{
+        planId, planNo: report.plan.planNo, defectCount: report.defectBreakdown.length,
+        unitCount: data.inspectedUnits.length, photoCount: photos.length,
+        photoBytes: photos.reduce((bytes, photo) => bytes + Buffer.byteLength(photo.uri.split(",")[1] ?? "", "base64"), 0),
+      }];
+    });
+  }
 
   const pool = await getPool();
   const req = pool.request();

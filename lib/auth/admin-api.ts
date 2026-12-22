@@ -39,8 +39,8 @@ export type AdminContext = {
  * and the user store with the PIN pepper. Which actions that actor may take is decided by
  * `local-admin` (Admin does all; a QC Head only unlocks QC inspectors), answered as 403.
  */
-export async function adminContext(request: Request): Promise<AdminContext | { response: Response }> {
-  const guard = await guardApi(request, { page: "users", returnTo: "/admin/users" });
+export async function adminContext(request: Request, page: "users" | "pin-unlock" = "users"): Promise<AdminContext | { response: Response }> {
+  const guard = await guardApi(request, { page, returnTo: "/admin/users" });
   if ("response" in guard) return guard;
   const pepper = pinPepper();
   if (!pepper) return { response: apiError(503, "ยังไม่ได้ตั้งค่า PIN_PEPPER บนเซิร์ฟเวอร์ — สร้างผู้ใช้หน้างานไม่ได้") };

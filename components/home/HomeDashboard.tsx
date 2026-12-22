@@ -6,6 +6,7 @@ import { ChevronRightIcon, JobsIcon, PlansIcon, SearchIcon, WarningIcon } from "
 import { LoadError } from "@/components/feedback/LoadError";
 import { ChecklistBadge, Deadline, ProgressBadge, planProgress, QcBar } from "@/components/plans/PlanBits";
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
+import type { IslandLink } from "@/components/shell/island-links";
 import { ShellLink } from "@/components/shell/ShellLink";
 import type { HomeDashboardPayload } from "@/lib/plans/home";
 import { HOME_RECENT_LIMIT } from "@/lib/plans/home-query";
@@ -17,6 +18,7 @@ const cardClass = "app-panel rounded-panel border border-carbon-700/80 bg-carbon
 type Props = {
   /** The search words of the recent-plans table, from `?q=` (parsed by the page). */
   query: string;
+  links: IslandLink[];
   /** QC Head, QA Head, Admin: the recent plans and the nearest deadlines come with the totals. Other roles get the totals only. */
   seesPlans: boolean;
 };
@@ -27,7 +29,7 @@ type Props = {
  * The two grids are always there (as placeholders until the data comes), so nothing jumps when it does — and
  * they are separate top-level pieces, as before, because `.home-enter` staggers its direct children.
  */
-export function HomeDashboard({ query, seesPlans }: Props) {
+export function HomeDashboard({ query, seesPlans, links }: Props) {
   const { collapse } = useDynamicIslandActions();
   const { data, loading, error, reload } = useHomeDashboard(query);
   if (!data && error) return <LoadError message={error} onRetry={reload} />;
@@ -49,11 +51,7 @@ export function HomeDashboard({ query, seesPlans }: Props) {
             : undefined
         }
         hideExpandButton
-        primaryAction={
-          seesPlans
-            ? { label: "เปิดแผน", shortLabel: "เปิดแผน", href: "/plans/new", icon: "plus" }
-            : { label: "ใบงาน", shortLabel: "ใบงาน", href: "/jobs", icon: "arrow" }
-        }
+        primaryAction={links[0]}
         expandedContent={
           <div className="space-y-2.5 text-xs">
             {summary && (
@@ -69,38 +67,18 @@ export function HomeDashboard({ query, seesPlans }: Props) {
                 )}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {seesPlans && (
+            {links.length > 1 && <div className="flex flex-wrap items-center gap-1.5">
+              {links.slice(1).map(link => (
                 <ShellLink
-                  href="/plans"
+                  key={link.href}
+                  href={link.href}
                   onClick={collapse}
                   className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
                 >
-                  รายการแผน →
+                  {link.label} →
                 </ShellLink>
-              )}
-              <ShellLink
-                href="/reports"
-                onClick={collapse}
-                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
-              >
-                รายงานผลตรวจ →
-              </ShellLink>
-              <ShellLink
-                href="/qa-queue"
-                onClick={collapse}
-                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
-              >
-                คิวสุ่ม QA →
-              </ShellLink>
-              <ShellLink
-                href="/jobs"
-                onClick={collapse}
-                className="rounded-full border border-carbon-700/60 bg-carbon-900/45 px-3 py-1 text-[11px] font-medium text-ti-200 hover:border-ember-500/50 hover:text-ember-500"
-              >
-                ใบงาน →
-              </ShellLink>
-            </div>
+              ))}
+            </div>}
           </div>
         }
       />

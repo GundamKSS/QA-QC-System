@@ -49,7 +49,7 @@ export function Delegations() {
   return <main className="mx-auto w-full max-w-3xl space-y-4 p-4 text-sm text-ti-200 sm:p-6">
     <AppBack href="/home">หน้าหลัก</AppBack>
     <h1 className="text-xl font-semibold text-ti-50">มอบหมายสิทธิ์ชั่วคราว</h1>
-    <p>เปิดและจ่ายใบงานครั้งแรกได้ รวมถึงจ่ายให้ตัวเองได้ หากบันทึกผิดให้ติดต่อ Admin พร้อมแจ้งเลขใบงาน</p>
+    <p>จ่ายงานได้หลายใบในช่วงที่มีสิทธิ์ รวมถึงจ่ายให้ตัวเองได้ แต่ละใบจ่ายได้ครั้งเดียว หากบันทึกผิดให้ติดต่อ Admin พร้อมแจ้งเลขใบงาน</p>
     {error && <LoadError message={error} onRetry={reload} />}
     {/* Keep drafts mounted through a failed poll, but don't expose stale permissions during retry. */}
     <div className="space-y-4" hidden={!!error || loading} inert={!!error || loading}>

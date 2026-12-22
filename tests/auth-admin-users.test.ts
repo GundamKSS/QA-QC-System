@@ -39,7 +39,7 @@ describe("loadLocalUsers", () => {
     seed(store);
     const payload = await loadLocalUsers(store, ["QC_HEAD"]);
     expect(payload.canManage).toBe(false);
-    expect(payload.users.map((user) => [user.employeeCode, user.canUnlock])).toEqual([["F0001", true], ["F0002", false]]);
+    expect(payload.users.map((user) => [user.employeeCode, user.canUnlock])).toEqual([["F0001", true]]);
   });
 
   it("a QA Head manages nothing and may unlock only QA inspectors", async () => {
@@ -47,7 +47,17 @@ describe("loadLocalUsers", () => {
     seed(store);
     const payload = await loadLocalUsers(store, ["QA_HEAD"]);
     expect(payload.canManage).toBe(false);
-    expect(payload.users.map((user) => [user.employeeCode, user.canUnlock])).toEqual([["F0001", false], ["F0002", true]]);
+    expect(payload.users.map((user) => [user.employeeCode, user.canUnlock])).toEqual([["F0002", true]]);
+  });
+
+  it("limits heads to locked team members and omits contact and account history", async () => {
+    const store = createMemoryLocalStore();
+    seed(store);
+    const result = await loadLocalUsers(store, ["QC_HEAD"]);
+    expect(result.users).toEqual([{ id: "1", employeeCode: "F0001", fullName: "สมชาย", roles: ["QC_INSPECTOR"], pinLocked: true, canUnlock: true }]);
+    await store.unlockPin("1", "42");
+    expect((await loadLocalUsers(store, ["QC_HEAD"])).users).toEqual([]);
+    expect((await loadLocalUsers(store, [], "ADMIN")).users).toHaveLength(2);
   });
 
   it("gives no unlock right to a role that may not even open the page", async () => {

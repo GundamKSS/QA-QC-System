@@ -77,7 +77,7 @@ describe("POST /api/auth/change-pin", () => {
     ["pin_mismatch", 422, "PIN ใหม่ทั้งสองช่องไม่ตรงกัน"],
     ["pin_same", 422, "PIN ใหม่ต้องไม่เหมือน PIN เดิม"],
     ["pin_format", 422, "PIN ต้องเป็นตัวเลข 6 หลัก ไม่ซ้ำกันทั้งหมด และไม่เรียงต่อกัน (เช่น 111111, 123456)"],
-    ["pin_locked", 423, "PIN ถูกล็อก ติดต่อ Admin หรือหัวหน้า QC เพื่อปลดล็อก"],
+    ["pin_locked", 423, "PIN ถูกล็อก ติดต่อหัวหน้า QC หรือ QA ของทีมคุณ หรือ Admin เพื่อปลดล็อก"],
     ["not_found", 404, "ไม่พบผู้ใช้นี้"],
   ])("maps %s to HTTP %i with the Thai message and no audit row", async (error, status, message) => {
     mocks.changeOwnPin.mockResolvedValue({ ok: false, error });

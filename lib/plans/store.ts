@@ -1,3 +1,6 @@
+import type { ValidatedDefectSummaryInput } from "@/lib/reports/metrics";
+import type { ReturnedCorrectionFlag } from "@/lib/reports/workflow-rules";
+import type { AqlLevel, AqlRuleRow } from "@/lib/qa/aql";
 import {
   callInError, canOpenWorkOrder, DEADLINE_SOON_DAYS, DEFAULT_QC_DEADLINE_DAYS, DEFAULT_QC_PERCENT, failsWhenSettled, formatPlanNo, formatWorkOrderNo, lotSettled, minCallIn,
   newSerials, OPEN_WORK_ORDER_STATUSES, planWorkOrder, thaiToday, workOrderBlock, type CallInError, type PlanSort, type PlanStatus, type WorkOrderStatus,
@@ -354,13 +357,14 @@ export function createMemoryPlanStore(
 
   const openCount = (userId: string) => workOrders.filter((wo) => OPEN_WORK_ORDER_STATUSES.includes(wo.status) && wo.assigneeIds.includes(userId)).length;
   const unavailable = (ids: readonly string[]) => ids.filter((id) => !inspectors.get(id)?.isActive);
+  const qaInspectors = new Map<string, Inspector>();
   const toWorkOrder = ({ assigneeIds, assigneeTargets, assignedAt, ...wo }: StoredWorkOrder): WorkOrder => ({
     ...wo,
     assignees: assigneeIds.map((userId, index) => ({
       slot: index + 1,
       userId,
-      name: inspectors.get(userId)?.name ?? userId,
-      code: inspectors.get(userId)?.code ?? "",
+      name: (wo.type === "QA" ? qaInspectors : inspectors).get(userId)?.name ?? userId,
+      code: (wo.type === "QA" ? qaInspectors : inspectors).get(userId)?.code ?? "",
       targetQty: assigneeTargets?.[index] ?? null,
       assignedAt: assignedAt?.[index] ?? wo.createdAt.toISOString(),
     })),
@@ -370,7 +374,20 @@ export function createMemoryPlanStore(
     a.calledDate.localeCompare(b.calledDate) ||
     a.seq - b.seq;
 
+  // Shared with the in-memory QA and report services. Never returned by the SQL adapter.
+  const demo = {
+    plans, workOrders, models, vendors, inspectors, docs, vendorName, toWorkOrder,
+    dispatchRequests: new Set<string>(),
+    qaInspectors,
+    levels: new Map<number, AqlLevel>(),
+    masterModels: undefined as Map<number, import("@/lib/master/repo").MasterRow> | undefined,
+    aqlRules: undefined as AqlRuleRow[] | undefined,
+    modelDefaults: new Map<number, AqlLevel>(),
+    summaries: new Map<number, Map<number, ValidatedDefectSummaryInput>>(),
+    returns: new Map<string, ReturnedCorrectionFlag>(),
+  };
   const store: PlanStore & {
+    demo: typeof demo;
     history: typeof history;
     setQcPercent(percent: number): void;
     /** Tests: deactivate someone, or record results on a work order. */
@@ -379,7 +396,7 @@ export function createMemoryPlanStore(
     /** Tests: move a work order to SUBMITTED / CLOSED without the inspection module. */
     setStatus(workOrderId: string, status: WorkOrderStatus): void;
   } = {
-    history,
+    demo, history,
     setStatus(workOrderId, status) {
       const wo = workOrders.find((item) => item.id === workOrderId);
       if (wo) wo.status = status;
@@ -666,9 +683,14 @@ export function createMemoryPlanStore(
         .sort((a, b) => a.name.localeCompare(b.name));
     },
     async openWorkOrder(input) {
+      const delegated = input.dispatch && await (await import("@/lib/delegations/memory")).authorize(input.by, "QC", input.dispatch.grantId);
       const plan = plans.find((item) => item.id === input.planId);
       if (!plan) return { kind: "plan_not_found" };
       if (!canOpenWorkOrder(plan.status)) return { kind: "plan_closed", status: plan.status };
+      if (input.dispatch && (demo.dispatchRequests.has(input.dispatch.requestId.toLowerCase()) ||
+          !["OPEN","ASSIGNED","QC_IN_PROGRESS","QC_REVIEW"].includes(plan.status))) {
+        return { kind: "plan_closed", status: plan.status };
+      }
       const seq = Math.max(0, ...workOrders.filter((wo) => wo.planId === plan.id).map((wo) => wo.seq)) + 1;
       const lot = { lotQty: plan.lotQty, lotCalledTotal: plan.lotCalledTotal, qcRequired: plan.qcRequired, qcDoneBefore: plan.qcDoneTotal, nextSeq: seq };
       const error = callInError({ ...lot, calledQty: input.calledQty });
@@ -679,6 +701,7 @@ export function createMemoryPlanStore(
       const { type, need } = planWorkOrder({ calledQty: input.calledQty, qcRequired: plan.qcRequired, qcDoneBefore: plan.qcDoneTotal });
       if (type === "QC" && input.assigneeIds.length > input.calledQty) return { kind: "more_people_than_units" };
       const wo: StoredWorkOrder = {
+        ...(delegated && { delegatedBy: delegated.name }),
         id: `wo-${workOrders.length + 1}`,
         planId: plan.id,
         seq,
@@ -695,6 +718,7 @@ export function createMemoryPlanStore(
         assigneeTargets: input.assigneeTargets ? [...input.assigneeTargets] : undefined,
         createdAt: new Date(),
       };
+      if (input.dispatch) demo.dispatchRequests.add(input.dispatch.requestId.toLowerCase());
       workOrders.push(wo);
       plan.lotCalledTotal += input.calledQty;
       plan.responsibleQcId ??= input.assigneeIds[0];
@@ -761,6 +785,7 @@ export function createMemoryPlanStore(
     },
     async setAssignees(id, change) {
       const wo = workOrders.find((item) => item.id === id);
+      if (wo?.delegatedBy) await (await import("@/lib/delegations/memory")).checkAdmin(change.by);
       if (!wo) return { kind: "not_found" };
       if (workOrderBlock(wo, "assignees")) return { kind: "locked" };
       const missing = unavailable(change.assigneeIds.filter((userId) => !wo.assigneeIds.includes(userId)));
@@ -775,6 +800,7 @@ export function createMemoryPlanStore(
     },
     async cancelWorkOrder(id, change) {
       const wo = workOrders.find((item) => item.id === id);
+      if (wo?.delegatedBy) await (await import("@/lib/delegations/memory")).checkAdmin(change.by);
       if (!wo) return { kind: "not_found" };
       const block = workOrderBlock(wo, "cancel");
       if (block) return { kind: "locked", block };

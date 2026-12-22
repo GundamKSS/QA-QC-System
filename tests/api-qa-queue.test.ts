@@ -52,6 +52,20 @@ describe("/api/qa-queue", () => {
     expect(res.status).toBe(403);
   });
 
+  it.each([
+    { roles: ["QA_INSPECTOR"], isHead: false },
+    { roles: ["QA_HEAD"], isHead: true },
+    { roles: ["ADMIN"], isHead: true },
+    { roles: ["QA_HEAD", "QA_INSPECTOR"], isHead: true },
+  ])("GET derives the queue scope from the signed-in roles $roles", async ({ roles, isHead }) => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qaInspector, roles });
+    mocks.resolveActorId.mockResolvedValue("22");
+    mocks.loadQaQueueData.mockResolvedValue({ queue: [] });
+    const res = await GET(new Request("http://localhost:3000/api/qa-queue?view=all&me=21&isHead=true"));
+    expect(res.status).toBe(200);
+    expect(mocks.loadQaQueueData).toHaveBeenCalledWith({ me: "22", isHead });
+  });
+
   it("GET returns queue payload with AQL and QA work order info", async () => {
     mocks.loadQaQueueData.mockResolvedValue({
       queue: [

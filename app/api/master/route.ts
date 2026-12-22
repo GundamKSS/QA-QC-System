@@ -5,8 +5,7 @@ import { loadMasterCounts, MASTER_NO_DATABASE } from "@/lib/master/counts";
 
 /**
  * ข้อมูลหลัก: how many rows each master table has (`{ counts: { <slug>: { total, active } } }`) for the cards of
- * `/master`. Anyone who may open the page may read it. Without a database (demo mode) the answer is a 503 with
- * the sentence the page used to show. Reads only, so no origin check.
+ * `/master`. Anyone who may open the page may read it. Explicit mock mode shares the in-memory catalog with plan entry. Reads only, so no origin check.
  */
 export async function GET(request: Request) {
   const guard = await guardApi(request, { page: "master", returnTo: "/master" });

@@ -247,7 +247,7 @@ export const loginCopy = {
   locked: (unlockAt: string) => `บัญชีถูกล็อกชั่วคราว — ลองใหม่ได้เวลา ${unlockAt} หรือติดต่อ Admin`,
   lockedButton: (remaining: string) => `ลองใหม่ได้ในอีก ${remaining}`,
   /** Field user's PIN locked (docs/12): no timer — someone has to unlock it. */
-  pinLocked: "PIN ถูกล็อกเพราะใส่ผิดหลายครั้ง — ติดต่อ Admin หรือหัวหน้า QC เพื่อปลดล็อก",
+  pinLocked: "PIN ถูกล็อกเพราะใส่ผิดหลายครั้ง — ติดต่อหัวหน้า QC หรือ QA ของทีมคุณ หรือ Admin เพื่อปลดล็อก",
   disabled: "บัญชีนี้ถูกปิดการใช้งาน ติดต่อผู้ดูแลระบบ (Admin)",
   forbidden: (programCode = "PRG003") =>
     `คุณไม่มีสิทธิ์เข้าใช้งานโปรแกรมนี้ (${programCode}) กรุณาติดต่อผู้ดูแลระบบ`,
