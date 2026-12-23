@@ -3,6 +3,7 @@ import { guardApi } from "@/lib/api/guard";
 import { apiData, apiError } from "@/lib/api/response";
 import { canAccessPage } from "@/lib/auth/page-access";
 import { PLAN_NOT_FOUND, planIdOf } from "@/lib/plans/api";
+import { isQaOnlyPlanReader, QA_FORBIDDEN_PLAN_MESSAGE } from "@/lib/plans/qa-access";
 import { loadWorkOrderList } from "@/lib/plans/work-order-list";
 
 /**
@@ -16,11 +17,17 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if ("response" in guard) return guard.response;
   if (planId === null) return apiError(404, PLAN_NOT_FOUND);
   try {
-    const result = await loadWorkOrderList(planId, canAccessPage(guard.user.roles, "work-order"));
-    if (result.kind === "loaded" && !guard.user.roles.includes("ADMIN")) {
+    const canManage = canAccessPage(guard.user.roles, "work-order", guard.user.programRole);
+    const restrictToQa = isQaOnlyPlanReader(guard.user.roles);
+    const result = restrictToQa
+      ? await loadWorkOrderList(planId, canManage, { restrictToQa: true })
+      : await loadWorkOrderList(planId, canManage);
+    if (result.kind === "not_found") return apiError(404, PLAN_NOT_FOUND);
+    if (result.kind === "forbidden") return apiError(403, QA_FORBIDDEN_PLAN_MESSAGE);
+    if (!guard.user.roles.includes("ADMIN")) {
       for (const order of result.payload.workOrders) if (order.delegatedBy) order.correctionLocked = true;
     }
-    return result.kind === "loaded" ? apiData(result.payload) : apiError(404, PLAN_NOT_FOUND);
+    return apiData(result.payload);
   } catch (error) {
     return dbFailure(error, "work order list");
   }

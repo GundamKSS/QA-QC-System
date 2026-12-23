@@ -50,7 +50,7 @@ async function Plans({ searchParams }: { searchParams: Promise<SearchParams> }) 
     !user.roles.includes("ADMIN");
 
   if (isQcOnlyHead) {
-    return <PlanList canOpen={canAccessPage(user.roles, "plan-open")} values={values} />;
+    return <PlanList canOpen={canAccessPage(user.roles, "plan-open", user.programRole)} values={values} />;
   }
 
   const activeTab = tabParam === "qa" ? "qa" : "qc";
@@ -88,7 +88,7 @@ async function Plans({ searchParams }: { searchParams: Promise<SearchParams> }) 
       {activeTab === "qa" ? (
         <QaPlanListView />
       ) : (
-        <PlanList canOpen={canAccessPage(user.roles, "plan-open")} values={values} />
+        <PlanList canOpen={canAccessPage(user.roles, "plan-open", user.programRole)} values={values} />
       )}
     </div>
   );

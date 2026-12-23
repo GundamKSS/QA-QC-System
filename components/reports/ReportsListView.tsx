@@ -854,7 +854,7 @@ export function ReportsListView() {
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden overflow-x-auto rounded-panel border border-carbon-700 bg-carbon-800/90 shadow md:block">
+          <div className="app-panel hidden overflow-x-auto rounded-panel border border-carbon-700 bg-carbon-800/90 shadow md:block">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-carbon-700 bg-carbon-900/60 text-ti-300">
                 <tr>

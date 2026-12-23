@@ -1,6 +1,7 @@
 import "server-only";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 import type { InspectorProgress, PendingReworkItem } from "@/lib/inspections/types";
+import { isActiveQaWorkOrder, isQaVisiblePlan } from "./qa-access";
 import { getPlanStore } from "./runtime";
 import type { Inspector, WorkOrder } from "./store";
 
@@ -29,7 +30,10 @@ export type WorkOrderListPayload = {
   inspectors: Inspector[];
 };
 
-export type WorkOrderListResult = { kind: "not_found" } | { kind: "loaded"; payload: WorkOrderListPayload };
+export type WorkOrderListResult =
+  | { kind: "not_found" }
+  | { kind: "forbidden" }
+  | { kind: "loaded"; payload: WorkOrderListPayload };
 
 const toRow = (wo: WorkOrder, reworkCount = 0, progress?: Map<string, InspectorProgress>): WorkOrderRow => ({
   ...(wo.delegatedBy && { delegatedBy: wo.delegatedBy }),
@@ -51,11 +55,25 @@ const toRow = (wo: WorkOrder, reworkCount = 0, progress?: Map<string, InspectorP
 });
 
 /** Throws the database's own errors; the route turns them into a 503. */
-export async function loadWorkOrderList(planId: number, canManage: boolean): Promise<WorkOrderListResult> {
+export async function loadWorkOrderList(
+  planId: number,
+  canManage: boolean,
+  options?: { restrictToQa?: boolean },
+): Promise<WorkOrderListResult> {
   const store = getPlanStore();
   const plan = await store.getPlan(planId);
   if (!plan) return { kind: "not_found" };
   const orders = await store.workOrdersOf(plan.id);
+  if (
+    options?.restrictToQa &&
+    !isQaVisiblePlan({
+      status: plan.status,
+      qaAcceptedAt: plan.qaAcceptedAt,
+      hasActiveQaWorkOrder: orders.some(isActiveQaWorkOrder),
+    })
+  ) {
+    return { kind: "forbidden" };
+  }
   const workOrders = orders.filter((wo) =>
     !(plan.status === "QC_REVIEW" && wo.type === "QA" && wo.status === "CLOSED" && wo.qtyDone === 0),
   );

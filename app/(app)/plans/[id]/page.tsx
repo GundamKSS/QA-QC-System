@@ -32,8 +32,8 @@ async function Plan({ params, searchParams }: { params: Promise<{ id: string }>;
     <PlanDetailView
       planId={Number(id)}
       {...parsePlanDetailQuery(await searchParams)}
-      canEdit={canAccessPage(user.roles, "plan-open")}
-      canManageWork={canAccessPage(user.roles, "work-order")}
+      canEdit={canAccessPage(user.roles, "plan-open", user.programRole)}
+      canManageWork={canAccessPage(user.roles, "work-order", user.programRole)}
       canCorrectInspection={dbConfigured() && canCorrectQcInspection(user)}
       isHead={isQcHeadOrAdmin}
       canRecall={user.roles.includes("QC_HEAD")}

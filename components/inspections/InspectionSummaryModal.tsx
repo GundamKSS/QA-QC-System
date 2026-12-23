@@ -112,7 +112,7 @@ export function InspectionSummaryModal({
             isPass
               ? "border-pass/60 bg-pass/10"
               : isConcession
-              ? "border-amber-500/60 bg-amber-950/20"
+              ? "border-amber-500/50 bg-amber-500/10"
               : "border-fail/60 bg-fail/10"
           }`}
         >

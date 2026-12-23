@@ -41,7 +41,7 @@ function Rows({ data, values, isHead, loading }: { data: HistoryPayload; values:
   return (
     // While a new filter or page loads, the rows and the page links stay as they were (dimmed) instead of blanking.
     <div aria-busy={loading} className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}>
-      {view === "mine" && !me && <p role="alert" className="text-sm text-red-300">ไม่พบบัญชีของคุณในฐานข้อมูล QA & QC System — กรุณาออกจากระบบแล้วเข้าใหม่</p>}
+      {view === "mine" && !me && <p role="alert" className="text-sm text-red-300">ไม่พบบัญชีของคุณในระบบ — ออกจากระบบแล้วเข้าใหม่</p>}
       {rows.length === 0 ? (
         <p className="rounded-panel border border-dashed border-carbon-600 p-5 text-sm text-ti-400">ยังไม่มีประวัติในช่วงนี้</p>
       ) : (
@@ -80,7 +80,7 @@ function Row({ job, me, href }: { job: HistoryItem; me: string | null; href: str
     </>
   );
   return (
-    <li className={`rounded-panel border border-carbon-700 bg-carbon-800 p-4 ${cancelled ? "opacity-80" : ""}`}>
+    <li className={`app-panel rounded-panel border border-carbon-700 bg-carbon-800 p-4 ${cancelled ? "opacity-80" : ""}`}>
       {href ? <Link href={href} className="block space-y-2 hover:opacity-90">{body}</Link> : <div className="space-y-2">{body}</div>}
     </li>
   );

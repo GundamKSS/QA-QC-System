@@ -616,10 +616,10 @@ function FailedUnitsBox({
         onReload();
       } else {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        setReturnError(body?.error || "ส่งให้ QC แก้ไขไม่สำเร็จ กรุณาลองอีกครั้ง");
+        setReturnError(body?.error || "ส่งให้ QC แก้ไม่สำเร็จ ลองอีกครั้ง");
       }
     } catch {
-      setReturnError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองอีกครั้ง");
+      setReturnError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setSendingId(null);
     }
@@ -928,7 +928,7 @@ function QueueCard({
         ) : isCompleted ? (
           <Link
             href={`/plans/${item.id}?tab=inspections`}
-            className="flex h-11 w-full items-center justify-center rounded-control border border-emerald-500/30 bg-emerald-950/20 font-medium text-xs sm:text-sm text-emerald-300 hover:border-emerald-500/50 transition-colors"
+            className="flex h-11 w-full items-center justify-center rounded-control border border-pass/40 bg-pass/10 font-medium text-xs sm:text-sm text-pass hover:border-pass/60 transition-colors"
           >
             ยืนยันผลตรวจแล้ว ({item.qaDoneTotal}/{item.qaRequired}) · ดูผลตรวจ
           </Link>
@@ -979,7 +979,7 @@ function QueueCard({
           <button
             type="button"
             disabled
-            className="h-11 w-full rounded-control border border-emerald-500/30 bg-emerald-950/20 font-medium text-xs sm:text-sm text-emerald-300 cursor-not-allowed opacity-90"
+            className="h-11 w-full rounded-control border border-pass/40 bg-pass/10 font-medium text-xs sm:text-sm text-pass cursor-not-allowed opacity-90"
           >
             คุณตรวจครบตามยอดที่ได้รับมอบหมายแล้ว
           </button>
@@ -992,7 +992,7 @@ function QueueCard({
         ) : !myAssignee ? (
           <div className="rounded-control border border-carbon-700 bg-carbon-900/60 p-2.5 text-center text-xs text-ti-400">
             {item.assignees.length > 0
-              ? `รอผู้ตรวจ QA ดำเนินการ (${item.assignees.map((p) => p.name).join(", ")})`
+              ? `รอ QA (${item.assignees.map((p) => p.name).join(", ")})`
               : "รอหัวหน้า QA จ่ายงานให้ผู้ตรวจ QA"}
           </div>
         ) : (

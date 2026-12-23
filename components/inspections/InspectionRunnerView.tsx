@@ -306,7 +306,7 @@ export function InspectionRunnerView({
           }
         }
       } catch {
-        if (!cancelled) setServerDraftLoadError("ยังโหลดฉบับร่างจากเซิร์ฟเวอร์ไม่ได้ กรุณาลองอีกครั้งเพื่อรับผลตรวจล่าสุด");
+        if (!cancelled) setServerDraftLoadError("โหลดฉบับร่างจากเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
       }
     }
 
@@ -519,9 +519,9 @@ export function InspectionRunnerView({
       if (ok || seq !== draftSaveSeqRef.current) return;
       const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
       if (serverSyncSupported && isOnline) {
-        setBlockMessage("บันทึกฉบับร่างลงเครื่องไม่สำเร็จ ระบบจะซิงค์ขึ้นเซิร์ฟเวอร์แทน กรุณาอย่าเพิ่งปิดหน้านี้");
+        setBlockMessage("บันทึกร่างลงเครื่องไม่สำเร็จ ระบบกำลังซิงค์ขึ้นเซิร์ฟเวอร์ อย่าเพิ่งปิดหน้านี้");
       } else {
-        setBlockMessage("บันทึกฉบับร่างไม่สำเร็จ พื้นที่บนอุปกรณ์อาจเต็ม กรุณาอย่าเพิ่งปิดหน้านี้");
+        setBlockMessage("บันทึกร่างไม่สำเร็จ พื้นที่เครื่องอาจเต็ม อย่าเพิ่งปิดหน้านี้");
       }
     });
     scheduleServerDraftSync(stamped, latestUnitPhotosRef.current, { immediate: options?.syncNow });
@@ -621,7 +621,7 @@ export function InspectionRunnerView({
         }
       }
     } catch {
-      setTemplateSyncError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่ออัปเดตแบบตรวจได้ กรุณาลองอีกครั้ง");
+      setTemplateSyncError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setIsSyncingTemplate(false);
     }
@@ -663,7 +663,7 @@ export function InspectionRunnerView({
         setTemplateSyncError(res.message);
       }
     } catch {
-      setTemplateSyncError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อเปลี่ยนเทมเพลตได้ กรุณาลองอีกครั้ง");
+      setTemplateSyncError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setIsSyncingTemplate(false);
     }
@@ -687,7 +687,7 @@ export function InspectionRunnerView({
     if (unitPhotos.length > 0 && photoDraftState.status !== "saved") {
       const savedPhotos = await persistPhotos(unitPhotos);
       if (!savedPhotos) {
-        setCancelError(`${UNIT_PHOTO_DRAFT_SAVE_ERROR} กรุณาลองบันทึกอีกครั้งก่อนออกจากหน้านี้`);
+        setCancelError(`${UNIT_PHOTO_DRAFT_SAVE_ERROR} ลองบันทึกอีกครั้งก่อนออก`);
         return;
       }
     }
@@ -721,7 +721,7 @@ export function InspectionRunnerView({
           setCancelError("บันทึกร่างลงเครื่องนี้แล้ว แต่ยังซิงค์ขึ้นเซิร์ฟเวอร์ไม่ได้ (ยังเปิดต่อบนเครื่องอื่นไม่ได้)");
           return;
         }
-        setCancelError(res.message || "บันทึกร่างไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        setCancelError(res.message || "บันทึกร่างไม่สำเร็จ ลองอีกครั้ง");
         return;
       } catch {
         if (savedLocally) {
@@ -729,7 +729,7 @@ export function InspectionRunnerView({
           setCancelError("บันทึกร่างลงเครื่องนี้แล้ว แต่ยังเชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (ยังเปิดต่อบนเครื่องอื่นไม่ได้)");
           return;
         }
-        setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่องและการเชื่อมต่อ");
+        setCancelError("บันทึกร่างไม่สำเร็จ ตรวจพื้นที่เครื่องและการเชื่อมต่อ");
         return;
       } finally {
         setSavingDraft(false);
@@ -737,7 +737,7 @@ export function InspectionRunnerView({
     }
 
     if (!savedLocally) {
-      setCancelError("บันทึกร่างไม่สำเร็จ กรุณาตรวจสอบพื้นที่บนเครื่อง");
+      setCancelError("บันทึกร่างไม่สำเร็จ ตรวจพื้นที่บนเครื่อง");
       return;
     }
 
@@ -758,7 +758,7 @@ export function InspectionRunnerView({
       handleClearDraft();
       router.push(inspection.role === "QA" ? "/qa-queue" : queueHref);
     } catch {
-      setCancelError("ยังยืนยันการคืนเครื่องไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง");
+      setCancelError("ยืนยันคืนเครื่องไม่ได้ ตรวจการเชื่อมต่อแล้วลองใหม่");
     } finally {
       setCancelling(false);
     }
@@ -1059,14 +1059,14 @@ export function InspectionRunnerView({
         setIsSummaryOpen(false);
         router.push(inspection.role === "QA" ? "/qa-queue" : queueHref);
       } else {
-        setSubmitError(res.message || "ไม่สามารถบันทึกผลการตรวจได้");
+        setSubmitError(res.message || "บันทึกผลตรวจไม่ได้");
         setSubmitMissingItemIds(Array.isArray(res.missingItemIds) ? res.missingItemIds : []);
         if (res.message?.includes("หัวข้อในร่างไม่ตรงกับแบบตรวจ")) {
           setTemplateCheckSeq((n) => n + 1);
         }
       }
     } catch {
-      setSubmitError("เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง");
+      setSubmitError("เชื่อมต่อไม่สำเร็จ ลองอีกครั้ง");
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);

@@ -48,6 +48,8 @@ describe("jobHistory (docs/18)", () => {
     const woNos = async (filter: Partial<Parameters<typeof store.jobHistory>[0]>) =>
       (await store.jobHistory({ ...base, userId: null, kind: "all", ...filter })).rows.map((row) => row.woNo.slice(-1));
     expect(await woNos({ userId: "13" })).toEqual(["4"]);
+    expect(await woNos({ side: "QC" })).toEqual(["2", "1", "4"]);
+    expect(await woNos({ side: "QA" })).toEqual([]);
     expect(await woNos({ userId: "12" })).toEqual(["2", "1"]);
     expect(await woNos({ kind: "done" })).toEqual(["2", "4"]);
     expect(await woNos({ kind: "cancelled" })).toEqual(["1"]);

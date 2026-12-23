@@ -12,8 +12,8 @@ export const metadata: Metadata = {
  */
 export default function OfflinePage() {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-carbon-900 px-5 py-10 text-ti-50">
-      <section className="w-full max-w-md space-y-6 rounded-surface border border-carbon-700 bg-carbon-800 p-6 text-center shadow-xl sm:p-8">
+    <main className="app-theme-sand flex min-h-dvh flex-col items-center justify-center bg-carbon-900 px-5 py-10 text-ti-50">
+      <section className="app-panel w-full max-w-md space-y-6 rounded-panel border border-carbon-700 bg-carbon-800 p-6 text-center shadow-lg sm:p-8">
         <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-carbon-700 bg-carbon-900">
           <QMark className="h-7 w-auto" />
         </div>

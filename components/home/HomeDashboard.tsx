@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRightIcon, JobsIcon, PlansIcon, SearchIcon, WarningIcon } from "@/components/dom/Icons";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { LoadError } from "@/components/feedback/LoadError";
 import { ChecklistBadge, Deadline, ProgressBadge, planProgress, QcBar } from "@/components/plans/PlanBits";
 import { PageIsland, useDynamicIslandActions } from "@/components/shell/DynamicIslandProvider";
@@ -107,15 +108,15 @@ function Kpis({ summary, seesPlans }: { summary: HomeDashboardPayload["summary"]
   const deadlineHref = seesPlans ? "/plans?sort=deadline" : undefined;
   return (
     <>
-      <Kpi href={plansHref} label="แผนตรวจที่เปิดอยู่" icon={<PlansIcon className="size-4.5" />} iconTone="text-ember-400">
+      <Kpi href={plansHref} label="แผนที่เปิดอยู่" icon={<PlansIcon className="size-4.5" />} iconTone="text-ember-400">
         <div className="flex items-baseline gap-2">
           <span className="font-mono text-3xl font-semibold text-ti-50">{summary.live}</span>
-          <span className="text-xs text-ti-400">แผนงาน</span>
+          <span className="text-xs text-ti-400">แผน</span>
         </div>
-        <p className="text-xs text-ti-400 mt-1">ยังไม่เริ่มตรวจ {summary.notStarted} · เสร็จแล้ว {summary.completed}</p>
+        <p className="text-xs text-ti-400 mt-1">ยังไม่เริ่ม {summary.notStarted} · เสร็จ {summary.completed}</p>
       </Kpi>
 
-      <Kpi href={plansHref} label="ความคืบหน้า QC (แผนที่เปิดอยู่)" icon={<JobsIcon className="size-4.5" />} iconTone="text-ti-200">
+      <Kpi href={plansHref} label="ความคืบหน้า QC" icon={<JobsIcon className="size-4.5" />} iconTone="text-ti-200">
         <div className="flex items-baseline gap-2">
           <span className="font-mono text-3xl font-semibold text-ti-50">{summary.qcDone}</span>
           <span className="text-xs text-ti-400">/ {summary.qcRequired} เครื่อง ({progress}%)</span>
@@ -123,20 +124,20 @@ function Kpis({ summary, seesPlans }: { summary: HomeDashboardPayload["summary"]
         <QcBar done={summary.qcDone} required={summary.qcRequired} className="mt-2 w-full" />
       </Kpi>
 
-      <Kpi href={deadlineHref} label="ใกล้ครบกำหนด 90 วัน" icon={<WarningIcon className="size-4.5" />} iconTone="text-ember-400">
+      <Kpi href={deadlineHref} label="ใกล้ครบ 90 วัน" icon={<WarningIcon className="size-4.5" />} iconTone="text-ember-400">
         <div className="flex items-baseline gap-2">
           <span className={`font-mono text-3xl font-semibold ${summary.deadlineSoon ? "text-ember-400" : "text-ti-50"}`}>{summary.deadlineSoon}</span>
           <span className="text-xs text-ti-400">แผน</span>
         </div>
-        <p className="text-xs text-ti-400 mt-1">Invoice ที่เหลือไม่เกิน {DEADLINE_SOON_DAYS} วัน</p>
+        <p className="text-xs text-ti-400 mt-1">เหลือ ≤ {DEADLINE_SOON_DAYS} วัน</p>
       </Kpi>
 
       <Kpi href={deadlineHref} label="เลยกำหนด / รอของ" icon={<WarningIcon className="size-4.5" />} iconTone="text-fail">
         <div className="flex items-baseline gap-2">
           <span className={`font-mono text-3xl font-semibold ${summary.overdue ? "text-fail" : "text-ti-50"}`}>{summary.overdue}</span>
-          <span className="text-xs text-ti-400">แผนเลยกำหนด</span>
+          <span className="text-xs text-ti-400">แผน</span>
         </div>
-        <p className="text-xs text-ti-400 mt-1">ติดธง “รอของ” {summary.waitingGoods} แผน</p>
+        <p className="text-xs text-ti-400 mt-1">รอของ {summary.waitingGoods} แผน</p>
       </Kpi>
     </>
   );
@@ -227,8 +228,12 @@ function RecentPlans({ query, recent }: { query: string; recent: HomeDashboardPa
     <div className="min-w-0 lg:col-span-2 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-medium text-ti-50">แผนการตรวจคุณภาพล่าสุด</h2>
-          <p className="text-xs text-ti-400">แผนที่เปิดล่าสุด {HOME_RECENT_LIMIT} รายการ (ไม่รวมแผนที่ยกเลิก)</p>
+          <h2 className="text-base sm:text-lg font-medium text-ti-50 inline-flex items-center">
+            แผนตรวจล่าสุด
+            <InfoTip label="เกี่ยวกับแผนตรวจล่าสุด" align="start">
+              แสดง {HOME_RECENT_LIMIT} แผนที่เปิดล่าสุด (ไม่รวมแผนที่ยกเลิก)
+            </InfoTip>
+          </h2>
         </div>
 
         <form
@@ -272,7 +277,7 @@ function RecentPlans({ query, recent }: { query: string; recent: HomeDashboardPa
                 <th className="whitespace-nowrap py-3 px-4 font-medium text-center">ล็อต / ต้องตรวจ QC</th>
                 <th className="whitespace-nowrap py-3 px-4 font-medium">ความคืบหน้า</th>
                 <th className="whitespace-nowrap py-3 px-4 font-medium text-center">สถานะ</th>
-                <th className="whitespace-nowrap py-3 px-4 font-medium text-right">ดำเนินการ</th>
+                <th className="whitespace-nowrap py-3 px-4 font-medium text-right">จัดการ</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-carbon-700/50">

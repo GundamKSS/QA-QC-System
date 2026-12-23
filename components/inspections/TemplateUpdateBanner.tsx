@@ -136,7 +136,7 @@ export function TemplateUpdateBanner({
                 รุ่นนี้ถูกเปลี่ยนไปใช้เทมเพลต &ldquo;{updateStatus.latest.templateName}&rdquo;
               </p>
               <p className="text-xs text-ti-200 leading-relaxed">
-                เนื่องจากเปลี่ยนเป็นเทมเพลตคนละชุด กรุณากดยืนยันเพื่อเริ่มตรวจใหม่ในเทมเพลตใหม่ (ใช้ Serial เดิมต่อได้ทันที)
+                เปลี่ยนเป็นเทมเพลตคนละชุด — กดยืนยันเพื่อเริ่มตรวจใหม่ (ใช้ Serial เดิมต่อได้)
               </p>
               {syncError && (
                 <p role="alert" className="text-xs font-medium text-fail">

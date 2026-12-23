@@ -152,7 +152,7 @@ function DrawerContent({
 
             {error && (
               <div className="rounded-panel border border-fail/50 bg-fail/10 p-4 text-xs text-fail space-y-2">
-                <p className="font-semibold">ไม่สามารถโหลดประวัติได้: {error}</p>
+                <p className="font-semibold">โหลดประวัติไม่ได้: {error}</p>
                 <button
                   type="button"
                   onClick={reload}
@@ -331,7 +331,7 @@ function DrawerContent({
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] text-ti-300">
                               <div>
-                                <span className="text-ti-400">ผู้ดำเนินการ: </span>
+                                <span className="text-ti-400">โดย: </span>
                                 <span className="font-mono text-ti-100">{log.actorCode ?? "ไม่ระบุ"}</span>
                               </div>
                               {log.ip && (

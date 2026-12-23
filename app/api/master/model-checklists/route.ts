@@ -111,7 +111,7 @@ export async function POST(request: Request) {
 
   const { user } = guard;
   const canEdit =
-    canAccessPage(user.roles, "master-edit") ||
+    canAccessPage(user.roles, "master-edit", user.programRole) ||
     user.roles.includes("ADMIN") ||
     user.roles.includes("QC_HEAD") ||
     user.roles.includes("QA_HEAD");

@@ -71,7 +71,7 @@ describe("topic 13 numeric value and cross-device resume", () => {
     }));
     expect(html).toContain('id="topic-num-29"');
     expect(html).toContain('aria-invalid="true"');
-    expect(html).toContain("กรุณากรอกค่าตัวเลขก่อนยืนยันหัวข้อนี้");
+    expect(html).toContain("กรอกค่าตัวเลขก่อนยืนยัน");
     expect(stepAdvanceBlockReason(item, { status: "NORMAL" })).not.toBeNull();
     expect(stepAdvanceBlockReason(item, { status: "NORMAL", value: "8.5" })).toBeNull();
     expect(isItemDone(item, { status: "NORMAL", value: "invalid" })).toBe(false);

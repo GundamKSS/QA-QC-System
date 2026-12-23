@@ -23,7 +23,7 @@ type NotificationContextValue = {
 
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 type Toast = { ids: string[]; title: string; body: string; href: string };
-const LOAD_ERROR = "โหลดแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่";
+const LOAD_ERROR = "โหลดแจ้งเตือนไม่สำเร็จ ลองอีกครั้ง";
 
 function readReceipts(key: string): Set<string> {
   try { return parseReadIds(window.localStorage.getItem(key)); }
@@ -112,7 +112,7 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
       if (response.status === 401 || response.status === 403) {
         setItems([]);
         setToast(null);
-        throw new Error("เซสชันหมดอายุหรือสิทธิ์เปลี่ยน กรุณาเข้าสู่ระบบอีกครั้ง");
+        throw new Error("เซสชันหมดอายุหรือสิทธิ์เปลี่ยน เข้าสู่ระบบใหม่อีกครั้ง");
       }
       if (!response.ok || response.redirected) throw new Error(LOAD_ERROR);
       const snapshot = await response.json() as NotificationSnapshot;
@@ -120,7 +120,7 @@ export function NotificationProvider({ userId, children }: { userId: string; chi
       if (snapshot.userId !== userId || !Array.isArray(snapshot.items)) {
         setItems([]);
         setToast(null);
-        throw new Error("บัญชีผู้ใช้เปลี่ยน กรุณาโหลดหน้าใหม่");
+        throw new Error("บัญชีผู้ใช้เปลี่ยน โหลดหน้าใหม่อีกครั้ง");
       }
       const nextRead = mergeActiveReadIds(snapshot.readIds, receipts.current, snapshot.items);
       receipts.current = nextRead;

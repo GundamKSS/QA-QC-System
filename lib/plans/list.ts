@@ -36,9 +36,12 @@ export const toListItem = (row: PlanListRow): PlanListItem => ({
 });
 
 /** One page of plans for `query` (unknown or malformed values fall back to "no filter"). Throws the database's own errors; the route turns them into a 503. */
-export async function loadPlanList(query: PlanListQuery): Promise<PlanListPayload> {
+export async function loadPlanList(query: PlanListQuery, options?: { restrictToQa?: boolean }): Promise<PlanListPayload> {
   const { filter } = parsePlanListQuery(query);
   const store = getPlanStore();
-  const [found, options] = await Promise.all([store.listPlans(filter), store.planFilterOptions()]);
-  return { rows: found.rows.map(toListItem), total: found.total, page: filter.page, options, today: thaiToday(new Date()) };
+  const [found, optionsList] = await Promise.all([
+    store.listPlans(options?.restrictToQa ? { ...filter, restrictToQa: true } : filter),
+    store.planFilterOptions(),
+  ]);
+  return { rows: found.rows.map(toListItem), total: found.total, page: filter.page, options: optionsList, today: thaiToday(new Date()) };
 }

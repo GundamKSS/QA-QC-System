@@ -1,6 +1,7 @@
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
 import { apiData, apiError } from "@/lib/api/response";
+import { canInspectSide } from "@/lib/auth/roles";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 import type { InspectionRole } from "@/lib/inspections/types";
 
@@ -23,6 +24,9 @@ export async function GET(request: Request) {
 
   const roleParam = url.searchParams.get("role");
   const role: InspectionRole = roleParam === "QA" ? "QA" : "QC";
+  if (!canInspectSide(guard.user.roles, role, guard.user.programRole)) {
+    return apiError(403, role === "QA" ? "บัญชีนี้ไม่มีสิทธิ์ดูแบบตรวจฝั่ง QA" : "บัญชีนี้ไม่มีสิทธิ์ดูแบบตรวจฝั่ง QC");
+  }
 
   try {
     const store = getInspectionStore();

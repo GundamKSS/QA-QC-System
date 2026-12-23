@@ -178,7 +178,7 @@ export function TopicDefectPickerModal({
               </span>
             </div>
             <h3 id="topic-defect-picker-title" className="text-base font-bold text-ti-50">
-              เลือก Defect จาก Master Defect สำหรับหัวข้อนี้
+              เลือก Defect จาก Master สำหรับหัวข้อนี้
             </h3>
             <p className="truncate text-xs text-ti-300">
               หัวข้อ: <strong className="text-ti-100">{stepTitle || `ขั้นตอนที่ ${stepNumber}`}</strong>
@@ -280,7 +280,7 @@ export function TopicDefectPickerModal({
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-carbon-700 bg-carbon-800 p-4">
           <span className="text-xs text-ti-300">
-            เลือกทั้งหมด <strong className="font-mono text-ember-300">{pickedIds.length}</strong> Defect สำหรับขั้นตอนนี้
+            เลือก <strong className="font-mono text-ember-300">{pickedIds.length}</strong> Defect
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -329,7 +329,7 @@ export function EditMasterDefectModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!nameTh.trim()) {
-      setError("กรุณาระบุชื่ออาการ (Defect)");
+      setError("ระบุชื่ออาการ (Defect)");
       return;
     }
     setSaving(true);
@@ -362,7 +362,7 @@ export function EditMasterDefectModal({
         );
         onClose();
       } else {
-        setError(json.message ?? "ไม่สามารถบันทึกการแก้ไข Defect ได้");
+        setError(json.message ?? "บันทึก Defect ไม่ได้");
       }
     } catch {
       setError("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
@@ -562,7 +562,7 @@ export function TopicInspectGuideModal({
             </p>
             {defects.length === 0 ? (
               <div className="rounded-control border border-dashed border-carbon-600 bg-carbon-900/40 p-5 text-center text-xs text-ti-400">
-                ยังไม่ได้กำหนด Defect เจาะจงสำหรับหัวข้อนี้ — กดปุ่ม “+ Defect” เพื่อระบุรายการที่ต้องตรวจ
+                ยังไม่ได้กำหนด Defect — กด “+ Defect” เพื่อเพิ่ม
               </div>
             ) : (
               <ul className="space-y-2">
@@ -721,7 +721,7 @@ export function TemplateInspectOverviewModal({
                     <div className="border-t border-carbon-700/80 bg-carbon-950/50 p-3.5 space-y-2">
                       {boundDefects.length === 0 ? (
                         <p className="text-xs text-ti-400">
-                          ยังไม่ได้ผูก Defect เจาะจงสำหรับหัวข้อนี้ (ตอนตรวจจะใช้อาการทั่วไปเป็นค่าเริ่มต้น)
+                          ยังไม่ได้ผูก Defect (ใช้ค่าเริ่มต้นทั่วไป)
                         </p>
                       ) : (
                         <ul className="space-y-1.5">

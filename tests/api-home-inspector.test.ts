@@ -263,6 +263,54 @@ describe("GET /api/home/inspector — payload & metrics", () => {
     });
   });
 
+  it("shows QA-detected rework routed to QC on QC_INSPECTOR home and hides it from QA_INSPECTOR home", async () => {
+    const qaReturnedToQc = {
+      id: "insp-qa-to-qc",
+      workOrderId: "wo-qa-1",
+      woNo: "QP-2611-0009-QA",
+      planId: 9,
+      planNo: "QP-2611-0009",
+      modelCode: "XM2550",
+      description: "ปั๊มลมโรตารี่",
+      serialPump: "SN-QA-FAIL-1",
+      roundNo: 1,
+      failedItemCount: 1,
+      defectNames: "วาล์วรั่ว",
+      role: "QA",
+      reworkSide: "QC",
+      submittedAt: "2026-11-18T10:00:00Z",
+      inspectorId: "21",
+      inspectorName: "สมชาย QC",
+    };
+
+    mocks.getPendingReworks.mockResolvedValue([qaReturnedToQc]);
+    mocks.jobs.mockResolvedValue([]);
+
+    // QC_INSPECTOR sees the QA-returned rework on Home
+    const qcRes = await get();
+    expect(qcRes.status).toBe(200);
+    const qcBody = await qcRes.json();
+    expect(qcBody.urgentStatus.reworkCount).toBe(1);
+    expect(qcBody.quickActions[0]).toMatchObject({
+      kind: "rework",
+      id: "insp-qa-to-qc",
+      serialPump: "SN-QA-FAIL-1",
+    });
+
+    // QA_INSPECTOR does NOT see rework whose owner side is QC
+    mocks.getCurrentUser.mockResolvedValue({
+      id: "15",
+      employeeCode: "DEMO_QA01",
+      fullName: "เดโม ผู้ตรวจ QA",
+      roles: ["QA_INSPECTOR"],
+      mustChangePassword: false,
+    });
+    const qaRes = await get();
+    expect(qaRes.status).toBe(200);
+    const qaBody = await qaRes.json();
+    expect(qaBody.urgentStatus.reworkCount).toBe(0);
+  });
+
   it("filters monthly performance by ?month=YYYY-MM", async () => {
     await get("?month=2026-10");
     expect(mocks.getInspectorMonthlyStats).toHaveBeenCalledWith("21", "2026-10");

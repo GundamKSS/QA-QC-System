@@ -1,6 +1,6 @@
 import "server-only";
 import { canAccessPage } from "@/lib/auth/page-access";
-import type { Role, SessionUser } from "@/lib/auth/types";
+import type { ProgramRole, Role, SessionUser } from "@/lib/auth/types";
 import { HOME_DEADLINE_LIMIT, HOME_RECENT_LIMIT, parseHomeQuery, type HomeQuery } from "./home-query";
 import { toListItem, type PlanListItem } from "./list";
 import { PLAN_STATUSES, thaiToday } from "./rules";
@@ -16,9 +16,9 @@ import type { PlanSummary } from "./store";
  * Who sees what on /home: plan viewers get the totals and the plan rows (the rows link to plan pages), the
  * dashboard roles get the totals only, and anyone else — an inspector, Master Admin — gets neither.
  */
-export function homeAccess(roles: readonly Role[]) {
-  const seesPlans = canAccessPage(roles, "plans");
-  return { seesPlans, seesSummary: seesPlans || canAccessPage(roles, "dashboard") };
+export function homeAccess(roles: readonly Role[], programRole?: ProgramRole) {
+  const seesPlans = canAccessPage(roles, "plans", programRole);
+  return { seesPlans, seesSummary: seesPlans || canAccessPage(roles, "dashboard", programRole) };
 }
 
 export type HomeDashboardPayload = {
@@ -37,7 +37,7 @@ const LIVE_STATUSES = PLAN_STATUSES.filter((status) => status !== "CANCELLED" &&
 
 /** The dashboard for `user` and the search words in `query`. Throws the database's own errors; the route turns them into a 503. */
 export async function loadHomeDashboard(user: SessionUser, query: HomeQuery): Promise<HomeDashboardResult> {
-  const { seesPlans, seesSummary } = homeAccess(user.roles);
+  const { seesPlans, seesSummary } = homeAccess(user.roles, user.programRole);
   if (!seesSummary) return { kind: "forbidden" };
 
   const q = parseHomeQuery(query);

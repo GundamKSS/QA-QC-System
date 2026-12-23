@@ -41,6 +41,7 @@ export type InspectionQuota = {
   inProgress: number;
   remaining: number;
   activeClaims: ActiveClaim[];
+  workOrderType?: InspectionRole;
 };
 
 export type NewClaimInput = {
@@ -432,8 +433,9 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
 
     async getActiveClaims(workOrderId) { return activeClaimsFor(workOrderId); },
     async getQuota(workOrderId) {
-      if (plans) await refreshOrder(workOrderId);
-      return quotaFor(workOrderId);
+      const linked = plans ? await refreshOrder(workOrderId) : null;
+      const quota = quotaFor(workOrderId);
+      return linked ? { ...quota, workOrderType: linked.type === "QA" ? "QA" : "QC" } : quota;
     },
 
     async findInspection(id: string): Promise<StoredInspection | null> {
@@ -704,7 +706,8 @@ export function createMemoryInspectionStore(plans?: Pick<PlanStore, "getWorkOrde
           roundNo: item.roundNo,
           failedItemCount: failedItemCount || 1,
           defectNames: defectNamesList.length > 0 ? defectNamesList.join(", ") : null,
-          role: assigned ? "QC" : item.role,
+          role: item.role,
+          reworkSide: assigned ? "QC" : item.role,
           submittedAt: item.submittedAt ? item.submittedAt.toISOString() : null,
           inspectorId: assigned?.id ?? item.inspectorId,
           inspectorName: assigned?.name ?? item.inspectorName ?? "ผู้ตรวจ",

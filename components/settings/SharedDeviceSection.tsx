@@ -95,7 +95,7 @@ export function SharedDeviceSection() {
   return (
     <section
       aria-labelledby="shared-device-heading"
-      className="space-y-4 rounded-panel border border-carbon-700 bg-carbon-800 p-5"
+      className="app-panel space-y-4 rounded-panel border border-carbon-700 bg-carbon-800 p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -127,7 +127,7 @@ export function SharedDeviceSection() {
       {error && <LoadError message={error} onRetry={reload} />}
 
       {data && !data.dbAvailable && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300">
           ยังไม่พบตาราง <code className="font-mono">dbo.devices</code> ในฐานข้อมูล กรุณารัน{" "}
           <code className="font-mono">npm run db:migrate</code> ก่อนลงทะเบียนอุปกรณ์
         </div>
@@ -150,7 +150,7 @@ export function SharedDeviceSection() {
             type="button"
             disabled={busyId === "unbind"}
             onClick={unbindThisBrowser}
-            className="min-h-9 rounded-control border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-xs font-medium text-rose-200 transition-colors hover:bg-rose-900/50 disabled:opacity-50 cursor-pointer"
+            className="min-h-9 rounded-control border border-fail/40 bg-fail/10 px-3 py-1.5 text-xs font-medium text-fail transition-colors hover:bg-fail/20 disabled:opacity-50 cursor-pointer"
           >
             {busyId === "unbind" ? "กำลังยกเลิก…" : "ยกเลิกการผูกเครื่องนี้"}
           </button>
@@ -319,7 +319,7 @@ export function SharedDeviceSection() {
                         onClick={() => toggleDeviceActive(device)}
                         className={`rounded-control border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 cursor-pointer ${
                           device.isActive
-                            ? "border-emerald-500/40 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/40"
+                            ? "border-pass/40 bg-pass/10 text-pass hover:bg-pass/20"
                             : "border-carbon-600 bg-carbon-800 text-ti-400 hover:text-ti-100"
                         }`}
                       >

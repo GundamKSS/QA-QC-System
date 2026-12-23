@@ -169,7 +169,7 @@ export function AlertsList({ destination }: { destination: IslandLink }) {
         </div>
 
         <p role="status" className="text-sm text-ti-200">
-          {loading && items.length === 0 ? "กำลังตรวจสอบงาน…" : error && items.length === 0 ? "ยังไม่สามารถโหลดแจ้งเตือนได้" : tab === "active" ? (
+          {loading && items.length === 0 ? "กำลังตรวจสอบงาน…" : error && items.length === 0 ? "โหลดแจ้งเตือนไม่ได้" : tab === "active" ? (
             <>
               ยังไม่อ่าน <span className="font-mono font-medium text-ember-400">{unreadCount.toLocaleString("th-TH")}</span> รายการ
               <span className="mx-2 text-ti-600" aria-hidden="true">·</span>

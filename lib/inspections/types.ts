@@ -204,7 +204,10 @@ export type PendingReworkItem = {
   roundNo: number;
   failedItemCount: number;
   defectNames: string | null;
+  /** Role that performed the failed inspection (e.g. "QA" when QA caught the defect). */
   role: InspectionRole;
+  /** Team responsible for performing the rework; defaults to `role` when omitted. */
+  reworkSide?: InspectionRole;
   submittedAt: string | null;
   inspectorId: string;
   inspectorName: string;

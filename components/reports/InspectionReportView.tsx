@@ -250,7 +250,7 @@ function InspectionReportContent({
       setSummarySavedNotice(true);
       reloadOverview();
     } catch {
-      setSummaryError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — กรุณาลองใหม่อีกครั้ง");
+      setSummaryError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setSavingSummary(false);
     }
@@ -738,7 +738,7 @@ function InspectionReportContent({
                   ตารางวิเคราะห์ข้อบกพร่องที่ตรวจพบ (Defect Analysis & Rework Summary)
                 </h2>
                 <p className="text-[11px] text-ti-400">
-                  ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข · อ้างอิงกลุ่มตัวอย่างสุ่มตรวจ {Math.max(qcSummary.totalInspected, 1)} เครื่อง จากล็อต {plan.lotQty.toLocaleString("th-TH")} เครื่อง
+                  ใช้คำนวณค่าแรงที่โรงงานแก้ไข · อ้างอิงกลุ่มตัวอย่างสุ่มตรวจ {Math.max(qcSummary.totalInspected, 1)} เครื่อง จากล็อต {plan.lotQty.toLocaleString("th-TH")} เครื่อง
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -808,7 +808,7 @@ function InspectionReportContent({
                       <th colSpan={5} className="border border-carbon-700 bg-amber-500/15 px-3 py-1.5 text-center font-semibold text-amber-200">
                         <div>สรุปผล</div>
                         <div className="text-[10px] font-normal text-amber-300/90">
-                          ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข
+                          ใช้คำนวณค่าแรงที่โรงงานแก้ไข
                         </div>
                       </th>
                       {detailsVisible && (
@@ -1392,7 +1392,7 @@ function InspectionReportContent({
                                     title={
                                       unit.adminStatus.reason
                                         ? `${unit.adminStatus.actorName}: ${unit.adminStatus.reason}`
-                                        : `ดำเนินการโดย ${unit.adminStatus.actorName}`
+                                        : `โดย ${unit.adminStatus.actorName}`
                                     }
                                   >
                                     {unit.adminStatus.label}
@@ -1753,7 +1753,7 @@ function InspectionReportContent({
                     </h3>
                     <div className="flex items-center gap-2">
                       <span className="text-[10px] font-medium text-slate-600">
-                        ค่าแรงนี้ใช้ในการคำนวณค่าแรงที่โรงงานทำการแก้ไข
+                        ใช้คำนวณค่าแรงที่โรงงานแก้ไข
                       </span>
                       {!isCompleted && canEditSummary && defectBreakdown.length > 0 && (
                         <button

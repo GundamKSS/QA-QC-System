@@ -274,7 +274,7 @@ export function LoginForm() {
         {idleSignedOut && state.status === "idle" && (
           <p className="mb-5 flex items-center gap-2 rounded-control border border-ember-500/40 bg-carbon-900/70 px-4 py-3 text-sm text-ti-200">
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-ember-400" />
-            <span>ออกจากระบบอัตโนมัติเนื่องจากไม่มีการใช้งานบนเครื่องส่วนกลาง กรุณาเข้าสู่ระบบใหม่</span>
+            <span>ออกจากระบบอัตโนมัติเพราะไม่ได้ใช้งาน เข้าสู่ระบบใหม่</span>
           </p>
         )}
         {!online && (

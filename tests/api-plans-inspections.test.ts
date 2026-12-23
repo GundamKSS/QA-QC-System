@@ -132,4 +132,36 @@ describe("GET /api/plans/[id]/inspections", () => {
     expect(json.inspections[1].serialPump).toBe("SN-PASS-01");
     expect(json.inspections[1].result).toBe("PASS");
   });
+
+  it("returns 403 for QA_HEAD when the plan is pre-handoff or recalled", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["QA_HEAD"] });
+    mocks.getPlanStore.mockReturnValue({
+      getPlan: vi.fn().mockResolvedValue({ id: 7, planNo: "QP-2612-0007", status: "QC_IN_PROGRESS", qaAcceptedAt: null }),
+      workOrdersOf: vi.fn().mockResolvedValue([{ id: "wo-qa", type: "QA", status: "CLOSED", qtyDone: 0 }]),
+    });
+    const req = new Request("http://localhost:3000/api/plans/7/inspections");
+    const res = await GET(req, { params: Promise.resolve({ id: "7" }) });
+    expect(res.status).toBe(403);
+    expect(mocks.getInspectionStore).not.toHaveBeenCalled();
+  });
+
+  it("returns 200 for QA_HEAD when QC_IN_PROGRESS was already accepted by QA", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["QA_HEAD"] });
+    mocks.getPlanStore.mockReturnValue({
+      getPlan: vi.fn().mockResolvedValue({
+        id: 7,
+        planNo: "QP-2612-0007",
+        status: "QC_IN_PROGRESS",
+        qaAcceptedAt: new Date("2026-12-10T01:00:00.000Z"),
+      }),
+      workOrdersOf: vi.fn().mockResolvedValue([]),
+    });
+    mocks.getInspectionStore.mockReturnValue({
+      getPlanInspections: vi.fn().mockResolvedValue([]),
+      getPlanInspectionSummary: vi.fn().mockResolvedValue({ passCount: 0, reworkCount: 0, rejectCount: 0, inProgressCount: 0 }),
+    });
+    const req = new Request("http://localhost:3000/api/plans/7/inspections");
+    const res = await GET(req, { params: Promise.resolve({ id: "7" }) });
+    expect(res.status).toBe(200);
+  });
 });

@@ -24,5 +24,5 @@ async function SettingsContent() {
     notFound();
   }
 
-  return <SettingsView isDevMode={isDevMode} />;
+  return <SettingsView isDevMode={isDevMode} canManageDevices={canOpenSettings} />;
 }

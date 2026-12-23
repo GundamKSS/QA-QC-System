@@ -26,7 +26,7 @@ async function MasterTable({ params, searchParams }: { params: Promise<{ table: 
   const def = masterBySlug(table);
   if (!def) notFound();
   const user = await requirePageAccess("master", `/master/${def.slug}`);
-  const canEdit = canAccessPage(user.roles, "master-edit");
+  const canEdit = canAccessPage(user.roles, "master-edit", user.programRole);
   const canEditChecklist =
     canEdit ||
     user.roles.includes("ADMIN") ||

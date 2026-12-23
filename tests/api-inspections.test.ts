@@ -123,6 +123,13 @@ describe("GET /api/inspections/template", () => {
     expect(data.items).toHaveLength(2);
     expect(data.items[0].title).toBe("ระดับน้ำมันเครื่อง");
   });
+
+  it("refuses cross-side template reads", async () => {
+    const req = new Request("http://localhost:3000/api/inspections/template?planId=10&role=QA", {
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    expect((await getTemplate(req)).status).toBe(403);
+  });
 });
 
 describe("GET /api/inspections/quota", () => {
@@ -144,6 +151,18 @@ describe("GET /api/inspections/quota", () => {
     expect(quota.qtyNeed).toBe(5);
     expect(quota.qtyDone).toBe(0);
     expect(quota.remaining).toBe(5);
+  });
+
+  it("refuses cross-side quota reads when workOrderType belongs to the other side", async () => {
+    const originalGetQuota = memStore.getQuota;
+    memStore.getQuota = async (id) => {
+      const q = await originalGetQuota(id);
+      return q ? { ...q, workOrderType: "QA" as const } : null;
+    };
+    const req = new Request("http://localhost:3000/api/inspections/quota?workOrderId=WO-TEST-1", {
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    expect((await getQuota(req)).status).toBe(403);
   });
 });
 

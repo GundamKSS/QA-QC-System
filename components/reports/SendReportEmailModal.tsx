@@ -393,16 +393,16 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent,
     setErrorMsg(null);
 
     if (targets.length === 0) {
-      setErrorMsg("กรุณาเลือกรายงานอย่างน้อย 1 รายการ");
+      setErrorMsg("เลือกรายงานอย่างน้อย 1 รายการ");
       return;
     }
     if (toList.length === 0) {
-      setErrorMsg("กรุณาเลือกหรือกรอกอีเมลผู้รับอย่างน้อย 1 รายการ");
+      setErrorMsg("เลือกหรือกรอกอีเมลผู้รับอย่างน้อย 1 รายการ");
       return;
     }
     if (sizeCalc.exceedsLimit) {
       setErrorMsg(
-        `ขนาดไฟล์แนบรวมเกิน 25 MB (${formatAttachmentSize(sizeCalc.totalBytes)}) กรุณาเลือกไฟล์ส่งใหม่ ลดจำนวนรายการ หรือนำรูปภาพใน PDF ออก`,
+        `ไฟล์แนบรวมเกิน 25 MB (${formatAttachmentSize(sizeCalc.totalBytes)}) ลดจำนวนรายการหรือนำรูปใน PDF ออก`,
       );
       return;
     }
@@ -441,7 +441,7 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent,
 
       if (!res.ok || json?.status !== "done") {
         setSendPhase("idle");
-        setErrorMsg(json?.message ?? "ส่งอีเมลไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        setErrorMsg(json?.message ?? "ส่งอีเมลไม่สำเร็จ ลองอีกครั้ง");
         return;
       }
 
@@ -470,7 +470,7 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent,
     } catch {
       await highlightQueue;
       setSendPhase("idle");
-      setErrorMsg("ตรวจสอบผลการส่งไม่ได้ กรุณาตรวจประวัติการส่งก่อนลองอีกครั้ง");
+      setErrorMsg("ตรวจผลการส่งไม่ได้ ลองดูประวัติการส่งก่อนลองใหม่");
     }
   }
 
@@ -746,7 +746,7 @@ export function SendReportEmailModal({ targets, onRemoveTarget, onClose, onSent,
                 </div>
                 {sizeCalc.exceedsLimit && (
                   <p role="alert" className="rounded-control border border-fail/50 bg-fail/10 px-2.5 py-1.5 text-[11px] font-medium text-fail">
-                    ⚠ ขนาดไฟล์แนบรวมเกินกำหนด 25 MB แล้ว ({formatAttachmentSize(sizeCalc.totalBytes)}) — กรุณาเลือกไฟล์ส่งใหม่ ลดจำนวนรายการที่เลือก หรือนำติ๊ก &ldquo;รวมรูปภาพหลักฐานใน PDF&rdquo; ออกก่อนส่ง
+                    ⚠ ไฟล์แนบรวมเกิน 25 MB ({formatAttachmentSize(sizeCalc.totalBytes)}) — ลดจำนวนรายการหรือนำติ๊ก &ldquo;รวมรูปภาพหลักฐานใน PDF&rdquo; ออกก่อนส่ง
                   </p>
                 )}
               </div>

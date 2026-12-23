@@ -8,7 +8,7 @@ vi.mock("@/lib/plans/runtime", () => ({ getPlanStore: () => ({ jobs: mocks.jobs 
 import type { SessionUser } from "@/lib/auth/types";
 import { setInspectionStoreForTesting } from "@/lib/inspections/runtime";
 import { createMemoryInspectionStore } from "@/lib/inspections/store";
-import { jobsView, loadJobs } from "@/lib/plans/jobs";
+import { jobsView, loadJobs, resolveJobsSide } from "@/lib/plans/jobs";
 import type { JobCard } from "@/lib/plans/store";
 
 const user = (roles: SessionUser["roles"]): SessionUser => ({ id: "11", employeeCode: "TRW0011", fullName: "คุณ ก", roles, mustChangePassword: false });
@@ -73,6 +73,20 @@ describe("jobsView", () => {
   });
 });
 
+describe("resolveJobsSide", () => {
+  it("scopes single-side users when `side` is omitted and keeps cross-team access for ADMIN and dual-side roles", () => {
+    expect(resolveJobsSide(["QC_HEAD"])).toBe("QC");
+    expect(resolveJobsSide(["QC_INSPECTOR"])).toBe("QC");
+    expect(resolveJobsSide(["QA_HEAD"])).toBe("QA");
+    expect(resolveJobsSide(["QA_INSPECTOR"])).toBe("QA");
+    expect(resolveJobsSide(["ADMIN"])).toBeUndefined();
+    expect(resolveJobsSide(["QC_HEAD", "QA_HEAD"])).toBeUndefined();
+    expect(resolveJobsSide(["ADMIN", "QC_HEAD"])).toBeUndefined();
+    expect(resolveJobsSide(["QC_HEAD"], "QA")).toBe("QA");
+    expect(resolveJobsSide(["ADMIN"], "QC")).toBe("QC");
+  });
+});
+
 describe("loadJobs", () => {
   it("sends each inspector's assignment timestamp independently of call-in date", async () => {
     mocks.jobs.mockResolvedValue([card("1", "IN_PROGRESS", {
@@ -86,18 +100,25 @@ describe("loadJobs", () => {
     expect(payload.jobs[0].assignees[0].assignedAt).toBe("2026-11-23T18:00:00Z");
     expect(payload.jobs[0].assignees[1].assignedAt).toBe("2026-11-20T08:00:00Z");
   });
-  it("gives a QC Head everyone's work orders by default, and still says who they are", async () => {
+  it("gives a QC Head only QC team work orders by default when `side` is omitted, and still says who they are", async () => {
     const payload = await loadJobs(head, null);
     expect(payload).toEqual({ view: "all", me: "77", jobs: [], reworks: [] });
-    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true });
-    expect(mocks.jobs).toHaveBeenCalledWith(null);
+    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true, side: "QC" });
+    expect(mocks.jobs).toHaveBeenCalledWith(null, { side: "QC" });
   });
 
-  it("narrows a QC Head to their own work orders on request", async () => {
+  it("narrows a QC Head to their own QC work orders on request", async () => {
     const payload = await loadJobs(head, "mine");
     expect(payload.view).toBe("mine");
-    expect(mocks.jobs).toHaveBeenCalledWith("77", { activeOnly: true });
-    expect(mocks.jobs).toHaveBeenCalledWith("77");
+    expect(mocks.jobs).toHaveBeenCalledWith("77", { activeOnly: true, side: "QC" });
+    expect(mocks.jobs).toHaveBeenCalledWith("77", { side: "QC" });
+  });
+
+  it("lets ADMIN query across both teams when `side` is omitted", async () => {
+    const payload = await loadJobs(user(["ADMIN"]), "all");
+    expect(payload.view).toBe("all");
+    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true });
+    expect(mocks.jobs).toHaveBeenCalledWith(null);
   });
 
   it("gives a QC Inspector only their own work orders, even when they ask for all", async () => {
@@ -146,13 +167,13 @@ describe("loadJobs", () => {
     expect(mocks.jobs).not.toHaveBeenCalled();
   });
 
-  it("still gives a QC Head with no users row everyone's work orders", async () => {
+  it("still gives a QC Head with no users row everyone's QC work orders", async () => {
     mocks.resolveActorId.mockResolvedValue(null);
     mocks.jobs.mockResolvedValue([card("1", "IN_PROGRESS")]);
     const payload = await loadJobs(head, null);
     expect(payload).toMatchObject({ view: "all", me: null });
     expect(payload.jobs).toHaveLength(1);
-    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true });
+    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true, side: "QC" });
   });
 
   it("uses the session id as the user when no database is configured", async () => {
@@ -160,7 +181,7 @@ describe("loadJobs", () => {
     const payload = await loadJobs(inspector, null);
     expect(payload.me).toBe("11");
     expect(mocks.resolveActorId).not.toHaveBeenCalled();
-    expect(mocks.jobs).toHaveBeenCalledWith("11", { activeOnly: true });
+    expect(mocks.jobs).toHaveBeenCalledWith("11", { activeOnly: true, side: "QC" });
   });
 
   it("lets the database's errors through for the route to answer", async () => {
@@ -263,6 +284,47 @@ describe("loadJobs", () => {
     expect(wo1?.assignees[0].drafts).toEqual([draft]);
     expect(wo1?.assignees[1].drafts).toBeUndefined();
     expect(wo1?.assignees[1].inProgressQty).toBe(1);
+    setInspectionStoreForTesting(null);
+  });
+
+  it("includes QA-detected rework returned to QC under side=QC without exposing QA work orders, and excludes it from side=QA", async () => {
+    const fakeStore = {
+      ...createMemoryInspectionStore(),
+      async getPendingReworks() {
+        return [
+          {
+            id: "rw-qa-returned",
+            workOrderId: "wo-qa-1",
+            woNo: "QP-0007-QA",
+            planId: 7,
+            planNo: "QP-0007",
+            modelCode: "MC-1",
+            description: "ปั๊มลม",
+            serialPump: "SN-QA-77",
+            roundNo: 1,
+            failedItemCount: 1,
+            defectNames: "ลมรั่ว",
+            role: "QA" as const,
+            reworkSide: "QC" as const,
+            submittedAt: "2026-12-20T10:00:00Z",
+            inspectorId: "77",
+            inspectorName: "สมศักดิ์",
+          },
+        ];
+      },
+    };
+    setInspectionStoreForTesting(fakeStore);
+    mocks.jobs.mockImplementation(async (_actor: string | null, opts?: { side?: "QC" | "QA" }) =>
+      opts?.side === "QA" ? [card("wo-qa-1", "IN_PROGRESS", { type: "QA" })] : [card("wo-qc-1", "CLOSED")],
+    );
+
+    const qcPayload = await loadJobs(inspector, "mine", "QC");
+    expect(qcPayload.jobs.map((j) => j.id)).toEqual(["wo-qc-1"]);
+    expect(qcPayload.reworks).toHaveLength(1);
+    expect(qcPayload.reworks[0]).toMatchObject({ id: "rw-qa-returned", role: "QA", reworkSide: "QC" });
+
+    const qaPayload = await loadJobs(user(["QA_HEAD"]), "all", "QA");
+    expect(qaPayload.reworks).toHaveLength(0);
     setInspectionStoreForTesting(null);
   });
 });

@@ -496,8 +496,8 @@ function FormBody({ options, settings, today, prefill, initialQr, state, action,
               })()}
               <span className="block text-xs text-ti-500">
                 {found
-                  ? "ดึงข้อมูลตามหัวเอกสารเดิม (ไม่สามารถเปลี่ยนเองได้)"
-                  : "เลือกรุ่นแล้วระบบดึง Vendor ให้อัตโนมัติ (ไม่สามารถเปลี่ยนเองได้)"}
+                  ? "ดึงตามหัวเอกสารเดิม (เปลี่ยนเองไม่ได้)"
+                  : "เลือกรุ่นแล้วดึง Vendor ให้อัตโนมัติ (เปลี่ยนเองไม่ได้)"}
               </span>
               <ErrorText base={base} errors={errors} name="vendorId" />
             </div>

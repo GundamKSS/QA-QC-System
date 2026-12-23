@@ -423,12 +423,12 @@ export function TopicDefectChecklist({
             </label>
             {isMissingRequiredNumber && (
               <span className="text-[11px] font-medium text-ember-400">
-                กรุณากรอกค่าตัวเลขก่อนยืนยันหัวข้อนี้
+                กรอกค่าตัวเลขก่อนยืนยัน
               </span>
             )}
             {isAllNa && (
               <span className="text-[11px] text-ti-400">
-                ไม่บังคับกรอกค่า เนื่องจากทุกรายการเป็น N/A
+                ไม่ต้องกรอกค่า (ทุกรายการเป็น N/A)
               </span>
             )}
           </div>
@@ -492,7 +492,7 @@ export function TopicDefectChecklist({
             </label>
             {isMissingRequiredText && (
               <span className="text-[11px] font-medium text-ember-400">
-                กรุณากรอกข้อความก่อนยืนยันหัวข้อนี้
+                กรอกข้อความก่อนยืนยัน
               </span>
             )}
           </div>

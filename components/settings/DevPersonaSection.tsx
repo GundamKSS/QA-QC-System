@@ -122,8 +122,8 @@ export function DevPersonaSection() {
 
   if (loading) {
     return (
-      <div className="rounded-panel border border-carbon-700 bg-carbon-800/80 p-5 text-sm text-ti-400 animate-pulse">
-        กำลังโหลดรายชื่อผู้ใช้สำหรับสวมบทบาท…
+      <div className="app-panel rounded-panel border border-carbon-700 bg-carbon-800/80 p-5 text-sm text-ti-400 animate-pulse">
+        กำลังโหลดรายชื่อผู้ใช้…
       </div>
     );
   }
@@ -149,11 +149,11 @@ export function DevPersonaSection() {
       if (res.ok) {
         window.location.reload();
       } else {
-        setNotice({ kind: "error", message: "ไม่สามารถสลับบัญชีในหน้าต่างนี้ได้ กรุณาลองใหม่อีกครั้ง" });
+        setNotice({ kind: "error", message: "สลับบัญชีไม่ได้ ลองอีกครั้ง" });
       }
     } catch (e) {
       console.error("Failed to switch persona", e);
-      setNotice({ kind: "error", message: "เชื่อมต่อไม่สำเร็จ ไม่สามารถสลับบัญชีได้" });
+      setNotice({ kind: "error", message: "เชื่อมต่อไม่สำเร็จ สลับบัญชีไม่ได้" });
     } finally {
       setSwitching(null);
     }
@@ -190,7 +190,7 @@ export function DevPersonaSection() {
         const data = (await res.json().catch(() => ({}))) as { handoffToken?: string; error?: string };
         if (!res.ok || !data.handoffToken) {
           if (createdBlank) popup?.close();
-          setNotice({ kind: "error", message: data.error || "ไม่สามารถสร้างเซสชันสำหรับหน้าต่างใหม่ได้" });
+          setNotice({ kind: "error", message: data.error || "สร้างเซสชันสำหรับหน้าต่างใหม่ไม่ได้" });
           return;
         }
 
@@ -205,12 +205,12 @@ export function DevPersonaSection() {
           setOpenedCodes((prev) => (prev.includes(targetUser.employeeCode) ? prev : [...prev, targetUser.employeeCode]));
           setNotice({
             kind: "success",
-            message: `เปิดหน้าต่างใหม่แยก Session สำหรับ ${targetUser.fullName} (${targetUser.employeeCode}) แล้ว — หน้าต่างนี้ยังคงเป็น ${currentUser?.fullName ?? currentCode}`,
+            message: `เปิดหน้าต่างแยก Session เป็น ${targetUser.fullName} (${targetUser.employeeCode}) แล้ว — หน้านี้ยังเป็น ${currentUser?.fullName ?? currentCode}`,
           });
         } else {
           setNotice({
             kind: "blocked",
-            message: `เบราว์เซอร์บล็อกหน้าต่างป๊อปอัปสำหรับ ${targetUser.fullName} (${targetUser.employeeCode}) กรุณากดปุ่มด้านล่างเพื่อเปิดด้วยตนเอง (ลิงก์ใช้ได้ครั้งเดียวภายใน 60 วินาที)`,
+            message: `เบราว์เซอร์บล็อกป๊อปอัป — กดปุ่มด้านล่างเพื่อเปิดเป็น ${targetUser.fullName} (${targetUser.employeeCode}) (ใช้ได้ครั้งเดียวภายใน 60 วินาที)`,
             href: handoff.url,
             label: `เปิดหน้าต่าง ${targetUser.fullName}`,
           });
@@ -226,7 +226,7 @@ export function DevPersonaSection() {
       });
       if (!res.ok) {
         if (createdBlank) popup?.close();
-        setNotice({ kind: "error", message: "ไม่สามารถสลับบัญชีเพื่อเปิดหน้าต่างใหม่ได้" });
+        setNotice({ kind: "error", message: "สลับบัญชีเพื่อเปิดหน้าต่างใหม่ไม่ได้" });
         return;
       }
 
@@ -240,7 +240,7 @@ export function DevPersonaSection() {
         setServerImpersonating(targetUser.employeeCode.toLowerCase() !== "dev");
         setNotice({
           kind: "blocked",
-          message: `สลับเป็น ${targetUser.fullName} (${targetUser.employeeCode}) แล้ว แต่เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณากดเปิดด้วยตนเอง`,
+          message: `สลับเป็น ${targetUser.fullName} (${targetUser.employeeCode}) แล้ว แต่เบราว์เซอร์บล็อกป๊อปอัป กดเปิดเองได้เลย`,
           href: "/home",
           label: `เปิดหน้าหลักในฐานะ ${targetUser.fullName}`,
         });
@@ -248,7 +248,7 @@ export function DevPersonaSection() {
     } catch (e) {
       if (createdBlank) popup?.close();
       console.error("Failed to open impersonated window", e);
-      setNotice({ kind: "error", message: "เชื่อมต่อไม่สำเร็จ ไม่สามารถเปิดหน้าต่างสวมบทบาทได้" });
+      setNotice({ kind: "error", message: "เชื่อมต่อไม่สำเร็จ เปิดหน้าต่างไม่ได้" });
     } finally {
       setSwitching(null);
     }
@@ -270,7 +270,7 @@ export function DevPersonaSection() {
         error?: string;
       };
       if (!res.ok || !data.handoffToken) {
-        setNotice({ kind: "error", message: data.error || "ไม่สามารถสร้างลิงก์สำหรับ Incognito ได้" });
+        setNotice({ kind: "error", message: data.error || "สร้างลิงก์ Incognito ไม่ได้" });
         return;
       }
 
@@ -280,18 +280,18 @@ export function DevPersonaSection() {
       if (copied) {
         setNotice({
           kind: "success",
-          message: `คัดลอกลิงก์ใช้ครั้งเดียวสำหรับ ${targetUser.fullName} (${targetUser.employeeCode}) แล้ว — เปิดหน้าต่าง Incognito/Private แล้ววางลิงก์ภายใน ${ttl} วินาที (หน้าต่างหลักยังคงเป็นบัญชีเดิม)`,
+          message: `คัดลอกลิงก์ ${targetUser.fullName} (${targetUser.employeeCode}) แล้ว — วางใน Incognito ภายใน ${ttl} วินาที`,
         });
       } else {
         setNotice({
           kind: "copy-fallback",
-          message: `คัดลอกอัตโนมัติไม่ได้ กรุณาคัดลอกลิงก์ด้านล่างไปวางในหน้าต่าง Incognito/Private ภายใน ${ttl} วินาที`,
+          message: `คัดลอกไม่ได้ — คัดลอกลิงก์ด้านล่างไปวางใน Incognito ภายใน ${ttl} วินาที`,
           href: handoff.url,
         });
       }
     } catch (e) {
       console.error("Failed to mint incognito handoff link", e);
-      setNotice({ kind: "error", message: "เชื่อมต่อไม่สำเร็จ ไม่สามารถสร้างลิงก์สำหรับ Incognito ได้" });
+      setNotice({ kind: "error", message: "เชื่อมต่อไม่สำเร็จ สร้างลิงก์ Incognito ไม่ได้" });
     } finally {
       setCopying(null);
     }
@@ -363,7 +363,7 @@ export function DevPersonaSection() {
       {/* Active User Callout */}
       <div className={`rounded-xl border p-3.5 ${
         isImpersonating
-          ? "border-amber-500/60 bg-amber-950/30 text-amber-200"
+          ? "border-amber-500/50 bg-amber-500/10 text-amber-300"
           : "border-carbon-700 bg-carbon-900/60 text-ti-200"
       }`}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -391,10 +391,10 @@ export function DevPersonaSection() {
           role={notice.kind === "error" ? "alert" : "status"}
           className={`flex flex-col gap-2 rounded-xl border p-3 text-xs ${
             notice.kind === "error"
-              ? "border-rose-500/50 bg-rose-950/30 text-rose-200"
+              ? "border-fail/40 bg-fail/10 text-fail"
               : notice.kind === "success"
-                ? "border-emerald-500/40 bg-emerald-950/25 text-emerald-200"
-                : "border-amber-500/50 bg-amber-950/30 text-amber-200"
+                ? "border-pass/40 bg-pass/10 text-pass"
+                : "border-amber-500/40 bg-amber-500/10 text-amber-300"
           }`}
         >
           <div className="flex items-start justify-between gap-2">
@@ -487,7 +487,7 @@ export function DevPersonaSection() {
                           type="button"
                           disabled={busy}
                           onClick={() => handleCopyIncognitoLink(u)}
-                          title="คัดลอกลิงก์ใช้ครั้งเดียวสำหรับเปิดแยก Session ในหน้าต่าง Incognito / Private"
+                          title="คัดลอกลิงก์ใช้ครั้งเดียวสำหรับ Incognito / Private"
                           className="inline-flex items-center gap-1 rounded-md border border-carbon-600 bg-carbon-900 hover:bg-carbon-700 hover:border-amber-500/50 px-2 py-1 text-[11px] font-medium text-ti-300 hover:text-white transition-all disabled:opacity-50"
                         >
                           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

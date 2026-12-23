@@ -52,7 +52,7 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
           ? (programRoleLabels[user.programRole] ?? user.programRole)
           : "ผู้ใช้งาน";
   // Plan rows link to plan pages, so only plan viewers get them; the dashboard roles see the totals.
-  const { seesPlans, seesSummary } = homeAccess(user.roles);
+  const { seesPlans, seesSummary } = homeAccess(user.roles, user.programRole);
   const isInspector = user.roles.includes("QC_INSPECTOR") || user.roles.includes("QA_INSPECTOR");
 
   return (
@@ -83,7 +83,7 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
         </div>
 
         <div className="home-welcome-actions flex flex-wrap items-center gap-2.5">
-          {canOpenPlan(user.roles) && (
+          {canOpenPlan(user.roles, user.programRole) && (
           <ShellLink
             href="/plans/new"
             className="flex items-center gap-2 px-4 py-2.5 rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 active:bg-ember-600 text-carbon-950 font-medium text-sm transition-all duration-150"
@@ -101,7 +101,7 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
               <span>มอบหมายสิทธิ์ชั่วคราว</span>
             </ShellLink>
           )}
-          {canSeeMaster(user.roles) && (
+          {canSeeMaster(user.roles, user.programRole) && (
           <ShellLink
             href="/master"
             className="app-metal-action flex items-center gap-2 px-3.5 py-2.5 rounded-control border border-carbon-600 hover:border-ti-400 bg-carbon-800 hover:bg-carbon-700/80 text-ti-200 hover:text-ti-50 text-sm transition-colors"
@@ -109,7 +109,7 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
             <span>ข้อมูลหลัก</span>
           </ShellLink>
           )}
-          {isInspector && !canOpenPlan(user.roles) && (
+          {isInspector && !canOpenPlan(user.roles, user.programRole) && (
           <ShellLink
             href={user.roles.includes("QA_INSPECTOR") && !user.roles.includes("QC_INSPECTOR") ? "/qa-queue" : "/jobs"}
             className="flex items-center gap-2 px-4 py-2.5 rounded-control app-primary-action bg-ember-500 hover:bg-ember-400 active:bg-ember-600 text-carbon-950 font-medium text-sm transition-all duration-150"
@@ -125,9 +125,9 @@ async function HomeContent({ searchParams }: { searchParams: HomeSearch }) {
         <HomeDashboard query={query} seesPlans={seesPlans} links={homeIslandLinks(user)} />
       ) : isInspector ? (
         <InspectorHomeDashboard />
-      ) : canSeeMaster(user.roles) ? (
+      ) : canSeeMaster(user.roles, user.programRole) ? (
         <MasterAdminHomeDashboard
-          canEdit={canAccessPage(user.roles, "master-edit")}
+          canEdit={canAccessPage(user.roles, "master-edit", user.programRole)}
           masters={MASTER_CARDS}
         />
       ) : (

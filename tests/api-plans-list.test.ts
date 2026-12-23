@@ -53,6 +53,17 @@ describe("GET /api/plans — access", () => {
     mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: [role] });
     expect((await get()).status).toBe(200);
   });
+
+  it("restricts QA-only heads to QA-visible plans", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["QA_HEAD"] });
+    expect((await get()).status).toBe(200);
+    expect(mocks.listPlans).toHaveBeenCalledWith(expect.objectContaining({ restrictToQa: true }));
+
+    mocks.listPlans.mockClear();
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["QC_HEAD", "QA_HEAD"] });
+    await get();
+    expect(mocks.listPlans.mock.calls[0]?.[0]).not.toHaveProperty("restrictToQa");
+  });
 });
 
 describe("GET /api/plans — answer", () => {

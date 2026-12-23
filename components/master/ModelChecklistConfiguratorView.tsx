@@ -452,7 +452,7 @@ function TemplateChecklistEditor({
       } else {
         setSaveBanner({
           tone: "fail",
-          message: json.message ?? "ไม่สามารถบันทึกเทมเพลตเช็คลิสต์ได้ กรุณาตรวจสอบข้อมูล",
+          message: json.message ?? "บันทึกเทมเพลตไม่สำเร็จ ตรวจข้อมูลอีกครั้ง",
         });
       }
     } catch {
@@ -498,7 +498,7 @@ function TemplateChecklistEditor({
       } else {
         setSaveBanner({
           tone: "fail",
-          message: json.message ?? "ไม่สามารถผูก Template กับรุ่นปั๊มได้",
+          message: json.message ?? "ผูก Template กับรุ่นปั๊มไม่ได้",
         });
       }
     } catch {
@@ -1117,7 +1117,7 @@ function TemplateChecklistEditor({
                               placeholder={
                                 item.inputType === "NUMBER"
                                   ? "ระบุชื่อค่าและหน่วยที่ต้องการให้ผู้ตรวจกรอก (เช่น ค่าแรงดันตัด bar หรือ กระแสมอเตอร์ A)"
-                                  : "คำแนะนำวิธีตรวจสำหรับขั้นตอนนี้ (เช่น ตรวจดูรอยถลอก รอยเชื่อม หรือระดับน้ำมันกึ่งกลางตาแมว)"
+                                  : "วิธีตรวจสำหรับขั้นตอนนี้ (เช่น รอยถลอก รอยเชื่อม ระดับน้ำมัน)"
                               }
                               className="h-9 w-full rounded-control border border-carbon-700 bg-carbon-900/60 px-3 text-xs text-ti-200 placeholder:text-ti-500"
                             />
@@ -1537,7 +1537,7 @@ function InlineTemplateHistoryPanel({
         invalidateApiReads();
         onSwitchedVersion(ver.versionNo);
       } else {
-        setSwitchError(json.message ?? "ไม่สามารถสลับเวอร์ชันได้");
+        setSwitchError(json.message ?? "สลับเวอร์ชันไม่ได้");
       }
     } catch {
       setSwitchError("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
@@ -1842,7 +1842,7 @@ function InlineTemplateHistoryPanel({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-ti-300 pt-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-ti-400">ผู้ดำเนินการ: </span>
+                            <span className="text-ti-400">โดย: </span>
                             <span className="font-medium text-ti-100">
                               {log.actorName
                                 ? `${log.actorName} (${log.actorCode ?? ""})`
@@ -1894,7 +1894,7 @@ function InlineTemplateHistoryPanel({
                   ({confirmSwitchVer.itemCount} ขั้นตอน) ใช่หรือไม่?
                 </p>
                 <p className="text-[11px] text-ti-400 mt-1 bg-carbon-900/60 p-2.5 rounded border border-carbon-700">
-                  แผนตรวจที่กำลังดำเนินการ (Open / In Progress) จะเปลี่ยนมาใช้เวอร์ชันนี้ทันที
+                  แผนตรวจที่เปิดอยู่ (Open / In Progress) จะใช้เวอร์ชันนี้ทันที
                 </p>
               </div>
             </div>

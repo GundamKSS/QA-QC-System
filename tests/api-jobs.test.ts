@@ -59,13 +59,21 @@ describe("GET /api/jobs — answer", () => {
     expect(await response.json()).toEqual({ view: "all", me: "77", jobs: [], reworks: [] });
   });
 
-  it("gives a QC Head everyone's work orders unless `view=mine`", async () => {
+  it("gives a QC Head only QC work orders unless `view=mine` when `side` is omitted", async () => {
     await get();
-    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true });
+    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true, side: "QC" });
     mocks.jobs.mockClear();
     const response = await get("?view=mine");
     expect((await response.json()).view).toBe("mine");
-    expect(mocks.jobs).toHaveBeenCalledWith("77", { activeOnly: true });
+    expect(mocks.jobs).toHaveBeenCalledWith("77", { activeOnly: true, side: "QC" });
+  });
+
+  it("lets ADMIN view across both QC and QA teams when `side` is omitted", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["ADMIN"] });
+    const response = await get("?view=all&team=1");
+    expect(response.status).toBe(200);
+    expect(mocks.jobs).toHaveBeenCalledWith(null, { activeOnly: true });
+    expect(mocks.jobs).toHaveBeenCalledWith(null);
   });
 
   it("gives a QC Inspector their own, even when the query asks for all", async () => {

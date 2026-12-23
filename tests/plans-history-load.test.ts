@@ -135,13 +135,13 @@ describe("loadHistory — with a stand-in store", () => {
 
   it("passes the page, kind and date range to the store and reports the page it asked for", async () => {
     const payload = await loadHistory(head, { kind: "done", range: "90", page: "3" });
-    expect(jobHistory).toHaveBeenCalledWith({ kind: "done", fromDate: "2026-07-23", page: 3, pageSize: HISTORY_PAGE_SIZE, userId: null });
+    expect(jobHistory).toHaveBeenCalledWith({ kind: "done", fromDate: "2026-07-23", page: 3, pageSize: HISTORY_PAGE_SIZE, userId: null, side: "QC" });
     expect(payload).toMatchObject({ page: 3, total: 120 });
   });
 
   it("falls back to the defaults for values it does not know", async () => {
     await loadHistory(head, { kind: "toString", range: "x", page: "-4" });
-    expect(jobHistory).toHaveBeenCalledWith({ kind: "all", fromDate: "2026-09-21", page: 1, pageSize: HISTORY_PAGE_SIZE, userId: null });
+    expect(jobHistory).toHaveBeenCalledWith({ kind: "all", fromDate: "2026-09-21", page: 1, pageSize: HISTORY_PAGE_SIZE, userId: null, side: "QC" });
   });
 
   it("sends only what the screen draws — no remarks, plan number, description, creation time or employee codes", async () => {

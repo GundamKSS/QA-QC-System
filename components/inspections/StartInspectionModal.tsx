@@ -124,7 +124,7 @@ export function StartInspectionModal({
         inspectionNo: currentDone + currentInProgress + 1,
       });
     } catch {
-      setErrorMessage("บันทึกรายการรอตรวจลงเครื่องไม่ได้ กรุณาตรวจพื้นที่ว่างหรือเชื่อมต่อแล้วลองอีกครั้ง");
+      setErrorMessage("บันทึกรายการรอตรวจไม่ได้ ลองตรวจพื้นที่ว่างหรือการเชื่อมต่อแล้วลองใหม่");
       return;
     }
     const path = `/inspections/${offlineInspection.id}`;
@@ -147,7 +147,7 @@ export function StartInspectionModal({
     }
     if (sameSerial) return;
     if (isQuotaFull) {
-      setErrorMessage("ยอดตรวจครบตามใบงานแล้ว ไม่สามารถจองเพิ่มได้");
+      setErrorMessage("ยอดตรวจครบตามใบงานแล้ว จองเพิ่มไม่ได้");
       return;
     }
 
@@ -182,12 +182,12 @@ export function StartInspectionModal({
         setConflict({ serial: validation.serial, name: res.inspectorName, message: res.message, quota: res.quota });
         setErrorMessage(res.quota.remaining > 0 && !res.inspectorName ? res.message : null);
       } else if (res.inspectorName) {
-        setErrorMessage(`เครื่องนี้กำลังถูกตรวจโดย ${res.inspectorName} — กรุณาเลือกเครื่องอื่น`);
+        setErrorMessage(`เครื่องนี้กำลังถูกตรวจโดย ${res.inspectorName} — เลือกเครื่องอื่น`);
       } else if (res.httpStatus === 503) {
         // Fallback to offline queue if database is temporarily unreachable
         startOffline(validation.serial, inspectionId);
       } else {
-        setErrorMessage(res.message || "ไม่สามารถจองเครื่องนี้ได้");
+        setErrorMessage(res.message || "จองเครื่องนี้ไม่ได้");
       }
     } catch {
       // Network drop during claim -> queue offline and continue seamlessly
@@ -227,7 +227,7 @@ export function StartInspectionModal({
             <div className="mt-2 rounded-control border border-carbon-600 bg-carbon-900/60 p-2 text-xs text-ti-300">
               <span className="text-emerald-400 font-semibold">✓ ตรวจเสร็จแล้ว {workOrder.qtyDone} เครื่อง</span>
               <span className="text-ti-400 block text-[11px] mt-0.5">
-                กรุณาสแกนหรือกรอก Serial Number ของเครื่องใหม่ที่ต้องการตรวจ
+                สแกนหรือกรอก Serial Number ที่ต้องการตรวจ
               </span>
             </div>
           )}

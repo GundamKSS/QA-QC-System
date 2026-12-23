@@ -68,7 +68,7 @@ export function ForgotPasswordForm() {
 
     const trimmed = identifier.trim();
     if (!trimmed) {
-      setError("กรุณากรอกรหัสพนักงาน (Username) หรืออีเมลบริษัท");
+      setError("กรอกรหัสพนักงานหรืออีเมลบริษัท");
       setEventAt(Date.now());
       return;
     }
@@ -94,7 +94,7 @@ export function ForgotPasswordForm() {
           setCooldown(data.retryAfterSeconds);
         }
         setShowHrContact(Boolean(data.contactHr));
-        setError(data.message || "ไม่สามารถส่งรหัสผ่านชั่วคราวได้");
+        setError(data.message || "ส่งรหัสชั่วคราวไม่ได้");
         setEventAt(Date.now());
         return;
       }
@@ -126,12 +126,12 @@ export function ForgotPasswordForm() {
     setShowHrContact(false);
 
     if (!identifier.trim()) {
-      setError("กรุณากรอกรหัสพนักงาน (Username) หรืออีเมลบริษัท");
+      setError("กรอกรหัสพนักงานหรืออีเมลบริษัท");
       setEventAt(Date.now());
       return;
     }
     if (!tempPassword.trim()) {
-      setError("กรุณากรอกรหัสผ่านชั่วคราวที่ได้รับทางอีเมล");
+      setError("กรอกรหัสชั่วคราวที่ได้รับทางอีเมล");
       setEventAt(Date.now());
       return;
     }
@@ -161,7 +161,7 @@ export function ForgotPasswordForm() {
       const data = (await res.json().catch(() => ({}))) as { message?: string };
 
       if (!res.ok) {
-        setError(data.message || "ไม่สามารถตั้งรหัสผ่านใหม่ได้");
+        setError(data.message || "ตั้งรหัสผ่านใหม่ไม่ได้");
         setEventAt(Date.now());
         return;
       }
@@ -301,7 +301,7 @@ export function ForgotPasswordForm() {
             <div className="rounded-control border border-pass/35 bg-pass/10 px-4 py-3 text-xs leading-relaxed text-ti-100">
               <p className="font-medium text-pass">{infoMessage}</p>
               <p className="mt-1.5 text-ti-300">
-                หากไม่พบอีเมลใน 1–2 นาที กรุณาตรวจสอบโฟลเดอร์ Junk หรือ{" "}
+                ไม่พบอีเมลใน 1–2 นาที ลองดูโฟลเดอร์ Junk หรือ{" "}
                 <a
                   href={copy.hrLineUrl}
                   target="_blank"

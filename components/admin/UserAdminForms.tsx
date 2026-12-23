@@ -135,7 +135,7 @@ export function UserRowActions({ user, canManage, canUnlock, locked, roles }: { 
             confirmOptions={user.isActive ? {
               title: "ปิดการใช้งานบัญชีนี้?",
               subject: userSubject,
-              description: "ผู้ใช้รายนี้จะไม่สามารถเข้าสู่ระบบได้ทันที",
+              description: "ผู้ใช้นี้จะเข้าสู่ระบบไม่ได้ทันที",
               confirmLabel: "ปิดการใช้งาน",
               tone: "danger",
             } : undefined}

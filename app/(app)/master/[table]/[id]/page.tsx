@@ -37,7 +37,7 @@ async function MasterTableItemDetailContent({
 
   const user = await requirePageAccess("master", `/master/checklist-templates/${templateId}`);
   const canEdit =
-    canAccessPage(user.roles, "master-edit") ||
+    canAccessPage(user.roles, "master-edit", user.programRole) ||
     user.roles.includes("ADMIN") ||
     user.roles.includes("QC_HEAD") ||
     user.roles.includes("QA_HEAD");

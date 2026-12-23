@@ -27,7 +27,7 @@ export async function GET(request: Request, context: { params: Promise<{ table: 
   if ("response" in guard) return guard.response;
   if (!def) return apiError(404, "ไม่พบประเภทข้อมูลนี้");
   try {
-    const result = await loadMasterTable(def, canAccessPage(guard.user.roles, "master-edit"), parseMasterTableQuery(readQuery(request)));
+    const result = await loadMasterTable(def, canAccessPage(guard.user.roles, "master-edit", guard.user.programRole), parseMasterTableQuery(readQuery(request)));
     return result.kind === "loaded" ? apiData(result.payload) : apiError(503, MASTER_NO_DATABASE);
   } catch (error) {
     return dbFailure(error, "master list");

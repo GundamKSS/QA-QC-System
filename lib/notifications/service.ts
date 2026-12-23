@@ -4,6 +4,7 @@ import type { SessionUser } from "@/lib/auth/types";
 import { resolveActorId } from "@/lib/db/actor";
 import { dbConfigured } from "@/lib/db/config";
 import { CORRECTION_ACTION, parseAdminOrderFlag } from "@/lib/inspections/correction";
+import { parseQaReworkFlag } from "@/lib/inspections/rework";
 import { getPool, sql } from "@/lib/db/pool";
 import { getPlanStore } from "@/lib/plans/runtime";
 import { QA_HEAD_WORKSPACE_HREF, workQueueHref } from "@/lib/plans/qa-links";
@@ -343,6 +344,83 @@ async function loadAdminReworkNotifications(
   }
 }
 
+async function loadReturnedToQcReworkNotifications(
+  user: SessionUser,
+  actorId: string,
+): Promise<WorkNotification[]> {
+  if (!dbConfigured() || !/^\d+$/.test(actorId) || !user.roles.includes("QC_INSPECTOR")) return [];
+  try {
+    const pool = await getPool();
+    const res = await pool
+      .request()
+      .input("actor", sql.BigInt, Number(actorId))
+      .query<{
+        id: string;
+        plan_no: string;
+        model_code: string;
+        serial_pump: string;
+        wo_no: string;
+        flags: string | null;
+        updated_at: Date | null;
+      }>(`
+        SELECT TOP (25)
+          CAST(ui.id AS VARCHAR(36)) AS id,
+          p.plan_no,
+          m.code AS model_code,
+          ui.serial_pump,
+          COALESCE(wo.wo_no, p.plan_no) AS wo_no,
+          ui.flags,
+          ui.updated_at
+        FROM dbo.unit_inspections ui
+        JOIN dbo.plans p ON p.id = ui.plan_id
+        JOIN dbo.models m ON m.id = p.model_id
+        LEFT JOIN dbo.work_orders wo ON wo.id = ui.work_order_id
+        WHERE ui.status = 'COMPLETED'
+          AND ui.result = 'NOT_PASSED'
+          AND ui.action = 'REWORK'
+          AND ui.role = 'QA'
+          AND ui.inspector_id = @actor
+          AND (ui.flags IS NULL OR ui.flags NOT LIKE N'%"adminOrder"%')
+          AND (
+            JSON_VALUE(CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags END, '$.qaRework.ownerSide') = 'QC'
+            OR NOT EXISTS (
+              SELECT 1 FROM dbo.user_roles ur
+               WHERE ur.user_id = @actor AND ur.role IN ('QA_INSPECTOR', 'QA_HEAD')
+            )
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM dbo.unit_inspections child
+             WHERE child.parent_inspection_id = ui.id
+               AND child.status IN ('COMPLETED', 'IN_PROGRESS')
+          )
+        ORDER BY ui.updated_at DESC
+      `);
+
+    return res.recordset.map((row) => {
+      const meta = parseQaReworkFlag(row.flags);
+      const at = meta?.returnedAt || (row.updated_at ? new Date(row.updated_at).toISOString() : new Date().toISOString());
+      return {
+        id: `qa-rework:${row.id}`,
+        workOrderId: row.id,
+        kind: "returned",
+        status: "RETURNED",
+        title: `QA ส่งคืนเครื่อง ${row.serial_pump} ให้แก้ไข`,
+        body: `${row.plan_no} (${row.model_code}) · รอแก้ไขเฉพาะข้อที่ไม่ผ่านและตรวจซ้ำ`,
+        href: `/inspections/${row.id}/rework`,
+        createdAt: at,
+        woNo: row.wo_no,
+        modelCode: row.model_code,
+        calledDate: at.slice(0, 10),
+        qtyNeed: 1,
+        qtyDone: 0,
+        type: "QC",
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 async function loadQcCorrectionNotifications(user: SessionUser, actorId: string): Promise<WorkNotification[]> {
   const isLead = user.programRole === "DEV" || user.roles.some((role) => role === "ADMIN" || role === "QA_HEAD");
   if (!dbConfigured() || (!isLead && !user.roles.includes("QA_INSPECTOR"))) return [];
@@ -431,13 +509,14 @@ export async function getWorkNotifications(user: SessionUser, dependencies?: Not
   )));
 
   if (!dependencies) {
-    const [handovers, returnedCorrections, adminReworks, qcCorrections] = await Promise.all([
+    const [handovers, returnedCorrections, adminReworks, qaReworks, qcCorrections] = await Promise.all([
       loadHandoverNotifications(user),
       loadReturnedCorrectionNotifications(actorId),
       loadAdminReworkNotifications(user, actorId),
+      loadReturnedToQcReworkNotifications(user, actorId),
       loadQcCorrectionNotifications(user, actorId),
     ]);
-    items.push(...adminReworks, ...qcCorrections, ...returnedCorrections, ...handovers);
+    items.push(...adminReworks, ...qaReworks, ...qcCorrections, ...returnedCorrections, ...handovers);
   }
 
   const readLoader = dependencies ? dependencies.readStore?.load : loadNotificationReads;

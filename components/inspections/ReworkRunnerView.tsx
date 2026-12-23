@@ -224,9 +224,9 @@ export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
     for (const d of item.defects) {
       const fix = ans.fixes?.find((f) => f.defectId === d.defectId);
       if (!fix?.fixMethod) {
-        blockers.push(`หัวข้อ ${item.seq}: กรุณาเลือกวิธีแก้ (${d.nameTh})`);
+        blockers.push(`หัวข้อ ${item.seq}: เลือกวิธีแก้ (${d.nameTh})`);
       } else if (fix.fixMethod === "อื่นๆ" && !fix.fixNote?.trim()) {
-        blockers.push(`หัวข้อ ${item.seq}: กรุณาระบุวิธีแก้ในช่อง "อื่นๆ"`);
+        blockers.push(`หัวข้อ ${item.seq}: ระบุวิธีแก้ในช่อง "อื่นๆ"`);
       }
     }
 
@@ -253,7 +253,7 @@ export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
     const ans = answers[item.id];
     if (ans?.status === "FAIL") {
       if (!ans.defects || ans.defects.length === 0) {
-        blockers.push(`หัวข้อ ${item.seq}: กรุณาระบุอาการความเสียหายใหม่ที่พบ`);
+        blockers.push(`หัวข้อ ${item.seq}: ระบุอาการเสียใหม่ที่พบ`);
       }
       if (!ans.photos || ans.photos.length === 0) {
         blockers.push(`หัวข้อ ${item.seq}: ต้องถ่ายรูปหลักฐานความเสียหายใหม่ ≥ 1 รูป`);
@@ -265,7 +265,7 @@ export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
   const allItemsEvaluated = Object.values(answers).every((a) => a.status != null);
   const requireUnitPhotos = requiresUnitPhotos("PASS", inspection.role);
   if (hasAnyFail && !decision) {
-    blockers.push("ผลยังมีข้อไม่ผ่าน กรุณาเลือกว่าจะส่งซ่อมรอบถัดไป หรือคัดออก (Reject)");
+    blockers.push("ยังมีข้อไม่ผ่าน — เลือกส่งซ่อมต่อ หรือคัดออก (Reject)");
   }
   if (!hasAnyFail && allItemsEvaluated) {
     const missingUnitMsg = formatMissingUnitPhotosMessage(
@@ -437,7 +437,7 @@ export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
 
       const data = await res.json();
       if (!res.ok) {
-        setErrorMessage(data.message || "ไม่สามารถบันทึกผลการ Rework ได้");
+        setErrorMessage(data.message || "บันทึกผล Rework ไม่ได้");
         submittingRef.current = false;
         setIsSubmitting(false);
         return;
@@ -446,7 +446,7 @@ export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
       void clearUnitPhotoDraft(photoDraftKey);
       router.push(queueHref);
     } catch {
-      setErrorMessage("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์ กรุณาลองใหม่อีกครั้ง");
+      setErrorMessage("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
       submittingRef.current = false;
       setIsSubmitting(false);
     }
@@ -557,7 +557,7 @@ export function ReworkRunnerView({ details, inspectorName, queueHref }: Props) {
                 pillClass = "border-fail bg-fail/30 text-red-200 font-bold animate-pulse";
                 pillIcon = "!";
               } else {
-                pillClass = "border-emerald-700/50 bg-emerald-950/30 text-emerald-400";
+                pillClass = "border-pass/40 bg-pass/10 text-pass";
                 pillIcon = "✓";
               }
             }

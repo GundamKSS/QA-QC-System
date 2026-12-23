@@ -77,6 +77,15 @@ describe.each(cases)("$name", ({ handler, path, service, payload, next, gate }) 
     expect(service).not.toHaveBeenCalled();
   });
 
+  it("answers 403 when the service forbids a QA-only reader from accessing the plan", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...head, roles: ["QA_HEAD"] });
+    service.mockResolvedValue({ kind: "forbidden" });
+    const response = await get("7");
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ status: "error" });
+    expect(service.mock.calls[0][2]).toEqual({ restrictToQa: true });
+  });
+
   it("answers 404 for a plan that doesn't exist", async () => {
     service.mockResolvedValue({ kind: "not_found" });
     const response = await get("999");

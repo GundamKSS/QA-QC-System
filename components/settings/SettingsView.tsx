@@ -9,6 +9,7 @@ import { SharedDeviceSection } from "./SharedDeviceSection";
 
 type Props = {
   isDevMode: boolean;
+  canManageDevices?: boolean;
 };
 
 const OFFLINE_CLAIMS_KEY = "qcheck_offline_claims";
@@ -86,7 +87,7 @@ function getServerOfflineDraftCountSnapshot() {
   return 0;
 }
 
-export function SettingsView({ isDevMode }: Props) {
+export function SettingsView({ isDevMode, canManageDevices = true }: Props) {
   // Device & Camera testing states
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -132,7 +133,7 @@ export function SettingsView({ isDevMode }: Props) {
       setCameras(devices.filter((d) => d.kind === "videoinput"));
     } catch (err: unknown) {
       setCameraActive(false);
-      setCameraError(err instanceof Error ? err.message : "ไม่สามารถเข้าถึงกล้องได้");
+      setCameraError(err instanceof Error ? err.message : "เปิดกล้องไม่ได้");
     }
   }
 
@@ -159,7 +160,7 @@ export function SettingsView({ isDevMode }: Props) {
   async function clearOfflineCache() {
     const ok = await confirm({
       title: "ล้างแคชรายการตรวจสอบออฟไลน์?",
-      description: "ข้อมูลรายการตรวจสอบออฟไลน์ที่ค้างอยู่ในเครื่องนี้จะถูกลบออกทั้งหมดและไม่สามารถกู้คืนได้",
+      description: "รายการออฟไลน์ที่ค้างในเครื่องนี้จะถูกลบทั้งหมด กู้คืนไม่ได้",
       confirmLabel: "ล้างแคช",
       tone: "danger",
     });
@@ -199,7 +200,7 @@ export function SettingsView({ isDevMode }: Props) {
       {isDevMode && <DevPersonaSection />}
 
       {/* Hardware Section: Camera */}
-      <section aria-labelledby="camera-heading" className="space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-5">
+      <section aria-labelledby="camera-heading" className="app-panel space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="flex size-7 items-center justify-center rounded-lg bg-carbon-700 text-ti-200">
@@ -231,7 +232,7 @@ export function SettingsView({ isDevMode }: Props) {
               <button
                 type="button"
                 onClick={startCamera}
-                className="rounded-lg bg-ti-50 hover:bg-white px-3 py-1.5 text-xs font-semibold text-carbon-950 shadow-sm"
+                className="app-primary-action rounded-lg bg-ember-500 hover:bg-ember-400 px-3 py-1.5 text-xs font-semibold text-carbon-950"
               >
                 เปิดทดสอบกล้อง
               </button>
@@ -240,7 +241,7 @@ export function SettingsView({ isDevMode }: Props) {
         </div>
 
         {cameraError && (
-          <div className="rounded-lg border border-rose-500/50 bg-rose-950/30 p-3 text-xs text-rose-300">
+          <div className="rounded-lg border border-fail/40 bg-fail/10 p-3 text-xs text-fail">
             เกิดข้อผิดพลาด: {cameraError}
           </div>
         )}
@@ -263,7 +264,7 @@ export function SettingsView({ isDevMode }: Props) {
       </section>
 
       {/* Hardware Section: Barcode Scanner */}
-      <section aria-labelledby="scanner-heading" className="space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-5">
+      <section aria-labelledby="scanner-heading" className="app-panel space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-5">
         <div className="flex items-center gap-2">
           <span className="flex size-7 items-center justify-center rounded-lg bg-carbon-700 text-ti-200">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -317,10 +318,10 @@ export function SettingsView({ isDevMode }: Props) {
       </section>
 
       {/* Shared Device Registration & Idle Timeout Policy */}
-      <SharedDeviceSection />
+      {canManageDevices && <SharedDeviceSection />}
 
       {/* Storage & Network Section */}
-      <section aria-labelledby="storage-heading" className="space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-5">
+      <section aria-labelledby="storage-heading" className="app-panel space-y-3 rounded-panel border border-carbon-700 bg-carbon-800 p-5">
         <div className="flex items-center gap-2">
           <span className="flex size-7 items-center justify-center rounded-lg bg-carbon-700 text-ti-200">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -341,7 +342,7 @@ export function SettingsView({ isDevMode }: Props) {
           <div className="rounded-lg border border-carbon-700 bg-carbon-900/50 p-3">
             <span className="text-ti-400">สถานะเครือข่าย:</span>
             <div className="mt-1 flex items-center gap-1.5 font-medium text-ti-200">
-              <span className={`size-2 rounded-full ${isOnline ? "bg-emerald-400" : "bg-rose-400"}`} />
+              <span className={`size-2 rounded-full ${isOnline ? "bg-pass" : "bg-fail"}`} />
               {isOnline ? "เชื่อมต่ออินเทอร์เน็ตปกติ (Online)" : "ออฟไลน์ (Offline Mode)"}
             </div>
           </div>
@@ -355,7 +356,7 @@ export function SettingsView({ isDevMode }: Props) {
               <button
                 type="button"
                 onClick={clearOfflineCache}
-                className="rounded bg-rose-500/20 hover:bg-rose-500/30 px-2.5 py-1 text-[11px] font-semibold text-rose-300"
+                className="rounded bg-fail/15 hover:bg-fail/25 px-2.5 py-1 text-[11px] font-semibold text-fail"
               >
                 ล้างแคช
               </button>
@@ -365,7 +366,7 @@ export function SettingsView({ isDevMode }: Props) {
       </section>
 
       {/* System Info Section */}
-      <section aria-labelledby="sysinfo-heading" className="space-y-2 rounded-panel border border-carbon-700 bg-carbon-800 p-5 text-xs text-ti-400">
+      <section aria-labelledby="sysinfo-heading" className="app-panel space-y-2 rounded-panel border border-carbon-700 bg-carbon-800 p-5 text-xs text-ti-400">
         <h2 id="sysinfo-heading" className="text-sm font-semibold text-ti-200">
           ข้อมูลระบบและอุปกรณ์
         </h2>

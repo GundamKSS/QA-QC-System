@@ -3,6 +3,7 @@ import type { Role, SessionUser } from "@/lib/auth/types";
 import { resolveActorId } from "@/lib/db/actor";
 import { dbConfigured } from "@/lib/db/config";
 import { historyToday, parseHistoryQuery, type HistoryQuery } from "./history-query";
+import { resolveJobsSide } from "./jobs";
 import { getPlanStore } from "./runtime";
 import type { JobCard } from "./store";
 
@@ -50,7 +51,8 @@ const toHistoryItem = (job: JobCard): HistoryItem => ({
 export async function loadHistory(user: SessionUser, query: HistoryQuery): Promise<HistoryPayload> {
   const { values, filter } = parseHistoryQuery(query, historyToday());
   const everyone = isHistoryHead(user.roles) && !values.mine;
+  const side = everyone ? resolveJobsSide(user.roles) : undefined;
   const me = everyone ? null : dbConfigured() ? await resolveActorId(user.id) : user.id;
-  const found = everyone || me ? await getPlanStore().jobHistory({ ...filter, userId: everyone ? null : me }) : { rows: [], total: 0 };
+  const found = everyone || me ? await getPlanStore().jobHistory({ ...filter, userId: everyone ? null : me, ...(side ? { side } : {}) }) : { rows: [], total: 0 };
   return { view: everyone ? "all" : "mine", me, page: values.page, total: found.total, rows: found.rows.map(toHistoryItem) };
 }

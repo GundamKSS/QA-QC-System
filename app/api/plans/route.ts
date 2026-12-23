@@ -6,8 +6,9 @@ import { readQuery } from "@/lib/api/query";
 import { apiData, apiError, apiJson } from "@/lib/api/response";
 import { audit, auditContext } from "@/lib/auth/audit";
 import { actorIdOf, NO_ACCOUNT } from "@/lib/plans/api";
-import { fieldErrorMessage, parseOpenPlanForm } from "@/lib/plans/form";
+import { parseOpenPlanForm, fieldErrorMessage } from "@/lib/plans/form";
 import { loadPlanList } from "@/lib/plans/list";
+import { isQaOnlyPlanReader } from "@/lib/plans/qa-access";
 import { getPlanStore } from "@/lib/plans/runtime";
 import { openPlan, type OpenPlanField } from "@/lib/plans/service";
 
@@ -20,7 +21,8 @@ export async function GET(request: Request) {
   const guard = await guardApi(request, { page: "plans", returnTo: "/plans" });
   if ("response" in guard) return guard.response;
   try {
-    return apiData(await loadPlanList(readQuery(request)));
+    const restrictToQa = isQaOnlyPlanReader(guard.user.roles);
+    return apiData(await loadPlanList(readQuery(request), restrictToQa ? { restrictToQa: true } : undefined));
   } catch (error) {
     return dbFailure(error, "plan list");
   }

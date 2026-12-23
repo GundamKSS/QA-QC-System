@@ -122,7 +122,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-ti-200 uppercase tracking-wider">
-              สถานะงานที่รอดำเนินการ
+              งานค้าง
             </h2>
             {urgentStatus.reworkCount > 0 && (
               <span className="rounded border border-fail/40 bg-fail/15 px-2 py-0.5 text-xs font-semibold text-fail">
@@ -134,30 +134,30 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
             href={jobsHref}
             className="text-xs text-ti-400 hover:text-ember-400 flex items-center gap-1 transition-colors"
           >
-            <span>{isQa ? "เปิดคิวสุ่มตรวจ QA" : "เปิดหน้ารายการงาน"}</span>
+            <span>{isQa ? "คิว QA" : "ดูรายการงาน"}</span>
             <ChevronRightIcon className="size-3.5" />
           </Link>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <IndustrialKpi
-            label="งาน Rework รอตรวจซ้ำ"
+            label="Rework รอตรวจซ้ำ"
             value={urgentStatus.reworkCount}
             unit="ตัว"
             icon={<WarningIcon className="size-4.5" />}
             iconTone={urgentStatus.reworkCount > 0 ? "text-fail border-fail/40 bg-fail/15" : "text-ti-400"}
             valueTone={urgentStatus.reworkCount > 0 ? "text-fail" : "text-ti-50"}
-            subtext={urgentStatus.reworkCount > 0 ? "แก้ไขแล้ว รอตรวจยืนยัน" : "ไม่มีงานค้างรอตรวจซ้ำ"}
+            subtext={urgentStatus.reworkCount > 0 ? "แก้แล้ว รอตรวจยืนยัน" : "ไม่มีงานค้าง"}
           />
 
           <IndustrialKpi
-            label="กำลังดำเนินการ"
+            label="กำลังตรวจ"
             value={urgentStatus.inProgressCount}
             unit="ใบงาน"
             icon={<JobsIcon className="size-4.5" />}
             iconTone={urgentStatus.inProgressCount > 0 ? "text-amber-400 border-amber-500/30 bg-amber-500/10" : "text-ti-400"}
             valueTone={urgentStatus.inProgressCount > 0 ? "text-amber-300" : "text-ti-50"}
-            subtext="ใบงานที่เริ่มตรวจแล้วบางส่วน"
+            subtext="เริ่มตรวจแล้วบางส่วน"
           />
 
           <IndustrialKpi
@@ -167,11 +167,11 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
             icon={<CheckCircleIcon className="size-4.5" />}
             iconTone="text-ti-400"
             valueTone="text-ti-50"
-            subtext="ใบงานใหม่ที่ได้รับมอบหมาย"
+            subtext="ได้รับมอบหมายแล้ว"
           />
 
           <IndustrialKpi
-            label="ยอดคงเหลือที่ต้องตรวจ"
+            label="คงเหลือต้องตรวจ"
             value={urgentStatus.totalPendingUnits}
             unit="ตัว"
             icon={<ScanIcon className="size-4.5" />}
@@ -187,10 +187,10 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-carbon-700/70 pb-3">
           <div>
             <h2 className="text-sm font-semibold text-ti-200 uppercase tracking-wider">
-              สรุปผลการตรวจประจำเดือน
+              สรุปผลเดือนนี้
             </h2>
             <p className="text-xs text-ti-400 mt-0.5">
-              ข้อมูลสะสมประจำงวด {monthlyPerformance.monthLabel} ของ {payload.inspector.fullName} ({payload.inspector.employeeCode})
+              {monthlyPerformance.monthLabel} · {payload.inspector.fullName} ({payload.inspector.employeeCode})
             </p>
           </div>
 
@@ -204,7 +204,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-1">
           {/* 1. Total Inspected */}
           <div className="space-y-1">
-            <span className="text-xs text-ti-400 font-medium">ยอดตรวจสะสมทั้งหมด</span>
+            <span className="text-xs text-ti-400 font-medium">ตรวจสะสม</span>
             <div className="flex items-baseline gap-2">
               <span className="font-mono text-3xl sm:text-4xl font-semibold text-ti-50">
                 {monthlyPerformance.totalInspected}
@@ -218,7 +218,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
 
           {/* 2. Pass Rate */}
           <div className="space-y-1.5">
-            <span className="text-xs text-ti-400 font-medium">อัตราการผ่านรอบแรก</span>
+            <span className="text-xs text-ti-400 font-medium">ผ่านรอบแรก</span>
             <div className="flex items-baseline gap-2">
               <span
                 className={`font-mono text-3xl sm:text-4xl font-semibold ${
@@ -242,7 +242,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
 
           {/* 3. Completed Work Orders */}
           <div className="space-y-1">
-            <span className="text-xs text-ti-400 font-medium">ใบงานที่ตรวจปิดแล้ว</span>
+            <span className="text-xs text-ti-400 font-medium">ใบงานปิดแล้ว</span>
             <div className="flex items-baseline gap-2">
               <span className="font-mono text-3xl sm:text-4xl font-semibold text-ti-50">
                 {monthlyPerformance.completedWorkOrders}
@@ -256,7 +256,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
         {/* Insight: Top Defect Finding */}
         <div className="pt-2 border-t border-carbon-700/60">
           <div className="flex items-center gap-2 text-xs text-ti-300">
-            <span className="text-ti-400 font-medium">จุดบกพร่องที่พบบ่อยสุด:</span>
+            <span className="text-ti-400 font-medium">จุดเสียพบบ่อย:</span>
             {monthlyPerformance.topDefectName ? (
               <span className="rounded border border-carbon-600 bg-carbon-900 px-2 py-0.5 font-mono text-amber-300">
                 {monthlyPerformance.topDefectName}
@@ -272,7 +272,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
       <section aria-label="รายการงานค้างที่ต้องตรวจต่อ" className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-ti-200 uppercase tracking-wider">
-            งานค้างที่ต้องดำเนินการ ({quickActions.length})
+            งานค้าง ({quickActions.length})
           </h2>
           <Link
             href={jobsHref}
@@ -285,7 +285,7 @@ export function InspectorHomeDashboard({ initialMonth }: Props) {
 
         {quickActions.length === 0 ? (
           <p className="rounded-panel border border-dashed border-carbon-600 p-6 text-sm text-ti-400 text-center">
-            ไม่มีรายการงานค้างในขณะนี้
+            ไม่มีงานค้าง
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -1,8 +1,10 @@
 import { workQueueHref } from "@/lib/plans/qa-links";
 import { CompressorLoader } from "@/components/feedback/CompressorLoader";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { InspectionRunnerView } from "@/components/inspections/InspectionRunnerView";
 import { requirePageAccess } from "@/lib/auth/dal";
+import { canInspectSide } from "@/lib/auth/roles";
 import { actorIdOf } from "@/lib/inspections/api";
 import type { StoredInspectionDraft } from "@/lib/inspections/draft";
 import { getInspectionStore } from "@/lib/inspections/runtime";
@@ -39,14 +41,24 @@ async function InspectionRunnerContent({
   let inspection = null;
   let template = null;
   let initialServerDraft: StoredInspectionDraft | null = null;
+  let actorId: string | null = null;
+  let denied = false;
   try {
     const store = getInspectionStore();
     inspection = await store.findInspection(id);
     if (inspection) {
-      template = await store.getTemplate(inspection.planId, inspection.role, inspection.templateVersionId);
-      if (inspection.status === "IN_PROGRESS") {
-        const actorId = await actorIdOf(user);
-        if (actorId && inspection.inspectorId === actorId) {
+      const side = inspection.role === "QA" ? "QA" : "QC";
+      const isHeadOrAdmin =
+        user.programRole === "DEV" ||
+        user.roles.includes("ADMIN") ||
+        user.roles.includes(side === "QA" ? "QA_HEAD" : "QC_HEAD");
+      actorId = await actorIdOf(user);
+      const isOwner = Boolean(actorId && inspection.inspectorId === actorId);
+      if (!canInspectSide(user.roles, side, user.programRole) || (!isHeadOrAdmin && !isOwner)) {
+        denied = true;
+      } else {
+        template = await store.getTemplate(inspection.planId, inspection.role, inspection.templateVersionId);
+        if (inspection.status === "IN_PROGRESS" && isOwner && actorId) {
           initialServerDraft = (await store.getDraft?.(id, actorId)) ?? null;
         }
       }
@@ -54,6 +66,8 @@ async function InspectionRunnerContent({
   } catch {
     // Keep an existing claim so the runner can retry loading its checklist.
   }
+
+  if (denied) redirect("/no-access");
 
   return (
     <InspectionRunnerView

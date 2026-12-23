@@ -190,7 +190,7 @@ export function UnitPhotosStep({
           <div className="space-y-0.5">
             <p className="font-bold">{draftError ?? UNIT_PHOTO_DRAFT_SAVE_ERROR}</p>
             <p className="text-[11px] text-ti-200 leading-relaxed">
-              พื้นที่จัดเก็บในเครื่องอาจเต็มหรือถูกจำกัด กรุณาลองบันทึกอีกครั้งก่อนออกจากหน้านี้
+              พื้นที่เครื่องอาจเต็ม ลองบันทึกอีกครั้งก่อนออกจากหน้านี้
             </p>
           </div>
           {onRetrySaveDraft && (

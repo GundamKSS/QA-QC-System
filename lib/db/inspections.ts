@@ -3,7 +3,7 @@ import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import { parseOverviewRules } from "@/lib/inspections/overview-rules";
 import "server-only";
 import { hasDraftColumns } from "@/lib/db/inspection-drafts";
-import { reworkFixDescription, reworkResult } from "@/lib/inspections/rework";
+import { parseQaReworkFlag, reworkFixDescription, reworkResult } from "@/lib/inspections/rework";
 import {
   parseAdminEditingFlag,
   parseAdminOrderFlag,
@@ -222,6 +222,7 @@ async function readQuota(pool: InspectionConnection, workOrderId: string, claim?
     qtyDone: wo.qty_done,
     inProgress: activeClaims.length,
     activeClaims,
+    workOrderType: wo.type === "QA" ? "QA" : "QC",
   };
 }
 
@@ -1701,6 +1702,7 @@ export function createSqlInspectionStore(): InspectionStore {
         inspector_id: string;
         inspector_name: string;
         flags: string | null;
+        inspector_is_qc_only: boolean;
         failed_item_count: number;
         defect_names: string | null;
       }>(`
@@ -1719,6 +1721,17 @@ export function createSqlInspectionStore(): InspectionStore {
           CAST(ui.inspector_id AS VARCHAR(20)) AS inspector_id,
           COALESCE(u.full_name, u.employee_code, '') AS inspector_name,
           ui.flags,
+          CAST(CASE
+            WHEN EXISTS (
+              SELECT 1 FROM dbo.user_roles ur
+               WHERE ur.user_id = ui.inspector_id
+                 AND ur.role IN ('QC_INSPECTOR', 'QC_HEAD')
+            ) AND NOT EXISTS (
+              SELECT 1 FROM dbo.user_roles ur
+               WHERE ur.user_id = ui.inspector_id
+                 AND ur.role IN ('QA_INSPECTOR', 'QA_HEAD')
+            ) THEN 1 ELSE 0
+          END AS BIT) AS inspector_is_qc_only,
           (
             SELECT COUNT(DISTINCT ir.item_id)
               FROM dbo.item_results ir
@@ -1746,6 +1759,14 @@ export function createSqlInspectionStore(): InspectionStore {
           action: "REWORK",
         });
         const adminOrder = adminStatus?.phase === "REWORK_PENDING" ? adminStatus : null;
+        const qaRework = parseQaReworkFlag(row.flags);
+        const reworkSide: InspectionRole = adminOrder
+          ? "QC"
+          : qaRework?.ownerSide
+            ? qaRework.ownerSide
+            : row.role === "QA" && row.inspector_is_qc_only
+              ? "QC"
+              : row.role;
         return {
           id: row.id,
           workOrderId: adminOrder?.qcWorkOrderId || row.work_order_id,
@@ -1759,6 +1780,7 @@ export function createSqlInspectionStore(): InspectionStore {
           failedItemCount: Number(row.failed_item_count || 0),
           defectNames: row.defect_names || null,
           role: row.role,
+          reworkSide,
           submittedAt: row.submitted_at,
           inspectorId: adminOrder?.assignedInspectorId || row.inspector_id,
           inspectorName: adminOrder?.assignedInspectorName || row.inspector_name,
@@ -2033,6 +2055,7 @@ export function createSqlInspectionStore(): InspectionStore {
         const action = allPassed ? null : (input.decision ?? "REWORK");
         const nextRoundNo = parent.round_no + 1;
         const parentAdminOrder = parseAdminOrderFlag(parent.flags);
+        const parentQaRework = parseQaReworkFlag(parent.flags);
         const childFlags =
           parentAdminOrder?.kind === "REWORK"
             ? JSON.stringify({
@@ -2044,7 +2067,9 @@ export function createSqlInspectionStore(): InspectionStore {
                   completedAt: new Date().toISOString(),
                 } satisfies AdminOrderCompletedFlag,
               })
-            : null;
+            : action === "REWORK" && parentQaRework?.ownerSide === "QC"
+              ? JSON.stringify({ qaRework: { ...parentQaRework, assignedInspectorId: inspectorId } })
+              : null;
 
         const insertRes = await new sql.Request(transaction)
           .input("planId", sql.BigInt, parent.plan_id)

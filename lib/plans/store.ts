@@ -1,6 +1,7 @@
 import type { ValidatedDefectSummaryInput } from "@/lib/reports/metrics";
 import type { ReturnedCorrectionFlag } from "@/lib/reports/workflow-rules";
 import type { AqlLevel, AqlRuleRow } from "@/lib/qa/aql";
+import { isActiveQaWorkOrder, isQaVisiblePlan } from "./qa-access";
 import {
   callInError, canOpenWorkOrder, DEADLINE_SOON_DAYS, DEFAULT_QC_DEADLINE_DAYS, DEFAULT_QC_PERCENT, failsWhenSettled, formatPlanNo, formatWorkOrderNo, lotSettled, minCallIn,
   newSerials, OPEN_WORK_ORDER_STATUSES, planWorkOrder, thaiToday, workOrderBlock, type CallInError, type PlanSort, type PlanStatus, type WorkOrderStatus,
@@ -98,6 +99,8 @@ export type PlanDetail = {
   cancelReason: string | null;
   /** FR-PLAN-15: slot 1 of the first work order (docs/16 W8); display name. */
   responsibleQc: string | null;
+  /** Timestamp when QA Head accepted the plan from QC (null before acceptance or after recall before acceptance). */
+  qaAcceptedAt?: Date | null;
 };
 
 /** An active user with the QC Inspector role, with the work orders they still hold (docs/16 §4.1). */
@@ -125,7 +128,7 @@ export type WorkOrder = {
 };
 
 /** done = ส่งแล้ว / ปิดแล้ว · cancelled = ยกเลิก (H2) · all = both. */
-export type JobHistoryFilter = { userId: string | null; kind: "all" | "done" | "cancelled"; fromDate: string | null; page: number; pageSize: number };
+export type JobHistoryFilter = { userId: string | null; side?: "QC" | "QA"; kind: "all" | "done" | "cancelled"; fromDate: string | null; page: number; pageSize: number };
 
 /** A work order as "งานของฉัน" shows it, with what the inspector needs to recognise the lot. */
 export type JobCard = WorkOrder & { recalledFromQa?: boolean; planNo: string; modelCode: string; description: string | null; docType: DocType; docNo: string; vendorName: string | null };
@@ -221,6 +224,8 @@ export type PlanListFilter = {
   from?: string | null;
   to?: string | null;
   sort?: PlanSort;
+  /** Restrict results to plans visible to QA-only readers (matching detail/work-order-list scope). */
+  restrictToQa?: boolean;
   page: number;
   pageSize: number;
 };
@@ -502,6 +507,14 @@ export function createMemoryPlanStore(
       const term = filter.q?.trim().toLowerCase() ?? "";
       const rows = plans
         .filter((plan) => {
+          if (filter.restrictToQa) {
+            const hasActiveQaWorkOrder = workOrders.some(
+              (wo) => wo.planId === plan.id && isActiveQaWorkOrder(wo),
+            );
+            if (!isQaVisiblePlan({ status: plan.status, qaAcceptedAt: plan.qaAcceptedAt, hasActiveQaWorkOrder })) {
+              return false;
+            }
+          }
           if (!filter.vendorId) return true;
           const vendorId = docs.find((doc) => doc.id === plan.docId)?.vendorId ?? null;
           return filter.vendorId === "none" ? vendorId === null : vendorId === filter.vendorId;
@@ -769,6 +782,7 @@ export function createMemoryPlanStore(
       const matching = workOrders
         .filter((wo) => !OPEN_WORK_ORDER_STATUSES.includes(wo.status))
         .filter((wo) => filter.userId === null || wo.assigneeIds.includes(filter.userId))
+        .filter((wo) => !filter.side || wo.type === filter.side)
         .filter((wo) => (filter.kind === "all" ? true : filter.kind === "cancelled" ? wo.status === "CANCELLED" : wo.status !== "CANCELLED"))
         .filter((wo) => !filter.fromDate || wo.calledDate >= filter.fromDate)
         .sort((a, b) => b.calledDate.localeCompare(a.calledDate) || b.seq - a.seq);

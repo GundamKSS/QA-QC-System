@@ -184,7 +184,7 @@ export function InspectionCorrectionView({
         </Link>
       </div>
     ) : (
-      <CompressorLoader label="กำลังโหลดเช็กลิสต์สำหรับแก้ไข…" />
+      <CompressorLoader label="กำลังโหลดเช็กลิสต์…" />
     );
   }
 
@@ -463,7 +463,7 @@ function CorrectionFlowRunner({
     const trimmedReason = reason.trim();
     if (trimmedReason.length < 3) {
       triggerHaptic("warn");
-      setSubmitError("กรุณาระบุเหตุผลการแก้ไขหรือคำสั่งของ Admin อย่างน้อย 3 ตัวอักษร");
+      setSubmitError("ระบุเหตุผลการแก้ไขอย่างน้อย 3 ตัวอักษร");
       return;
     }
 
@@ -535,7 +535,7 @@ function CorrectionFlowRunner({
 
       if (!res.ok || json?.status !== "done") {
         triggerHaptic("warn");
-        setSubmitError(json?.message ?? "บันทึกคำสั่ง Admin ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+        setSubmitError(json?.message ?? "บันทึกคำสั่ง Admin ไม่สำเร็จ ลองอีกครั้ง");
         return;
       }
 
@@ -550,7 +550,7 @@ function CorrectionFlowRunner({
       setIsSummaryOpen(false);
       router.push(back);
     } catch {
-      setSubmitError("เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาตรวจสอบเครือข่ายแล้วลองอีกครั้ง");
+      setSubmitError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setSubmitting(false);
     }
@@ -665,7 +665,7 @@ function CorrectionFlowRunner({
           {data.hasLaterInspection && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
               <span>
-                รอบตรวจนี้มีรอบตรวจใหม่กว่าทับแล้ว (แก้ไขได้เฉพาะค่าที่วัดและหมายเหตุ หากต้องการเปลี่ยนผลตัดสินใจหรือสั่ง Rework ให้แก้ที่รอบล่าสุด)
+                มีรอบตรวจใหม่กว่าทับแล้ว (แก้ได้เฉพาะค่าวัดและหมายเหตุ · เปลี่ยนผล/สั่ง Rework ให้แก้ที่รอบล่าสุด)
               </span>
               {data.latestInspectionId && (
                 <Link
@@ -680,7 +680,7 @@ function CorrectionFlowRunner({
 
           {!data.canEdit && (
             <p className="rounded-xl border border-fail/40 bg-fail/10 p-3 text-sm text-fail">
-              แผนนี้ถูกยกเลิกแล้ว ไม่สามารถแก้ไขเช็กลิสต์ได้
+              แผนนี้ถูกยกเลิกแล้ว แก้ไขเช็กลิสต์ไม่ได้
             </p>
           )}
 
@@ -843,7 +843,7 @@ function CorrectionFlowRunner({
         )}
 
         {items.length === 0 && (
-          <p className="text-sm text-ti-300">ไม่มีคำตอบเช็กลิสต์ที่บันทึกไว้สำหรับรายการนี้</p>
+          <p className="text-sm text-ti-300">ไม่มีคำตอบเช็กลิสต์ที่บันทึกไว้</p>
         )}
       </div>
 
@@ -1557,7 +1557,7 @@ function AdminDecisionSummaryModal({
               value={reason}
               disabled={submitting}
               onChange={(e) => onReasonChange(e.target.value)}
-              placeholder="ระบุเหตุผลเพื่อให้ผู้ตรวจ หัวหน้างาน และรายงานรับทราบ..."
+              placeholder="ระบุเหตุผลที่แก้ไข..."
               className={inputClass}
             />
           </label>

@@ -386,13 +386,17 @@ export async function loadQaQueueData(options?: {
              w.id AS work_order_id, CAST(w.id AS VARCHAR(36)) AS id,
              w.wo_no, ${linked ? "w.delegation_id" : "NULL"} AS delegation_id,
              w.status,
-             w.qty_need
+             w.qty_need,
+             w.qty_done
         FROM dbo.work_orders w
        WHERE w.plan_id = p.id AND w.type = 'QA' AND w.status <> 'CANCELLED'
        ORDER BY w.seq DESC
     ) qa_wo
     WHERE (p.status IN ('QA_PENDING', 'QA_IN_PROGRESS')
-       OR (p.status = 'QC_IN_PROGRESS' AND (p.qa_accepted_at IS NOT NULL OR qa_wo.id IS NOT NULL))
+       OR (p.status = 'QC_IN_PROGRESS' AND (
+         p.qa_accepted_at IS NOT NULL
+         OR (qa_wo.id IS NOT NULL AND NOT (qa_wo.status = 'CLOSED' AND qa_wo.qty_done = 0))
+       ))
        OR (p.status = 'COMPLETED' AND DATEDIFF(day, p.updated_at, SYSUTCDATETIME()) <= 1))
       ${isHead ? "" : `AND EXISTS (
         SELECT 1 FROM dbo.work_order_assignees mine
@@ -1368,16 +1372,63 @@ export async function returnQaUnitToQc(input: {
   const actorNum = input.actorId && /^\d+$/.test(input.actorId) ? Number(input.actorId) : null;
   const targetInspector =
     input.qcInspectorId && /^\d+$/.test(input.qcInspectorId) ? Number(input.qcInspectorId) : null;
+  const qaReworkJson = JSON.stringify({
+    ownerSide: "QC",
+    returnedBy: input.actorName,
+    returnedAt: new Date().toISOString(),
+  });
 
   const res = await pool
     .request()
     .input("id", sql.UniqueIdentifier, input.inspectionId)
     .input("targetInspector", sql.BigInt, targetInspector)
+    .input("qaReworkJson", sql.NVarChar(sql.MAX), qaReworkJson)
     .input("by", sql.BigInt, actorNum)
     .query<{ id: string; serial_pump: string; plan_id: number; plan_no: string }>(`
+      DECLARE @resolvedTarget BIGINT = @targetInspector;
+
+      IF @resolvedTarget IS NULL
+      BEGIN
+          SELECT TOP (1) @resolvedTarget = qc.inspector_id
+            FROM dbo.unit_inspections ui
+            JOIN dbo.unit_inspections qc
+              ON qc.plan_id = ui.plan_id
+             AND qc.serial_pump = ui.serial_pump
+             AND qc.role = 'QC'
+             AND qc.status = 'COMPLETED'
+           WHERE ui.id = @id
+           ORDER BY qc.round_no DESC, qc.submitted_at DESC;
+      END
+
+      IF @resolvedTarget IS NULL
+      BEGIN
+          SELECT TOP (1) @resolvedTarget = wa.user_id
+            FROM dbo.unit_inspections ui
+            JOIN dbo.work_orders wo
+              ON wo.plan_id = ui.plan_id
+             AND wo.type = 'QC'
+             AND wo.status <> 'CANCELLED'
+            JOIN dbo.work_order_assignees wa
+              ON wa.work_order_id = wo.id
+           WHERE ui.id = @id
+           ORDER BY wo.seq ASC, wa.slot ASC;
+      END
+
       UPDATE ui
          SET ui.action = 'REWORK',
-             ui.inspector_id = COALESCE(@targetInspector, ui.inspector_id),
+             ui.inspector_id = COALESCE(@resolvedTarget, ui.inspector_id),
+             ui.flags = CASE
+               WHEN @resolvedTarget IS NOT NULL THEN JSON_MODIFY(
+                 JSON_MODIFY(
+                   CASE WHEN ISJSON(ui.flags) = 1 THEN ui.flags ELSE N'{}' END,
+                   '$.qaRework',
+                   JSON_QUERY(@qaReworkJson)
+                 ),
+                 '$.qaRework.assignedInspectorId',
+                 CAST(@resolvedTarget AS VARCHAR(20))
+               )
+               ELSE ui.flags
+             END,
              ui.updated_at = SYSUTCDATETIME(),
              ui.updated_by = COALESCE(@by, ui.updated_by)
       OUTPUT CAST(INSERTED.id AS VARCHAR(36)) AS id,

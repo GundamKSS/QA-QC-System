@@ -149,7 +149,7 @@ export function StepPillsTrack({
                 onClick={() => handlePillClick(idx)}
                 title={
                   !isUnlocked
-                    ? "ล็อกอยู่ — กรุณาทำขั้นตอนก่อนหน้าให้เสร็จก่อน"
+                    ? "ล็อก — ทำขั้นตอนก่อนหน้าให้เสร็จก่อน"
                     : `${stepNum}. ${item.title}${isFail ? " (ไม่ผ่าน)" : isNA ? " (N/A)" : isDone ? " (เสร็จแล้ว)" : ""}`
                 }
                 className={`relative flex items-center justify-center min-w-12 h-12 px-2.5 rounded-2xl font-mono text-sm transition-[background-color,border-color,box-shadow,scale] motion-reduce:transition-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 ${

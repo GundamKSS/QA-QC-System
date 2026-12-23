@@ -158,7 +158,7 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
                   <th scope="col" className="px-3 py-2.5 font-medium">ข้อบกพร่องที่พบ</th>
                   <th scope="col" className="px-3 py-2.5 font-medium">ผู้ตรวจ</th>
                   <th scope="col" className="px-3 py-2.5 font-medium">เวลาที่บันทึก</th>
-                  <th scope="col" className="px-3 py-2.5 font-medium text-right">ดำเนินการ</th>
+                  <th scope="col" className="px-3 py-2.5 font-medium text-right">จัดการ</th>
                 </tr>
               </thead>
               <tbody>
@@ -225,7 +225,7 @@ export function InspectionsTab({ planId, canCorrect }: Props) {
           {/* Mobile Card View */}
           <ul className="space-y-3 md:hidden" aria-label="รายการเครื่องที่ตรวจในแผนนี้">
             {filteredInspections.map((item) => (
-              <li key={item.id} className="space-y-2 rounded-panel border border-carbon-700 bg-carbon-800 p-4 text-sm">
+              <li key={item.id} className="app-panel space-y-2 rounded-panel border border-carbon-700 bg-carbon-800 p-4 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -303,7 +303,7 @@ function ResultBadge({
       title={
         adminStatus.reason
           ? `${adminStatus.actorName}: ${adminStatus.reason}`
-          : `ดำเนินการโดย ${adminStatus.actorName}`
+          : `โดย ${adminStatus.actorName}`
       }
       className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
         adminStatus.phase === "EDITING"

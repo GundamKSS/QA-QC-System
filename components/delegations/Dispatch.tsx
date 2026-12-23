@@ -86,13 +86,13 @@ function Assignment({ options, onNext }: { options: Options; onNext: () => void 
         </div>
         {called && Number(called) < minimum && <p role="alert" className="text-red-300">ต้องเรียกเข้าอย่างน้อย {minimum} เครื่อง</p>}
         {called && Number(called) > plan.remaining && <p role="alert" className="text-red-300">เรียกเข้าได้ไม่เกิน {plan.remaining} เครื่อง</p>}
-      </> : <p>{plan.need ? "AQL " + plan.aql + " · สุ่มตรวจ " + plan.need + " เครื่อง" : "ยังไม่มี AQL ที่ใช้ได้ กรุณาติดต่อ Admin"}</p>)}
+      </> : <p>{plan.need ? "AQL " + plan.aql + " · สุ่มตรวจ " + plan.need + " เครื่อง" : "ยังไม่มี AQL ที่ใช้ได้ ติดต่อ Admin"}</p>)}
     </section>
     <section className={panel} hidden={review}>
       <h2 className="font-semibold text-ti-50">ภาระงานทีม {side} · {people.length} คน</h2>
       <p className="text-xs text-ti-400">เลือกผู้ตรวจและกำหนดจำนวนเครื่อง · ยอดคงเหลือนับเฉพาะโควตารายคนของใบงานที่ยังเปิดอยู่</p>
       {removed.length > 0 && <p role="alert" className="rounded-control border border-ember-400/40 p-3 text-ember-300">
-        รายชื่อผู้ตรวจเปลี่ยนแปลง ระบบนำ {removed.join(" และ ")} ออกจากรายการแล้ว กรุณาตรวจสอบและจัดสรรจำนวนที่เหลือใหม่
+        รายชื่อผู้ตรวจเปลี่ยนแล้ว — นำ {removed.join(" และ ")} ออก กรุณาจัดสรรจำนวนใหม่
       </p>}
       {people.map(p => {
         const picked = Object.hasOwn(targets, p.id);
@@ -129,7 +129,7 @@ function Assignment({ options, onNext }: { options: Options; onNext: () => void 
       <p>{plan?.number} · {plan?.model} · {qc ? date : "AQL " + plan?.aql}</p>
       <p>{qc ? "เรียกเข้า " + required + " เครื่อง · ต้องตรวจ " + Math.min(Number(called), plan?.need ?? 0) : "สุ่มตรวจ " + required} เครื่อง</p>
       {selected.map(p => <div key={p.id} className="flex justify-between"><span>{p.name}</span><strong>{targets[p.id]} เครื่อง</strong></div>)}
-      <p className="text-ember-300">{valid ? correctionNotice[side] : "ข้อมูลเปลี่ยนแปลง กรุณากลับไปตรวจสอบ"}</p>
+      <p className="text-ember-300">{valid ? correctionNotice[side] : "ข้อมูลเปลี่ยนแล้ว กลับไปตรวจสอบ"}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={pending} className={secondary} onClick={() => setReview(false)}>กลับไปแก้ไข</button>
         <button className={primary} disabled={pending || !valid}>{pending ? "กำลังบันทึก…" : "ยืนยันจ่ายงาน"}</button>

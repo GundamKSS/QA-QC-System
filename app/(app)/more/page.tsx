@@ -65,7 +65,7 @@ async function Account() {
         บทบาทในโปรแกรม: {user.roles.length > 0 ? user.roles.map(role => roleLabels[role] ?? role).join(" · ") : "ยังไม่ได้กำหนด"}
       </p>
       {isImpersonating && (
-        <div className="rounded-lg border border-amber-500/50 bg-amber-950/40 p-3 text-xs text-amber-300">
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300">
           โหมด Dev สวมบทบาท: {user.fullName} ({user.employeeCode})
           <Link href="/settings" className="ml-2 block sm:inline mt-1 sm:mt-0 underline font-semibold text-amber-200">
             สลับบทบาท →

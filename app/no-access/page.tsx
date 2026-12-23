@@ -62,7 +62,7 @@ async function NoAccessContent() {
         <div className="flex flex-col sm:flex-row gap-3 pt-1">
           <a
             href={authPolicy.homePath}
-            className="flex-1 h-11 inline-flex items-center justify-center rounded-control bg-ember-500 hover:bg-ember-400 text-carbon-950 font-medium text-sm transition-colors"
+            className="app-primary-action flex-1 h-11 inline-flex items-center justify-center rounded-control bg-ember-500 hover:bg-ember-400 text-carbon-950 font-medium text-sm transition-colors"
           >
             ตรวจสอบสิทธิ์อีกครั้ง
           </a>

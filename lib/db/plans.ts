@@ -2,6 +2,7 @@ import { delegationSchema } from "@/lib/delegations/schema";
 import { bindDelegation, checkCorrection } from "@/lib/delegations/lock";
 import { DispatchError } from "@/lib/delegations/rules";
 import { preservesQcProgress } from "@/lib/plans/job-progress";
+import { QA_ONLY_READABLE_STATUSES } from "@/lib/plans/qa-access";
 import { qcAssignmentsMetSql } from "@/lib/db/qc-assignment";
 import "server-only";
 import { sql, getPool } from "./pool";
@@ -329,6 +330,12 @@ function listWhere(filter: PlanListFilter): { clause: string; params: ListParam[
     params.push({ name: "to", type: sql.VarChar(10), value: filter.to });
     clauses.push("p.opened_at < DATEADD(HOUR, -7, DATEADD(DAY, 1, CONVERT(DATETIME2(0), @to, 23)))");
   }
+  if (filter.restrictToQa) {
+    const qaList = QA_ONLY_READABLE_STATUSES.map((s) => `'${s}'`).join(", ");
+    clauses.push(
+      `(p.status IN (${qaList}) OR (p.status = 'QC_IN_PROGRESS' AND (p.qa_accepted_at IS NOT NULL OR EXISTS (SELECT 1 FROM dbo.work_orders qw WHERE qw.plan_id = p.id AND qw.type = 'QA' AND qw.status <> 'CANCELLED' AND NOT (qw.status = 'CLOSED' AND qw.qty_done = 0)))))`,
+    );
+  }
   return { clause: ` WHERE ${clauses.join(" AND ")}`, params };
 }
 
@@ -571,14 +578,14 @@ export function createSqlPlanStore(): PlanStore {
         id: string; plan_no: string; status: PlanStatus; receipt_doc_id: string; model_id: number; description: string | null; manufacturer: string | null;
         lot_qty: number; lot_called_total: number; qc_done_total: number; qc_percent: string; qc_required: number; receipt_date: string | null;
         qc_deadline: string | null; remarks: string | null; production_wo_no: string | null; waiting_goods: boolean; opened_at: Date; opened_by_name: string | null;
-        cancelled_at: Date | null; cancel_reason: string | null; responsible_name: string | null;
+        cancelled_at: Date | null; cancel_reason: string | null; responsible_name: string | null; qa_accepted_at: Date | null;
       }>(`
         SELECT CAST(p.id AS VARCHAR(20)) AS id, p.plan_no, p.status, CAST(p.receipt_doc_id AS VARCHAR(20)) AS receipt_doc_id, p.model_id,
                p.description, p.manufacturer, p.lot_qty, p.lot_called_total, p.qc_done_total, CAST(p.qc_percent AS VARCHAR(8)) AS qc_percent,
                p.qc_required, CONVERT(CHAR(10), p.receipt_date, 23) AS receipt_date, CONVERT(CHAR(10), p.qc_deadline, 23) AS qc_deadline,
                p.remarks, p.production_wo_no, p.waiting_goods, p.opened_at,
                COALESCE(u.full_name, u.employee_code) AS opened_by_name, p.cancelled_at, p.cancel_reason,
-               COALESCE(r.full_name, r.employee_code) AS responsible_name
+               COALESCE(r.full_name, r.employee_code) AS responsible_name, p.qa_accepted_at
           FROM dbo.plans p LEFT JOIN dbo.users u ON u.id = p.opened_by LEFT JOIN dbo.users r ON r.id = p.responsible_qc_id
          WHERE p.id = @id`);
       const row = result.recordset[0];
@@ -591,6 +598,7 @@ export function createSqlPlanStore(): PlanStore {
         qcDoneTotal: row.qc_done_total, qcPercent: Number(row.qc_percent), qcRequired: row.qc_required, receiptDate: row.receipt_date,
         qcDeadline: row.qc_deadline, remarks: row.remarks, productionWoNo: row.production_wo_no, waitingGoods: Boolean(row.waiting_goods), openedAt: row.opened_at, openedBy: row.opened_by_name,
         cancelledAt: row.cancelled_at, cancelReason: row.cancel_reason, responsibleQc: row.responsible_name,
+        qaAcceptedAt: row.qa_accepted_at ?? null,
       };
       return detail;
     },
@@ -1077,11 +1085,13 @@ export function createSqlPlanStore(): PlanStore {
       if (filter.kind === "cancelled") clauses.push("w.status = 'CANCELLED'");
       if (filter.kind === "done") clauses.push("w.status <> 'CANCELLED'");
       if (filter.userId !== null) clauses.push("EXISTS (SELECT 1 FROM dbo.work_order_assignees m WHERE m.work_order_id = w.id AND m.user_id = @user)");
+      if (filter.side) clauses.push("w.type = @side");
       if (filter.fromDate) clauses.push("w.called_date >= CONVERT(DATE, @from, 23)");
       const where = clauses.join(" AND ");
       const request = () => {
         const req = pool.request();
         if (filter.userId !== null) req.input("user", sql.BigInt, filter.userId);
+        if (filter.side) req.input("side", sql.VarChar(4), filter.side);
         if (filter.fromDate) req.input("from", sql.VarChar(10), filter.fromDate);
         return req;
       };

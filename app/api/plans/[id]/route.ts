@@ -4,6 +4,7 @@ import { apiData, apiError } from "@/lib/api/response";
 import { canAccessPage } from "@/lib/auth/page-access";
 import { PLAN_NOT_FOUND, planIdOf } from "@/lib/plans/api";
 import { loadPlanDetail } from "@/lib/plans/detail";
+import { isQaOnlyPlanReader, QA_FORBIDDEN_PLAN_MESSAGE } from "@/lib/plans/qa-access";
 
 /**
  * One plan: its header, the other plans of the same Invoice/PO and the status history (the "ข้อมูล" and "ประวัติ"
@@ -17,21 +18,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if ("response" in guard) return guard.response;
   if (planId === null) return apiError(404, PLAN_NOT_FOUND);
   try {
-    const result = await loadPlanDetail(planId, canAccessPage(guard.user.roles, "plan-open"));
-    if (result.kind !== "loaded") return apiError(404, PLAN_NOT_FOUND);
-
-    // ฝั่ง QA จะเห็นแผนได้เฉพาะเมื่อ Head QC ได้กดส่งต่องานมาให้ QA แล้วเท่านั้น (QA_PENDING, QA_IN_PROGRESS, COMPLETED)
-    const isQaOnly =
-      guard.user.roles.includes("QA_HEAD") &&
-      !guard.user.roles.includes("QC_HEAD") &&
-      !guard.user.roles.includes("ADMIN");
-    if (isQaOnly && result.payload?.plan?.status) {
-      const status = result.payload.plan.status;
-      const isSubmittedToQa = ["QA_PENDING", "QA_IN_PROGRESS", "COMPLETED", "ON_HOLD", "QA_LOT_REJECTED"].includes(status);
-      if (!isSubmittedToQa) {
-        return apiError(403, "แผนตรวจนี้ยังอยู่ในขั้นตอนของฝ่าย QC (ยังไม่ได้กดส่งต่องานมาให้ฝ่าย QA)");
-      }
-    }
+    const canEdit = canAccessPage(guard.user.roles, "plan-open", guard.user.programRole);
+    const restrictToQa = isQaOnlyPlanReader(guard.user.roles);
+    const result = restrictToQa
+      ? await loadPlanDetail(planId, canEdit, { restrictToQa: true })
+      : await loadPlanDetail(planId, canEdit);
+    if (result.kind === "not_found") return apiError(404, PLAN_NOT_FOUND);
+    if (result.kind === "forbidden") return apiError(403, QA_FORBIDDEN_PLAN_MESSAGE);
 
     return apiData(result.payload);
   } catch (error) {

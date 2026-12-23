@@ -4,6 +4,7 @@ import { getInspectionStore } from "@/lib/inspections/runtime";
 import type { PlanInspectionSummary } from "@/lib/inspections/types";
 import type { PlanStatus } from "./rules";
 import { thaiToday } from "./rules";
+import { isActiveQaWorkOrder, isQaVisiblePlan } from "./qa-access";
 import { getPlanStore } from "./runtime";
 import type { DocPlan, PlanDetail, PlanHistoryEntry, VendorInfo } from "./store";
 
@@ -77,7 +78,10 @@ export type PlanDetailPayload = {
   workOrderSummary: PlanWorkOrderSummary;
 };
 
-export type PlanDetailResult = { kind: "not_found" } | { kind: "loaded"; payload: PlanDetailPayload };
+export type PlanDetailResult =
+  | { kind: "not_found" }
+  | { kind: "forbidden" }
+  | { kind: "loaded"; payload: PlanDetailPayload };
 
 const toView = (plan: PlanDetail): PlanView => ({
   id: plan.id,
@@ -123,10 +127,27 @@ const toView = (plan: PlanDetail): PlanView => ({
 });
 
 /** Throws the database's own errors; the route turns them into a 503. `canEdit` is `plan-open` (QC Head, QA Head, Admin). */
-export async function loadPlanDetail(planId: number, canEdit: boolean): Promise<PlanDetailResult> {
+export async function loadPlanDetail(
+  planId: number,
+  canEdit: boolean,
+  options?: { restrictToQa?: boolean },
+): Promise<PlanDetailResult> {
   const store = getPlanStore();
   const plan = await store.getPlan(planId);
   if (!plan) return { kind: "not_found" };
+
+  let preloadedWorkOrders: Awaited<ReturnType<typeof store.workOrdersOf>> | undefined;
+  if (options?.restrictToQa) {
+    let hasActiveQaWorkOrder = false;
+    if (plan.status === "QC_IN_PROGRESS" && !plan.qaAcceptedAt) {
+      preloadedWorkOrders = await store.workOrdersOf(planId);
+      hasActiveQaWorkOrder = preloadedWorkOrders.some(isActiveQaWorkOrder);
+    }
+    if (!isQaVisiblePlan({ status: plan.status, qaAcceptedAt: plan.qaAcceptedAt, hasActiveQaWorkOrder })) {
+      return { kind: "forbidden" };
+    }
+  }
+
   const siblings = await store.docPlans(plan.doc.id);
   const history = await store.planHistory(plan.id);
   const vendors = canEdit && plan.status !== "CANCELLED" ? (await store.listOpenOptions()).vendors : null;
@@ -149,7 +170,7 @@ export async function loadPlanDetail(planId: number, canEdit: boolean): Promise<
     incompleteWorkOrders: [],
   };
   try {
-    const workOrders = await store.workOrdersOf(planId);
+    const workOrders = preloadedWorkOrders ?? await store.workOrdersOf(planId);
     workOrderSummary = await summarizeWorkOrders(workOrders, getInspectionStore(), planId);
   } catch {
     workOrderSummary = {

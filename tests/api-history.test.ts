@@ -75,7 +75,18 @@ describe("GET /api/history — answer", () => {
 
   it("falls back to the defaults for values it does not know", async () => {
     await get("?kind=toString&range=x&page=-4&view=everyone");
-    expect(mocks.jobHistory).toHaveBeenCalledWith(expect.objectContaining({ kind: "all", page: 1, pageSize: HISTORY_PAGE_SIZE, userId: null }));
+    expect(mocks.jobHistory).toHaveBeenCalledWith(expect.objectContaining({ kind: "all", page: 1, pageSize: HISTORY_PAGE_SIZE, userId: null, side: "QC" }));
+  });
+
+  it("scopes head history to their own side and lets ADMIN see both sides", async () => {
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["QA_HEAD"] });
+    await get("?range=all");
+    expect(mocks.jobHistory).toHaveBeenCalledWith(expect.objectContaining({ userId: null, side: "QA" }));
+
+    mocks.jobHistory.mockClear();
+    mocks.getCurrentUser.mockResolvedValue({ ...qcHead, roles: ["ADMIN"] });
+    await get("?range=all");
+    expect(mocks.jobHistory.mock.calls[0]?.[0]).not.toHaveProperty("side");
   });
 
   it("answers a database outage as a 503 sentence, and a real bug as a thrown error", async () => {

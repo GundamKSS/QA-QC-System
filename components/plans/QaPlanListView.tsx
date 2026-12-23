@@ -633,10 +633,10 @@ function HeadFailedUnitsBox({
         onReload();
       } else {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        setReturnError(body?.error || "ส่งให้ QC แก้ไขไม่สำเร็จ กรุณาลองอีกครั้ง");
+        setReturnError(body?.error || "ส่งให้ QC แก้ไม่สำเร็จ ลองอีกครั้ง");
       }
     } catch {
-      setReturnError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองอีกครั้ง");
+      setReturnError("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setSendingId(null);
     }

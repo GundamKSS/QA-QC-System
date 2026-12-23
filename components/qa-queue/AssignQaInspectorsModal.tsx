@@ -205,7 +205,7 @@ export function AssignQaInspectorsModal({
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (selectedIds.length === 0) {
-      setError("กรุณาเลือกผู้ตรวจ QA อย่างน้อย 1 คน");
+      setError("เลือกผู้ตรวจ QA อย่างน้อย 1 คน");
       return;
     }
     if (mode === "quota" && (!allPositive || currentSum !== totalNeed)) {

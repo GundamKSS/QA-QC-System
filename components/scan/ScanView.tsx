@@ -74,7 +74,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
 
       const json = await response.json();
       if (!response.ok || json.status !== "done") {
-        setLookupError(json.message || "ไม่สามารถค้นหาข้อมูลจากรหัสนี้ได้");
+        setLookupError(json.message || "ค้นหาข้อมูลจากรหัสนี้ไม่ได้");
         setScanResult(null);
       } else {
         const res: ScanLookupResult = json.result;
@@ -88,7 +88,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
         }
       }
     } catch {
-      setLookupError("เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่อีกครั้ง");
+      setLookupError("เชื่อมต่อไม่สำเร็จ ลองอีกครั้ง");
       setScanResult(null);
     } finally {
       setLookingUp(false);
@@ -330,7 +330,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
                 <div>
                   <p className="font-semibold text-ti-100">
                     {allowOpenPlan && scanResult.existingPlan
-                      ? `มีแผนตรวจ ${scanResult.existingPlan.planNo} สำหรับ WO ${scanResult.parsed.woNo} อยู่แล้ว`
+                      ? `มีแผน ${scanResult.existingPlan.planNo} สำหรับ WO ${scanResult.parsed.woNo} แล้ว`
                       : `ไม่พบใบงาน WO ${scanResult.parsed.woNo} ในงานของคุณ`}
                   </p>
                   <p className="mt-1 text-ti-400">
@@ -338,7 +338,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
                       ? "เปิดดูแผนเพื่อเปิดใบงานหรือมอบหมายผู้ตรวจ หรือเลือกใบงานด้านล่าง"
                       : availableJobs.length > 0
                         ? `เลือกใบงานด้านล่างเพื่อตรวจ Serial ${scanResult.parsed.serial}`
-                        : `ยังไม่มีใบงานที่เปิดค้างสำหรับ Serial ${scanResult.parsed.serial}`}
+                        : `ยังไม่มีใบงานเปิดค้างสำหรับ ${scanResult.parsed.serial}`}
                   </p>
                 </div>
 
@@ -358,7 +358,7 @@ export function ScanView({ side, canOpenPlan = false }: ScanViewProps = {}) {
                         className="flex min-h-11 w-full items-center justify-center gap-2 rounded-control app-primary-action bg-ember-500 px-4 py-2.5 text-sm font-semibold text-carbon-950 shadow-sm transition hover:bg-ember-400 active:scale-[0.99]"
                       >
                         <span aria-hidden="true">+</span>
-                        <span>เปิดแผนตรวจสำหรับ WO {scanResult.parsed.woNo} ทันที</span>
+                        <span>เปิดแผน WO {scanResult.parsed.woNo}</span>
                       </Link>
                       <p className="text-[11px] text-ti-400">
                         ระบบจะเติมเลข WO แผนก รุ่น และวันที่จากสติ๊กเกอร์นี้ให้อัตโนมัติ (ไม่ต้องสแกนซ้ำ)

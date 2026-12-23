@@ -67,7 +67,7 @@ export function ChecklistReferencePhotoEditor({ image, caption, editable, onImag
     try {
       onImage(await prepareReferencePhoto(file));
     } catch {
-      setError("เปิดหรือย่อรูปนี้ไม่ได้ กรุณาเลือกรูปอื่น");
+      setError("เปิดหรือย่อรูปนี้ไม่ได้ เลือกรูปอื่น");
     } finally {
       setPreparing(false);
       onPending(-1);

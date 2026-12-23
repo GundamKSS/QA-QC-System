@@ -2,6 +2,7 @@ import "server-only";
 import type { Role, SessionUser } from "@/lib/auth/types";
 import { resolveActorId } from "@/lib/db/actor";
 import { dbConfigured } from "@/lib/db/config";
+import { reworkOwnerSideOf } from "@/lib/inspections/rework";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 import type { InspectionDraft, InspectorProgress, PendingReworkItem } from "@/lib/inspections/types";
 import { OPEN_WORK_ORDER_STATUSES } from "./rules";
@@ -14,6 +15,25 @@ import type { Inspector, JobCard } from "./store";
  */
 
 export type JobsViewName = "all" | "mine";
+
+/**
+ * Resolves the effective work-order side for a jobs query.
+ * - ADMIN always keeps the requested side (or undefined to view across teams).
+ * - Dual-side users keep the requested side (or undefined when working across both sides).
+ * - Single-side QC or QA users default to their own side when `side` is omitted so team lists never mix sides.
+ */
+export function resolveJobsSide(
+  roles: readonly Role[],
+  requested?: "QC" | "QA",
+): "QC" | "QA" | undefined {
+  if (requested) return requested;
+  if (roles.includes("ADMIN")) return undefined;
+  const hasQc = roles.includes("QC_HEAD") || roles.includes("QC_INSPECTOR");
+  const hasQa = roles.includes("QA_HEAD") || roles.includes("QA_INSPECTOR");
+  if (hasQc && !hasQa) return "QC";
+  if (hasQa && !hasQc) return "QA";
+  return undefined;
+}
 
 /** QC Head / QA Head / Super Admin sees everyone's work orders unless they ask for their own (W6); anyone else only ever gets their own. */
 export function jobsView(
@@ -107,6 +127,7 @@ export async function loadJobs(
   includeTeam = false,
 ): Promise<JobsPayload> {
   const view = jobsView(user.roles, requested, side);
+  const effectiveSide = resolveJobsSide(user.roles, side);
   const all = view === "all";
   const me = dbConfigured() ? await resolveActorId(user.id) : user.id;
 
@@ -118,12 +139,12 @@ export async function loadJobs(
 
   if (all || me) {
     const store = getPlanStore();
-    if (includeTeam && all && side !== "QA") inspectors = await store.listInspectors();
+    if (includeTeam && all && effectiveSide !== "QA") inspectors = await store.listInspectors();
     const actorId = all ? null : me;
     // Every active notification must have a card to open, even beyond the history's 200-row limit.
     const [active, recent] = await Promise.all([
-      store.jobs(actorId, side ? { activeOnly: true, side } : { activeOnly: true }),
-      side ? store.jobs(actorId, { side }) : store.jobs(actorId),
+      store.jobs(actorId, effectiveSide ? { activeOnly: true, side: effectiveSide } : { activeOnly: true }),
+      effectiveSide ? store.jobs(actorId, { side: effectiveSide }) : store.jobs(actorId),
     ]);
     const activeIds = new Set(active.map((job) => job.id));
     jobs = [...active, ...recent.filter((job) => !activeIds.has(job.id) && !OPEN_WORK_ORDER_STATUSES.includes(job.status))];
@@ -159,14 +180,14 @@ export async function loadJobs(
           planAdminMap.set(entry.planId, { editing, rework });
         }
       }
-      if (side) {
+      if (effectiveSide) {
         const jobIds = new Set(jobs.map((j) => j.id));
-        reworks = reworkItems.filter(
-          (rw) =>
-            jobIds.has(rw.workOrderId) ||
-            rw.role === side ||
-            (side === "QC" && Boolean(rw.adminOrder)),
-        );
+        reworks = reworkItems.filter((rw) => {
+          const ownerSide = reworkOwnerSideOf(rw);
+          return rw.reworkSide || rw.adminOrder
+            ? ownerSide === effectiveSide
+            : jobIds.has(rw.workOrderId) || ownerSide === effectiveSide;
+        });
       } else {
         reworks = reworkItems;
       }

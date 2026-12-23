@@ -7,6 +7,7 @@ import { dbConfigured } from "@/lib/db/config";
 import { thaiToday } from "@/lib/plans/rules";
 import { getPlanStore } from "@/lib/plans/runtime";
 import { OPEN_WORK_ORDER_STATUSES } from "@/lib/plans/rules";
+import { reworkOwnerSideOf } from "./rework";
 import { getInspectionStore } from "./runtime";
 import type { InspectionDraft, InspectorMonthlyStats, InspectorProgress, PendingReworkItem } from "./types";
 
@@ -145,7 +146,9 @@ export async function loadInspectorDashboard(
   let reworks: PendingReworkItem[] = [];
   try {
     const rawReworks = await inspectionStore.getPendingReworks(actorId);
-    reworks = querySide ? rawReworks.filter((rw) => rw.role === querySide) : rawReworks;
+    reworks = querySide
+      ? rawReworks.filter((rw) => reworkOwnerSideOf(rw) === querySide)
+      : rawReworks;
   } catch {
     reworks = [];
   }

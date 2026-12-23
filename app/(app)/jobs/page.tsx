@@ -32,5 +32,14 @@ async function Jobs({ searchParams }: { searchParams: Promise<SearchParams> }) {
     if (typeof notification === "string") query.set("notification", notification);
     redirect(query.size ? `/qa-queue?${query}` : "/qa-queue");
   }
-  return <JobsView isHead={user.roles.includes("QC_HEAD") || user.roles.includes("ADMIN")} view={jobsView(user.roles, view)} notification={typeof notification === "string" ? notification : null} />;
+  const hasQaRole = user.roles.includes("QA_HEAD") || user.roles.includes("QA_INSPECTOR");
+  const side = user.roles.includes("ADMIN") || hasQaRole ? undefined : "QC";
+  return (
+    <JobsView
+      isHead={user.roles.includes("QC_HEAD") || user.roles.includes("ADMIN")}
+      view={jobsView(user.roles, view)}
+      notification={typeof notification === "string" ? notification : null}
+      side={side}
+    />
+  );
 }

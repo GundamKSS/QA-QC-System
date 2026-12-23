@@ -198,7 +198,7 @@ export function ReportWorkflowPanel({
       } | null;
 
       if (!res.ok || json?.status !== "done") {
-        setErrorMsg(json?.message ?? "ไม่สามารถอัปเดตสถานะรายงานได้");
+        setErrorMsg(json?.message ?? "อัปเดตสถานะรายงานไม่ได้");
         return;
       }
 
@@ -219,7 +219,7 @@ export function ReportWorkflowPanel({
       closePanel();
       onCompleted();
     } catch {
-      setErrorMsg("เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+      setErrorMsg("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง");
     } finally {
       setSubmitting(false);
     }
@@ -322,7 +322,7 @@ export function ReportWorkflowPanel({
       {adminActiveUnits.length > 0 && (
         <div className="space-y-2 rounded-control border border-ember-500/50 bg-ember-500/10 p-3">
           <p className="text-xs font-semibold text-ember-300">
-            รายการที่กำลังดำเนินการตามคำสั่ง Admin ({adminActiveUnits.length} เครื่อง) — ระบบระงับการอนุมัติรายงานชั่วคราวจนกว่าจะดำเนินการครบ
+            กำลังแก้ตามคำสั่ง Admin ({adminActiveUnits.length} เครื่อง) — ระงับการอนุมัติชั่วคราวจนกว่าจะครบ
           </p>
           <div className="space-y-1.5">
             {adminActiveUnits.map((u) => {
@@ -518,7 +518,7 @@ export function ReportWorkflowPanel({
                   rows={2}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="เช่น ข้อ 4 เลือกชื่ออาการผิด กรุณาเปลี่ยนเป็นรอยถลอกฝาข้าง และแนบรายละเอียดเพิ่ม"
+                  placeholder="เช่น ข้อ 4 อาการผิด เปลี่ยนเป็นรอยถลอกฝาข้าง พร้อมแนบรายละเอียด"
                   className="w-full rounded-control border border-carbon-600 bg-carbon-800 px-3 py-2 text-xs text-ti-100 placeholder-ti-500 focus:border-ember-500 focus:outline-none"
                 />
               </label>
@@ -559,8 +559,8 @@ export function ReportWorkflowPanel({
                 </h3>
                 <p className="mt-0.5 text-xs text-ti-400">
                   {activePanel === "approve"
-                    ? "เมื่ออนุมัติแล้ว รายงานจะถูกล็อกไม่สามารถแก้ไขสรุปผลหรือตีกลับเครื่องได้ (หากจำเป็นต้องแก้ในภายหลัง เฉพาะ QA Head เท่านั้นที่เปิดใหม่ได้พร้อมเหตุผล)"
-                    : "ระบบจะบันทึกชื่อผู้ดำเนินการ วันเวลา และเหตุผลลงประวัติสถานะและ Audit Log"}
+                    ? "อนุมัติแล้วรายงานจะถูกล็อก (เฉพาะ QA Head ที่เปิดใหม่ได้พร้อมเหตุผล)"
+                    : "บันทึกชื่อ วันเวลา และเหตุผลลงประวัติและ Audit Log"}
                 </p>
               </div>
 
@@ -610,7 +610,7 @@ export function ReportWorkflowPanel({
                       : "bg-ember-500 text-black hover:bg-ember-400"
               }`}
             >
-              {submitting ? "กำลังบันทึก…" : "ยืนยันดำเนินการ"}
+              {submitting ? "กำลังบันทึก…" : "ยืนยัน"}
             </button>
           </div>
         </div>

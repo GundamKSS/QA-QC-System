@@ -60,7 +60,7 @@ export function NetworkSyncBadge({ className = "" }: Props) {
       setFeedback("ตรวจสอบการเชื่อมต่อเรียบร้อย");
       setTimeout(() => setFeedback(null), 2500);
     } catch {
-      setFeedback("ไม่สามารถเชื่อมต่อได้");
+      setFeedback("เชื่อมต่อไม่ได้");
       setTimeout(() => setFeedback(null), 2500);
     } finally {
       setIsChecking(false);

@@ -24,5 +24,5 @@ export default function MasterIndexPage() {
  */
 async function Master() {
   const user = await requirePageAccess("master", "/master");
-  return <MasterIndex canEdit={canAccessPage(user.roles, "master-edit")} masters={CARDS} />;
+  return <MasterIndex canEdit={canAccessPage(user.roles, "master-edit", user.programRole)} masters={CARDS} />;
 }

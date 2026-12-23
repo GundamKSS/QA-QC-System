@@ -238,7 +238,7 @@ function Lists({
 
   return (
     <div aria-busy={loading} className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}>
-      {!me && !all && <p role="alert" className="text-sm text-red-300">ไม่พบบัญชีของคุณในฐานข้อมูล QA & QC System — กรุณาออกจากระบบแล้วเข้าใหม่</p>}
+      {!me && !all && <p role="alert" className="text-sm text-red-300">ไม่พบบัญชีของคุณในระบบ — ออกจากระบบแล้วเข้าใหม่</p>}
 
       {/* Quick Filter Chips Bar (Swipeable on mobile) */}
       <nav aria-label="กรองความเร่งด่วน" className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-2 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
@@ -808,7 +808,7 @@ function Card({
           <button
             type="button"
             disabled
-            className="min-h-11 w-full rounded-control border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 font-medium text-xs sm:text-sm text-emerald-300 cursor-not-allowed opacity-90"
+            className="min-h-11 w-full rounded-control border border-pass/40 bg-pass/10 px-3 py-2 font-medium text-xs sm:text-sm text-pass cursor-not-allowed opacity-90"
           >
             คุณตรวจครบตามยอดแล้ว (รอผู้ตรวจท่านอื่นให้ครบใบงาน)
           </button>
@@ -826,7 +826,7 @@ function Card({
           <button
             type="button"
             disabled
-            className="min-h-11 w-full rounded-control border border-emerald-500/30 bg-emerald-950/20 px-3 py-2 font-medium text-xs sm:text-sm text-emerald-300 cursor-not-allowed opacity-90"
+            className="min-h-11 w-full rounded-control border border-pass/40 bg-pass/10 px-3 py-2 font-medium text-xs sm:text-sm text-pass cursor-not-allowed opacity-90"
           >
             ตรวจครบตามยอดทั้งใบงานแล้ว
           </button>

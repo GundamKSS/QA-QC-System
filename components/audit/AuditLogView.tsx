@@ -43,13 +43,13 @@ function prettyJson(raw: string | null): string | null {
 
 function actionBadgeTone(action: string): string {
   if (action.includes("failure") || action.includes("lock") || action.includes("cancel") || action.includes("deactivate") || action.includes("disable") || action.includes("forbidden")) {
-    return "border-rose-500/40 bg-rose-950/40 text-rose-200";
+    return "border-fail/40 bg-fail/10 text-fail";
   }
   if (action === REPORT_EMAIL_AUDIT_GROUP || action.includes("success") || action.includes("open") || action.includes("create") || action.includes("activate") || action.includes("confirm") || action.includes("submit")) {
-    return "border-emerald-500/40 bg-emerald-950/40 text-emerald-200";
+    return "border-pass/40 bg-pass/10 text-pass";
   }
   if (action.includes("idle") || action.includes("return") || action.includes("rework") || action.includes("reset")) {
-    return "border-amber-500/40 bg-amber-950/40 text-amber-200";
+    return "border-amber-500/40 bg-amber-500/10 text-amber-300";
   }
   return "border-carbon-600 bg-carbon-900/70 text-ti-200";
 }

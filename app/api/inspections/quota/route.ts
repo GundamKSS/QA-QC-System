@@ -1,6 +1,7 @@
 import { dbFailure } from "@/lib/api/db";
 import { guardApi } from "@/lib/api/guard";
 import { apiData, apiError } from "@/lib/api/response";
+import { canInspectSide } from "@/lib/auth/roles";
 import { getInspectionStore } from "@/lib/inspections/runtime";
 import { loadWorkOrderQuota } from "@/lib/inspections/service";
 
@@ -28,6 +29,9 @@ export async function GET(request: Request) {
     const quota = await loadWorkOrderQuota(store, workOrderId);
     if (!quota) {
       return apiError(404, "ไม่พบข้อมูลโควตาของใบงานนี้");
+    }
+    if (quota.workOrderType && !canInspectSide(guard.user.roles, quota.workOrderType, guard.user.programRole)) {
+      return apiError(403, quota.workOrderType === "QA" ? "บัญชีนี้ไม่มีสิทธิ์ดูโควตาฝั่ง QA" : "บัญชีนี้ไม่มีสิทธิ์ดูโควตาฝั่ง QC");
     }
     return apiData(quota);
   } catch (error) {

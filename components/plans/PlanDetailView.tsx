@@ -299,7 +299,7 @@ export function PlanDetailView({ planId, tab, opened, canEdit, canManageWork, ca
               <div>
                 <span className={`font-semibold ${plan.status === "QA_PENDING" ? "text-amber-800 dark:text-amber-300" : "text-sky-800 dark:text-sky-300"}`}>
                   {plan.status === "QA_IN_PROGRESS"
-                    ? "ทาง QA รับงานแล้ว — กำลังดำเนินการสุ่มตรวจ"
+                    ? "QA รับงานแล้ว — กำลังสุ่มตรวจ"
                     : "กำลังรอทาง QA รับงาน"}
                 </span>{" "}
                 —{" "}
@@ -536,7 +536,7 @@ function HistoryTab({ history, planId }: { history: PlanHistoryItem[]; planId: n
           หน้านี้บันทึกประวัติการเปลี่ยนสถานะของ<b>แผนตรวจหลัก</b> (เช่น เปิดแผน, มอบหมายงาน, ส่งต่อ QA หรือยกเลิกแผน)
         </p>
         <p>
-          สำหรับการเปิดหรือยกเลิก<b>ใบงานย่อย (Work Order)</b> สามารถตรวจสอบสถานะและเหตุผลรายใบงานได้ที่{" "}
+          สถานะการเปิด/ยกเลิก<b>ใบงานย่อย (Work Order)</b> ดูได้ที่{" "}
           <Link href={`/plans/${planId}?tab=work`} className="text-ember-400 underline underline-offset-2 hover:text-ember-300">
             แท็บใบงาน
           </Link>
