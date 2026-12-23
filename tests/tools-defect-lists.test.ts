@@ -212,7 +212,7 @@ describe("seedSql", () => {
 });
 
 describe("db/016_seed_defect_lists.sql (generated)", () => {
-  const sql = readFileSync(join(process.cwd(), "db", "016_seed_defect_lists.sql"), "utf8");
+  const sql = readFileSync(join(process.cwd(), "db", "016_seed_defect_lists.sql"), "utf8").replace(/\r\n/g, "\n");
   const rows = (table: string) =>
     [...sql.matchAll(new RegExp(`INSERT INTO ${table} \\([^)]*\\) VALUES\\n([\\s\\S]*?);\\n`, "g"))].flatMap((match) => match[1].split("\n"));
   const unquote = (text: string) => text.replace(/''/g, "'");

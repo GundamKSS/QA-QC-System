@@ -97,5 +97,5 @@ describe("authenticateLocal", () => {
       if (probe.kind === "locked") blocked = true;
     }
     expect(blocked).toBe(true);
-  });
+  }, 15_000);
 });

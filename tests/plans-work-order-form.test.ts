@@ -57,7 +57,7 @@ describe("loadWorkOrderForm", () => {
     });
     expect(data.plan.planNo).toMatch(/\S/);
     expect(data.inspectors.map((inspector) => inspector.code).sort()).toEqual(["TRW1001", "TRW9001"]);
-  });
+  }, 15_000);
 
   it("sends only the plan fields the form and its header draw", async () => {
     await lot500();

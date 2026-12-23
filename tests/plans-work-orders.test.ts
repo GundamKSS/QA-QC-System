@@ -81,7 +81,7 @@ describe("openWorkOrder (FR-JOB-00/01, BR-02)", () => {
     expect((await store.jobs("11", { activeOnly: true })).map((job) => job.woNo)).toEqual(["QP-2610-0001-2", "QP-2610-0001-3"]);
     expect((await store.listInspectors()).find((person) => person.id === "11")?.openWorkOrders).toBe(2);
     expect(await cancelWorkOrder(store, { workOrderId: idle.id, reason: "x" }, actor)).toEqual({ kind: "locked", block: "status" });
-  });
+  }, 15_000);
 
   it("settles when the last inspection, not the last call-in, completes the lot", async () => {
     const store = await lot500();

@@ -17,7 +17,7 @@ describe("registry ↔ migrations", () => {
   const sql = readdirSync(dir)
     .filter((name) => /^\d{3}_[\w-]+\.sql$/.test(name))
     .sort()
-    .map((name) => readFileSync(join(dir, name), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
+    .map((name) => readFileSync(join(dir, name), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, ""))
     .join("\n");
 
   /** `name TYPE …` lines of the table's CREATE (plus columns added later with ALTER … ADD). */
