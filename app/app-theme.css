@@ -390,18 +390,18 @@
 }
 @supports ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
   .app-theme-sand .app-dynamic-island {
-    background-color: rgb(255 255 255 / .22);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / .34), rgb(255 255 255 / .12));
-    border-color: rgb(255 255 255 / .55);
+    background-color: rgb(255 249 237 / .78);
+    background-image: linear-gradient(180deg, rgb(255 252 245 / .86), rgb(255 249 237 / .72));
+    border-color: rgb(255 255 255 / .72);
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / .85),
+      inset 0 1px 0 rgb(255 255 255 / .9),
       inset 0 -1px 0 rgb(38 60 46 / .08),
       0 12px 32px -12px rgb(35 60 48 / .24),
       0 2px 6px -2px rgb(35 60 48 / .1);
   }
   .app-theme-sand .app-dynamic-island[data-expanded="true"] {
-    background-color: rgb(255 255 255 / .34);
-    background-image: linear-gradient(180deg, rgb(255 255 255 / .42), rgb(255 255 255 / .22));
+    background-color: rgb(255 249 237 / .88);
+    background-image: linear-gradient(180deg, rgb(255 252 245 / .94), rgb(255 249 237 / .82));
   }
   .app-theme-sand .app-island-expansion :where(input:not([role="combobox"]), select, .master-input, .master-select) {
     background-color: rgb(255 255 255 / .58);

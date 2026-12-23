@@ -14,6 +14,18 @@ import { NavIcon } from "./NavIcon";
 import { ShellLink } from "./ShellLink";
 import { NotificationBadge } from "@/components/notifications/NotificationBadge";
 
+function firstInitial(name: string, fallback: string): string {
+  const trimmed = name.trim() || fallback.trim();
+  if (!trimmed) return "?";
+  const withoutLeadingVowel = trimmed.replace(/^[เแโใไ]+(?=\S)/, "") || trimmed;
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    const seg = new Intl.Segmenter("th", { granularity: "grapheme" });
+    const first = seg.segment(withoutLeadingVowel)[Symbol.iterator]().next();
+    if (!first.done && first.value.segment) return first.value.segment;
+  }
+  return withoutLeadingVowel.slice(0, 1);
+}
+
 /**
  * Icon rail on ≥ 640 px — same destinations as the bottom tabs (docs/09 §5). It floats over the page on
  * frosted glass like the top bar, so the content area runs the full width underneath. Hovering (or
@@ -28,7 +40,7 @@ export function AppSidebar({ user }: { user: SessionUser }) {
   const initialPath = railSurfacePath(720, {extension:0, center:104, panelHeight:76});
   useRailSurface(root, clip, outline);
   const role = primaryRole(user.roles);
-  const initials = user.fullName.trim().slice(0, 1) || user.employeeCode.slice(0, 1);
+  const initials = firstInitial(user.fullName, user.employeeCode);
 
   return (
     <aside ref={root} aria-label="เมนูหลัก" className="app-rail hidden sm:flex select-none">
@@ -47,7 +59,7 @@ export function AppSidebar({ user }: { user: SessionUser }) {
                 const active = isActive(pathname, item);
                 return (
                   <li key={item.href}>
-                    <ShellLink href={item.href} aria-current={active ? "page" : undefined} className="app-rail-link">
+                    <ShellLink href={item.href} aria-label={item.label} aria-current={active ? "page" : undefined} className="app-rail-link">
                       <span className="app-rail-icon">
                         <NavIcon name={item.icon} className="size-5" />
                         {item.href === "/alerts" && <NotificationBadge className="app-rail-badge" />}

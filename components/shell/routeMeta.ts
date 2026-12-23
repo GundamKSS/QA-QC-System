@@ -8,7 +8,7 @@ export type BackTarget = {
   label: string;
 };
 
-const WORKSPACE_PATH = /^\/(?:home|checklists|reports|plans|jobs|history|master|qa-queue|alerts|inspections|more|scan|admin|settings)(?:\/|$)/;
+const WORKSPACE_PATH = /^\/(?:home|checklists|reports|plans|jobs|history|master|qa-queue|alerts|inspections|more|scan|admin|settings|delegations)(?:\/|$)/;
 
 /** Skip query/hash changes on the current screen, but stop at an auth or non-workspace page. */
 export function previousWorkspaceEntry<T extends { key: string; index: number; url: string | null }>(
